@@ -601,8 +601,10 @@ function time_points(pre::PreModel)
     return (initial_point(reg), final_point(reg), interior_points(reg)...)
 end
 "The time point `name` of the pre-model, or `nothing`."
-time_point(pre::PreModel, nm::Union{String,Symbol}) =
-    isnothing(pre.times) ? nothing : find_point(pre.times, Symbol(nm))
+function time_point(pre::PreModel, nm::Union{String,Symbol})
+    reg = pre.times
+    return isnothing(reg) ? nothing : find_point(reg, Symbol(nm))
+end
 "The declared dynamics of the pre-model (a form), or `nothing`."
 dynamics_declaration(pre::PreModel) = pre.dynamics
 "Objective of the pre-model, or `nothing`."
