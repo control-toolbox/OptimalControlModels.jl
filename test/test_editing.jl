@@ -99,3 +99,22 @@ end
     end
     @test err.suggestion == "no constraint is declared"
 end
+
+@testset "a merge on another component is reported" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=x; nothing))
+    objective!(pre; mayer=(x0, xf, v) -> 0.0)
+    time_dependence!(pre; autonomous=true)
+    constraint!(pre, :state; rg=1, lb=0, ub=2, label=:a)
+    constraint!(pre, :state; rg=1:2, lb=[1, 1], ub=[3, 3], label=:b)
+    ocp = @test_logs (:warn, r"component x₁") build(pre)
+    # the labels :a and :b, already merged on x₁, are merged on x₂ too: one warning, for x₂
+    ocp2 = @test_logs (:warn, r"component x₂") update_constraint(
+        ocp, :a; rg=1:2, lb=[0, 0], ub=[2, 2]
+    )
+    @test lower_bounds(state_constraints_box(ocp2)) == [1, 1]
+    # the same merge, with other bounds: already reported
+    @test_logs update_constraint(ocp, :a; lb=0.5)
+end
