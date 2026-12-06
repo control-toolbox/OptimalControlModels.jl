@@ -86,3 +86,39 @@ end
     time!(pre; t0=0, indf=1, replace=true)
     @test final_time(build(pre), 3.0) == 3.0
 end
+
+@testset "review of PR #18" begin
+    # editing reports only the merges it creates
+    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 2); control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0); time_dependence!(pre; autonomous=true)
+    constraint!(pre, :state; rg=1, lb=0, label=:a)
+    constraint!(pre, :state; rg=1, ub=5, label=:b)
+    ocp = (@test_logs (:warn,) build(pre))
+    ocp2 = @test_logs add_constraint(ocp, :state; rg=2, lb=-1, label=:c)          # merge a,b known
+    @test_logs (:warn,) add_constraint(ocp2, :state; rg=2, ub=1, label=:d)        # new merge c,d
+    # overflow of the common float type
+    @test_throws IncorrectArgument time!(PreModel(); t0=Float16(0), tf=100000)
+    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 1)
+    @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=Float16(0), ub=100000)
+    # interior fixed times share the float type of t0, tf
+    pre = PreModel(); time!(pre; t0=0f0, tf=1f0); time_point!(pre, :τ; t=0.5)
+    @test time_point(pre, :τ).value isa Float32
+    pre = PreModel(); time!(pre; t0=0, tf=1); time_point!(pre, :τ; t=0.5)
+    time!(pre; t0=0f0, tf=1f0, replace=true)
+    @test time_point(pre, :τ).value isa Float32
+    # empty labels and kinds
+    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 1)
+    @test_throws IncorrectArgument constraint!(pre, "state"; rg=1, lb=0, label="")
+    @test_throws IncorrectArgument constraint!(pre, ""; rg=1, lb=0)
+end
+
+@testset "scalar v read only for a free time" begin
+    pre = PreModel(); variable!(pre, 2); time!(pre; t0=0, indf=1); state!(pre, 1); control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0); time_dependence!(pre; autonomous=true)
+    ocp = build(pre)
+    @test initial_time(ocp, 0.0) == 0.0
+    @test_throws IncorrectArgument final_time(ocp, 0.0)
+    @test final_time(ocp, [3.0, 4.0]) == 3.0
+end

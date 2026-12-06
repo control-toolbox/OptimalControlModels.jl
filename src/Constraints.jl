@@ -321,6 +321,13 @@ infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`, no `lb = 
 `ub = -Inf`, at least one finite bound; returns two vectors of floats, of the type of the
 values (promoted). A helper for the `declare` method of a kind.
 """
+# A label (or kind name) given as a symbol or a string; empty names are rejected.
+function _label(x::Union{Symbol,AbstractString}, what="label")
+    s = Symbol(x)
+    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
+    return s
+end
+
 function check_bounds(lb, ub, context)
     isnothing(lb) && isnothing(ub) && throw(
         IncorrectArgument("no bound given"; suggestion="give lb, ub, or both", context=context)
@@ -328,8 +335,17 @@ function check_bounds(lb, ub, context)
     l = isnothing(lb) ? nothing : _vector(lb, "lb", context)
     u = isnothing(ub) ? nothing : _vector(ub, "ub", context)
     T = float(promote_type(_valtype(something(l, u)), _valtype(something(u, l))))
+    l0, u0 = l, u
     l = isnothing(l) ? fill(T(-Inf), length(u)) : convert(Vector{T}, l)
     u = isnothing(u) ? fill(T(Inf), length(l)) : convert(Vector{T}, u)
+    # a finite bound must stay finite in the common float type
+    for (v0, v, nm) in ((l0, l, "lb"), (u0, u, "ub"))
+        isnothing(v0) && continue
+        i = findfirst(k -> isfinite(v0[k]) && !isfinite(v[k]), eachindex(v0))
+        isnothing(i) || throw(IncorrectArgument(
+            "$nm[$i] = $(v0[i]) overflows $T, the common type of the bounds";
+            suggestion="give the bounds in a wider type", context=context))
+    end
     length(l) == length(u) || throw(
         IncorrectArgument("lb has length $(length(l)) and ub length $(length(u))"; context=context)
     )
@@ -462,8 +478,8 @@ function constraint!(
     pre::PreModel, kind_name::Union{Symbol,AbstractString};
     label::Union{Nothing,Symbol,AbstractString}=nothing, kw...,
 )
-    s = Symbol(kind_name)
-    label = isnothing(label) ? nothing : Symbol(label)
+    s = _label(kind_name, "kind")
+    label = isnothing(label) ? nothing : _label(label)
     kind = constraint_kind(s)
     ctx = "constraint!(pre, :$s)"
     kind_symbol(kind) === s || throw(
@@ -571,8 +587,10 @@ row_labels(b::AbstractConstraintBlock) = b.labels
 """
     rows(block, label)
 
-The rows of a block declared by the constraint `label`, in declaration order. The
-block's own vector: do not mutate it.
+The rows of a block declared by the constraint `label`, in declaration order. For a box
+constraint this follows its range, so the rows may be unsorted (`rg = 3:-1:1` gives
+`[3, 2, 1]`): do not take `first(r):last(r)` for them. The block's own vector: do not
+mutate it.
 """
 function rows(b::AbstractConstraintBlock, label::Symbol)
     r = b.rows
