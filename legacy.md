@@ -23,7 +23,7 @@ The rule: OCM does what is clean and safe for OCM. A feature of CTModels is kept
 | `codim_f` on a box | Same reason. | Remove it. |
 | Bounds that are all infinite | They constrain nothing: a constraint that has no effect is a mistake in the declaration. One component without a finite bound, among others, is accepted. | Remove the constraint. |
 | `lb = +Inf`, `ub = -Inf` | No value satisfies them. | |
-| A constraint without rows: `rg=1:0`, or bounds of length 0 (`lb=Float64[]`) | It constrains nothing, and its label would refer to nothing. | Do not declare it. |
+| A constraint without rows, that is, made of zero scalar inequalities: a box on an empty range (`rg=1:0`), or a function with bounds of length 0 (`lb=Float64[]`) | It constrains nothing, and its label would refer to nothing. It is not written by hand, but a program can generate it, with `rg=1:k` and `k = 0`. | Do not declare it: `k > 0 && constraint!(…)`. |
 | `ind0 == indf` | The initial and final times would be the same component of the variable, hence an interval of length 0. | Give each free time its component. |
 | An infinite `t0` or `tf` | The horizon is an interval of finite length. | |
 | `definition!` called twice | Every setter is called once, so that nothing is overwritten by accident. | `definition!(pre, d; replace=true)` |

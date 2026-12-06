@@ -55,3 +55,35 @@ end
     issues = OCM.TestKit.check_problem(broken)
     @test length(issues) == 1 && occursin("build threw", issues[1].reason)
 end
+
+@testset "display of one block, of one declaration" begin
+    pre = complete(; t0=0, tf=1)
+    constraint!(pre, :state; lb=0, ub=1, label=:box)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x; nothing), lb=0, label=:p)
+    ocp = build(pre)
+    long(x) = sprint(show, MIME"text/plain"(), x)
+    b, c = state_constraints_box(ocp), path_constraints_nl(ocp)
+    @test startswith(long(b), "Constraints of kind :state (1 row)")
+    @test occursin("0.0 ≤ x₁(t) ≤ 1.0", long(b))
+    @test occursin("0.0 ≤ c(t, x(t), u(t), v)", long(c))
+    @test sprint(show, b) == "BoxBlock(:state, 1 row)"
+    @test sprint(show, c) == "NonlinearBlock(:path, 1 row)"
+    d = constraint(ocp, :box)
+    @test startswith(long(d), "Constraint of kind :state, all components, 0.0 ≤ ")
+    @test sprint(show, d) == "BoxDeclaration(:state)"
+    @test sprint(show, constraint(ocp, :p)) == "NonlinearDeclaration(:path)"
+end
+
+@testset "editing a model with labels and kinds as strings" begin
+    ocp = build(complete(; t0=0, tf=1))
+    ocp1 = add_constraint(ocp, "state"; lb=0, label="box")
+    @test constraint_labels(ocp1) == [:box]
+    @test constraint_bounds(update_constraint(ocp1, "box"; lb=2), :box) == ([2], [Inf])
+    @test remove_constraint(ocp1, "box") == ocp
+end
+
+@testset "traits of a model type" begin
+    T = typeof(build(complete(; t0=0, tf=1)))
+    @test parameter_dependence(T) === NoParameter()
+    @test time_dependence(T) === Autonomous()
+end
