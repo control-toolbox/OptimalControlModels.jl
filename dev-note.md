@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (coverage of CTModels)
+
+- **Request (jb, 2026-12-06).** Check that OCM covers the API, types and contracts of CTModels, say what is lost, and port its functional tests as an additional coverage (for instance the name validation).
+- **Tests ported, not run from CTModels.** `test/ctmodels` holds the tests of the problem-description part of CTModels v0.21.4, adapted to the conventions of OCM, the list of its 123 exported names with their place in OCM, and the differences. Rejected: CTModels as a test dependency (strong rule: no control-toolbox package), or its test files run unchanged (they read internal fields, and pass vectors where OCM passes scalars).
+- **Both packages run side by side, once, outside the repository.** Name validation: same answer, down to the type of the exception, on 71824 pairs of setter calls. Times, constraints, merged boxes, pieces of dynamics: the same values wherever both accept; the differences are in `test/ctmodels/differences.jl`, apart from the types of some exceptions.
+
 ## 2026-12-06 (project rule: OCM leads)
 
 - **OCM leads (jb, 2026-12-06, 16:04).** Asked whether OCM keeps the CTModels convention for dimension-1 arguments: CTModels callbacks receive vectors (CTDirect passes length-1 views), scalars appearing only at the user-facing edges (DSL, CTFlows wrappers, solution functions, initial guess); OCM passes scalars to callbacks throughout (PLAN §3.1). jb: this is what he wants, and the general rule is to do what is best in OCM. CTModels and CTParser will be updated and partly replaced by OCM; any adaptation needed to integrate with OptimalControl.jl is done in the OptimalControl.jl / control-toolbox hierarchy, keeping OCM clean and solver agnostic. Recorded in `CLAUDE.md` and as PLAN §2.5. Rejected: aligning OCM on CTModels' vector convention for compatibility.
