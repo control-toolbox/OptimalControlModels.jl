@@ -302,6 +302,11 @@ extension without this field adds a method.
 """
 declaration_kind(d::AbstractConstraintDeclaration) = d.kind
 
+# The element type of bound values: the declared one when concrete, else the promotion of
+# the types of the values (so that `Real[1, big"0.1"]` keeps `BigFloat`).
+_valtype(v::AbstractVector) = isconcretetype(eltype(v)) ? eltype(v) :
+    mapreduce(typeof, promote_type, v; init=Bool)
+
 function _vector(b, what, context)
     b isa Real && return [b]
     b isa AbstractVector{<:Real} && return collect(b)
@@ -312,8 +317,9 @@ end
     check_bounds(lb, ub, context)
 
 Check and normalise the bounds given to `constraint!`: at least one given (the other
-infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`; returns two vectors
-of floats. A helper for the `declare` method of a kind.
+infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`, no `lb = +Inf` nor
+`ub = -Inf`, at least one finite bound; returns two vectors of floats, of the type of the
+values (promoted). A helper for the `declare` method of a kind.
 """
 function check_bounds(lb, ub, context)
     isnothing(lb) && isnothing(ub) && throw(
@@ -321,7 +327,7 @@ function check_bounds(lb, ub, context)
     )
     l = isnothing(lb) ? nothing : _vector(lb, "lb", context)
     u = isnothing(ub) ? nothing : _vector(ub, "ub", context)
-    T = float(promote_type(eltype(something(l, u)), eltype(something(u, l))))
+    T = float(promote_type(_valtype(something(l, u)), _valtype(something(u, l))))
     l = isnothing(l) ? fill(T(-Inf), length(u)) : convert(Vector{T}, l)
     u = isnothing(u) ? fill(T(Inf), length(l)) : convert(Vector{T}, u)
     length(l) == length(u) || throw(
@@ -329,6 +335,11 @@ function check_bounds(lb, ub, context)
     )
     isempty(l) && throw(IncorrectArgument("empty bounds"; context=context))
     (any(isnan, l) || any(isnan, u)) && throw(IncorrectArgument("NaN bound"; context=context))
+    any(==(T(Inf)), l) && throw(IncorrectArgument("lb = +Inf"; suggestion="a lower bound +Inf admits no value", context=context))
+    any(==(T(-Inf)), u) && throw(IncorrectArgument("ub = -Inf"; suggestion="an upper bound -Inf admits no value", context=context))
+    all(isinf, l) && all(isinf, u) && throw(
+        IncorrectArgument("no finite bound"; suggestion="give at least one finite bound", context=context)
+    )
     bad = findall(l .> u)
     isempty(bad) || throw(
         IncorrectArgument(
@@ -396,6 +407,7 @@ function declare(
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
+    PreModels._check_callback(f, "f", ctx)
     l, u = check_bounds(lb, ub, ctx)
     if !isnothing(codim_f)
         codim_f == length(l) || throw(
@@ -446,7 +458,12 @@ Declare one constraint of kind `kind` (a `Symbol`: `:state`, `:control`, `:varia
 `:path`, `:boundary`, or a kind added by an extension). See the specification for the
 keywords of each kind. `label` is unique; by default `Symbol(kind, "_", k)`.
 """
-function constraint!(pre::PreModel, s::Symbol; label::Union{Nothing,Symbol}=nothing, kw...)
+function constraint!(
+    pre::PreModel, kind_name::Union{Symbol,AbstractString};
+    label::Union{Nothing,Symbol,AbstractString}=nothing, kw...,
+)
+    s = Symbol(kind_name)
+    label = isnothing(label) ? nothing : Symbol(label)
     kind = constraint_kind(s)
     ctx = "constraint!(pre, :$s)"
     kind_symbol(kind) === s || throw(
@@ -482,7 +499,7 @@ $(TYPEDEF)
 
 Box constraints of one kind: rows `lb[i] ≤ a[indices[i]] ≤ ub[i]`, indices sorted and
 distinct; `labels[i]` are the labels that declare row `i` (aliases after merging), and
-`rows[label]` the rows of a label.
+`rows[label]` the rows of a label, in the order of its declaration (`rg`).
 
 $(TYPEDFIELDS)
 """
@@ -644,14 +661,13 @@ function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::Pre
             end
         end
     end
-    for i in eachindex(idx)
-        length(labs[i]) > 1 && @warn "box constraints merged on component $(components(a)[idx[i]]) of the $(box_argument(kind)): bounds intersected" labels = labs[i]
-    end
     p = sortperm(idx)
     idx, lb, ub, labs = idx[p], lb[p], ub[p], labs[p]
+    # rows of each label in the order of its declaration (its range `rg`)
+    row_of = Dict{Int,Int}(c => i for (i, c) in enumerate(idx))
     rows = Dict{Symbol,Vector{Int}}()
-    for (i, ls) in enumerate(labs), l in ls
-        push!(get!(rows, l, Int[]), i)
+    for (label, d) in decls
+        rows[label] = [row_of[c] for c in constraint_range(d, n)]
     end
     return BoxBlock(kind, idx, lb, ub, labs, rows)
 end

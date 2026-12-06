@@ -116,7 +116,7 @@ end
     constraint!(pre, :state; rg=1:2, lb=[-1, -2], ub=[1, 2], label=:b)
     constraint!(pre, :state; rg=3, lb=2, ub=20, label=:c)
     @test isempty(constraints_issues(pre))
-    cs = @test_logs (:warn, r"merged") assemble_constraints(pre)
+    cs = @test_logs min_level=Logging.Warn assemble_constraints(pre)   # build warns, not assemble
     @test keys(cs) == (:state,)
     blk = cs.state
     @test blk isa BoxBlock
@@ -136,7 +136,7 @@ end
     constraint!(pre, :state; lb=0, ub=1)
     constraint!(pre, :state; lb=1, ub=1)
     @test isempty(constraints_issues(pre))
-    blk = (@test_logs (:warn,) assemble_constraints(pre)).state
+    blk = assemble_constraints(pre).state
     @test blk.lb == blk.ub == [1.0]
 end
 

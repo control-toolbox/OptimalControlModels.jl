@@ -170,9 +170,11 @@ _dependence(_, ::Type{A}, ::Type{B}) where {A,B} = A()
 $(TYPEDSIGNATURES)
 
 Freeze the pre-model into a `Model`. Every inconsistency is reported at once, in a
-single `InconsistentModel` exception.
+single `InconsistentModel` exception. With `warn=true` (the default), merged box
+constraints are reported by a warning; the editing functions on models (`rebuild`,
+`add_constraint`, …) pass `warn=false`, since the first build already warned.
 """
-function build(pre::PreModel)
+function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
     isempty(issues) || throw(InconsistentModel(issues))
     TD = typeof(pre.time_dependence)
@@ -184,6 +186,7 @@ function build(pre::PreModel)
     n = dimension(pre.state::StateArgument)
     dyn_decl = _copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
+    warn && foreach(b -> _merge_warnings(b, pre), blocks)
     TI, S, C, V, DY = typeof(pre.times), typeof(pre.state), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
@@ -202,6 +205,17 @@ function build(pre::PreModel)
         _copy_declarations(pre.constraints),
         pre.definition,
     )
+end
+
+# Rows declared by several labels (merged box constraints): one warning per row.
+_merge_warnings(b::AbstractConstraintBlock, pre) = nothing
+function _merge_warnings(b::BoxBlock, pre)
+    kind = block_kind(b)
+    a = argument(pre, box_argument(kind))
+    for (i, ls) in enumerate(row_labels(b))
+        length(ls) > 1 && @warn "box constraints merged on component $(components(a)[component_indices(b)[i]]) of the $(box_argument(kind)): bounds intersected" labels = ls
+    end
+    return nothing
 end
 
 _copy(d::AbstractDynamics) = d
@@ -388,7 +402,7 @@ Initial time: its value when fixed; with the variable value `v`, its value wheth
 fixed or free.
 """
 initial_time(ocp::Model) = _fixed_value(initial_point(ocp.times), "initial")
-initial_time(ocp::Model, v) = time_value(initial_point(ocp.times), v)
+initial_time(ocp::Model, v) = time_value(initial_point(ocp.times), _check_v(ocp, v))
 
 """
     final_time(ocp)
@@ -398,7 +412,20 @@ Final time: its value when fixed; with the variable value `v`, its value whether
 or free.
 """
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
-final_time(ocp::Model, v) = time_value(final_point(ocp.times), v)
+final_time(ocp::Model, v) = time_value(final_point(ocp.times), _check_v(ocp, v))
+
+# The value of the variable: a scalar only when q = 1 (spec § Callback conventions).
+@inline _check_v(ocp::Model, v) = v
+@inline function _check_v(ocp::Model, v::Real)
+    variable_dimension(ocp) ≤ 1 || throw(
+        IncorrectArgument(
+            "scalar value given for a variable of dimension $(variable_dimension(ocp))";
+            suggestion="pass the vector of the variable",
+            context="initial_time, final_time",
+        ),
+    )
+    return v
+end
 
 "All time points, a tuple: initial and final first, then the interior ones."
 time_points(ocp::Model) = (initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...)

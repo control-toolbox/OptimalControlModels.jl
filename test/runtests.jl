@@ -30,6 +30,7 @@ end
     @testset "Interface" include("test_interface.jl")
     @testset "Pre-model" include("test_premodel.jl")
     @testset "Type-level data" include("test_typelevel.jl")
+    @testset "Setter inputs" include("test_inputs.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end
