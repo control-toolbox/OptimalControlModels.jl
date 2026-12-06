@@ -1,0 +1,37 @@
+```@raw html
+---
+layout: home
+
+hero:
+  name: OptimalControlModels.jl
+  text: Describing optimal control problems in Julia
+  tagline: A functional API to write, edit and read the mathematics of an optimal control problem, for any solver or tool.
+  actions:
+    - theme: brand
+      text: Specification
+      link: /spec
+    - theme: alt
+      text: GitHub
+      link: https://github.com/control-toolbox/OptimalControlModels.jl
+
+features:
+  - title: Mathematics only
+    details: A model stores functions, dimensions, bounds, times, names and labels, and nothing about how the problem is solved.
+  - title: Editable
+    details: A mutable pre-model is built into an immutable, type-stable model, which can be reopened and edited.
+  - title: Extensible
+    details: New arguments, constraint kinds, cost terms and dynamics forms are new types and methods.
+---
+```
+
+## Installation
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/control-toolbox/OptimalControlModels.jl")
+```
+
+## Status
+
+The package is under development. The [specification](spec.md) describes the API that
+the first release implements.
