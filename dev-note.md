@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (one Fable review before registration)
+
+- **A single independent Fable review, before v0.1.0, replaces the two milestone reviews** (end of phase 4 and end of phase 9, see `CLAUDE.md`). jb's suggestion, agreed: the phase-4 review targeted the stale branch `phase-4-constraints`, and its questions (kind interface, box merging, type stability, conventions) are folded into the phase-9 prompt, which reviews the whole package on `main` at `58a39cc`. Rejected: running both (overlapping findings, some on code that no longer exists).
+- The review runs from a separate clone, outside this repo's Claude Code project, so that it does not load the development memory. Its findings are applied in one PR per coherent group, each with its code review, before asking jb's go for registration.
+- Old pre-rebase backup branches `phase-3-setters` … `phase-8-testkit` deleted on the remote (jb's go).
+
 ## 2026-12-06 (merges of phases 3 to 10)
 
 - PRs #3 to #10 merged into `main` (02:12 to 02:27), after code review, green CI (tests on 1.10 and the current release, JET, docs) and 15 minutes without an answer to the merge go. `main` CI green after the merges.
