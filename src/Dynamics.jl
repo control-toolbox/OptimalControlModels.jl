@@ -9,6 +9,7 @@ using ..Basics
 
 export AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 export dynamics_parts, assemble_dynamics, dynamics_issues
+import ..Basics: map_functions
 
 """
 $(TYPEDEF)
@@ -51,7 +52,7 @@ end
 $(TYPEDEF)
 
 Abstract type of the dynamics forms. A form implements `dynamics_parts`,
-`assemble_dynamics` and `dynamics_issues`; new forms (implicit dynamics, for example)
+`assemble_dynamics`, `dynamics_issues` and `map_functions`; new forms (implicit dynamics, for example)
 are new subtypes.
 """
 abstract type AbstractDynamics end
@@ -81,6 +82,20 @@ struct PartialDynamics <: AbstractDynamics
     parts::Vector{Pair{UnitRange{Int},Any}}
 end
 PartialDynamics() = PartialDynamics(Pair{UnitRange{Int},Any}[])
+
+map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
+function map_functions(w, d::PartialDynamics)
+    return PartialDynamics(Pair{UnitRange{Int},Any}[rg => w(f) for (rg, f) in d.parts])
+end
+function map_functions(w, d::AbstractDynamics)
+    return throw(
+        IncorrectArgument(
+            "map_functions has no method for the dynamics form $(typeof(d))";
+            suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
+            context="map_functions",
+        ),
+    )
+end
 
 """
 $(TYPEDSIGNATURES)

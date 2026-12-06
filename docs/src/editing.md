@@ -101,3 +101,12 @@ ocp3 = rebuild(ocp) do pre
     remove_constraint!(pre, :control_1)
 end
 ```
+
+`OptimalControlModels.map_functions(w, ocp)` returns a new model with each callback `f`
+(dynamics, cost terms, constraints) replaced by `w(f)`, for instance to wrap them all:
+
+```@example edit
+using OptimalControlModels: map_functions
+ocp4 = map_functions(f -> (args...) -> f(args...), ocp)
+mayer(ocp4)(0.0, 1.0, 2.0) == mayer(ocp)(0.0, 1.0, 2.0)
+```

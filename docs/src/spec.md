@@ -297,6 +297,13 @@ A model keeps the declarations it was built from, so that reopening it loses not
        remove_constraint!(pre, :u_box)
    end
    ```
+
+   A transformation of all the callbacks is written with `map_functions(w, ocp)`
+   (`map_functions!(w, pre)` on a pre-model), which replaces each callback `f` of the
+   dynamics, of the cost terms and of the constraint declarations by `w(f)`, without
+   listing these families: each of them, including those of an extension, has a method
+   of the hook `map_functions(w, x)` (see the kind interface below). The abstract
+   definition is kept.
 5. **Removing optional parts.** `remove_control!(pre)`, `remove_variable!(pre)`,
    `remove_time_point!(pre, name)` and `remove_argument!(pre, key)` remove a declaration;
    what depends on it is checked again at `build`. `copy(pre)` is a pre-model sharing no
@@ -497,6 +504,7 @@ core code never lists the members of a family.
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |
 | `declaration_kind(d)` | the kind of a declaration | its field `kind` |
+| `map_functions(w, d)` | the declaration with its callback `f` replaced by `w(f)`, used by `map_functions(w, ocp)`; a declaration type of an extension adds it (returning `copy(d)` when it holds no callback; the result shares no mutable state with `d`), the same holding for a new dynamics form or cost term | boxes (a copy), nonlinear; an `IncorrectArgument` otherwise |
 | `==`, `hash`, `copy` of a declaration | equality (fields compared with `isequal`: functions by identity), consistent hash, copy of the array fields | field by field, with the default constructor |
 | `block_kind(block)`, `dimension(block)` | the kind and the number of rows of a block | its fields `kind` and `length(lb)` |
 | `show_math(io, kind, block, names)` | the display of the block (in `Display`) | the name of the block type |
@@ -531,7 +539,7 @@ implemented in the first release.
    `parameter!(pre, r)`, with the `ParameterDependence` trait. The shapes become
    `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; `fix_parameter(ocp, λ̄)` returns the same
    problem with ``\lambda`` fixed to ``\bar\lambda`` (callbacks closed over
-   ``\bar\lambda``), in the base shapes.
+   ``\bar\lambda``, through `map_functions`), in the base shapes.
 2. **Constraints and cost terms at interior time points** in the package itself (the
    registry and `time_point!` are in v0.1; the developer guide builds interior-point
    constraints as an extension).

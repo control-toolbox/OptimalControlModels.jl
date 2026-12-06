@@ -26,6 +26,7 @@ include("Display.jl")
 include("TestKit.jl")
 
 using .Basics
+using .Basics: map_functions
 using .Arguments
 using .Times
 using .Dynamics
@@ -119,6 +120,7 @@ export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
+@compat public map_functions, map_functions!
 @compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 @compat public AbstractArgument,
 TimeArgument,

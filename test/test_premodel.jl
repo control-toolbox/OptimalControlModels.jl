@@ -56,6 +56,19 @@ end
     @test check_supported(ocp; arguments=(:parameter,)) === nothing
 end
 
+@testset "finding 24: check_conventions with a parameter" begin
+    TK = OCM.TestKit
+    ocp = build(pre_with())
+    @test isempty(TK.check_conventions(ocp))
+    @test TK.sample_arguments(OCM.PathShape(), ocp) == (0.5, 0.5, 0.5, nothing, 0.5)
+    @test TK.sample_arguments(OCM.EndpointShape(), ocp) == (0.25, 0.75, nothing, 0.5)
+    # a callback that ignores the parameter is caught
+    pre = pre_with()
+    objective!(pre; mayer=(x0, xf, v) -> xf, replace=true)
+    issues = TK.check_conventions(build(pre))
+    @test length(issues) == 1 && occursin("Mayer cost threw MethodError", issues[1].reason)
+end
+
 @testset "finding 3: extension arguments" begin
     pre = pre_with()
     @test OCM.is_declared(pre, :parameter)
