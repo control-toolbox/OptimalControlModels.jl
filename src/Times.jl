@@ -9,8 +9,8 @@ using ..Basics
 import ..Basics: name
 
 export AbstractTimePoint, FixedTime, FreeTime, TimeRegistry
-export time_value, is_fixed, is_free, time_index, initial_point, final_point,
-    interior_points, find_point
+export time_value,
+    is_fixed, is_free, time_index, initial_point, final_point, interior_points, find_point
 
 """
 $(TYPEDEF)
@@ -63,7 +63,7 @@ Index in ``v`` of a free time point.
 """
 time_index(p::FreeTime) = p.index
 function time_index(p::FixedTime)
-    throw(
+    return throw(
         PreconditionError(
             "time \"$(p.name)\" is fixed, it has no index in the variable";
             suggestion="check the time with has_free_initial_time or has_free_final_time first",
@@ -90,7 +90,7 @@ function time_value(p::FreeTime, v::AbstractVector)
     return v[p.index]
 end
 function time_value(p::FreeTime, ::Nothing)
-    throw(
+    return throw(
         PreconditionError(
             "time \"$(p.name)\" is free, its value needs the variable";
             suggestion="pass the value of the variable",
@@ -99,7 +99,7 @@ function time_value(p::FreeTime, ::Nothing)
     )
 end
 function _bad_index(p::FreeTime)
-    throw(
+    return throw(
         IncorrectArgument(
             "scalar variable given for time \"$(p.name)\" of index $(p.index)";
             context="time_value",
@@ -123,13 +123,26 @@ struct TimeRegistry{P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
     final::PF
     "interior time points, a `NamedTuple` keyed by name, in order of declaration"
     interior::I
-    function TimeRegistry(p0::P0, pf::PF, interior::I) where {P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
+    function TimeRegistry(
+        p0::P0, pf::PF, interior::I
+    ) where {P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
         (name(p0) == "t0" && name(pf) == "tf") || throw(
-            IncorrectArgument("the initial and final time points are named \"t0\" and \"tf\""; context="TimeRegistry")
+            IncorrectArgument(
+                "the initial and final time points are named \"t0\" and \"tf\"";
+                context="TimeRegistry",
+            ),
         )
         for (k, p) in pairs(interior)
-            p isa AbstractTimePoint || throw(IncorrectArgument("interior point :$k is not a time point"; context="TimeRegistry"))
-            Symbol(name(p)) === k || throw(IncorrectArgument("interior point :$k is named \"$(name(p))\""; context="TimeRegistry"))
+            p isa AbstractTimePoint || throw(
+                IncorrectArgument(
+                    "interior point :$k is not a time point"; context="TimeRegistry"
+                ),
+            )
+            Symbol(name(p)) === k || throw(
+                IncorrectArgument(
+                    "interior point :$k is named \"$(name(p))\""; context="TimeRegistry"
+                ),
+            )
         end
         return new{P0,PF,I}(p0, pf, interior)
     end
@@ -157,11 +170,15 @@ end
 
 # A registry with the interior point `p` added, or replacing the point of the same name
 # at its position.
-_with_point(r::TimeRegistry, p::AbstractTimePoint) =
-    TimeRegistry(r.initial, r.final, merge(r.interior, NamedTuple{(Symbol(name(p)),)}((p,))))
+function _with_point(r::TimeRegistry, p::AbstractTimePoint)
+    return TimeRegistry(
+        r.initial, r.final, merge(r.interior, NamedTuple{(Symbol(name(p)),)}((p,)))
+    )
+end
 # A registry without the interior point `s`.
-_without_point(r::TimeRegistry, s::Symbol) =
-    TimeRegistry(r.initial, r.final, Base.structdiff(r.interior, NamedTuple{(s,)}))
+function _without_point(r::TimeRegistry, s::Symbol)
+    return TimeRegistry(r.initial, r.final, Base.structdiff(r.interior, NamedTuple{(s,)}))
+end
 
 Base.:(==)(a::FixedTime, b::FixedTime) = a.name == b.name && isequal(a.value, b.value)
 Base.:(==)(a::FreeTime, b::FreeTime) = a.name == b.name && a.index == b.index

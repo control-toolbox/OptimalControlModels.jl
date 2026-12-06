@@ -13,7 +13,7 @@ quiet(f) = with_logger(f, NullLogger())
     @test constraint(pre, :r_min).rg == 2:2
     # position kept
     @test constraint_labels(pre) == [:endpoints, :r_min, :m_box, :u_box, :tf_min]
-    newf(c, x0, xf, v) = (c .= 0; nothing)
+    newf(c, x0, xf, v) = (c.=0; nothing)
     update_constraint!(pre, :endpoints; f=newf)
     @test constraint(pre, :endpoints).f === newf
     # checks of constraint!
@@ -37,7 +37,7 @@ end
     @test control_constraints_box(ocp4).lb == [-2.0]
     @test control_constraints_box(ocp).lb == [-1.0]
     # rebuild with any edit, including replace=true
-    g!(dx, t, x, u, v) = (dx[1] = x[2]; dx[2] = 2u; nothing)
+    g!(dx, t, x, u, v) = (dx[1]=x[2]; dx[2]=2u; nothing)
     ocp5 = rebuild(ocp) do pre
         dynamics!(pre, g!; replace=true)
         objective!(pre, :min; mayer=(x0, xf, v) -> 2v, replace=true)
@@ -88,7 +88,9 @@ end
         e
     end
     @test err.context == "update_constraint!(pre, :m_box)"
-    update_constraint!(pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3)
+    update_constraint!(
+        pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3
+    )
     @test dimension(constraint(pre, :endpoints)) == 3
     err = try
         remove_constraint!(PreModel(), :x)

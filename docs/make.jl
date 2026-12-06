@@ -22,9 +22,10 @@ repo_url = "github.com/control-toolbox/OptimalControlModels.jl"
 # without editing the page (docs/src/api.md is git-ignored).
 const OCM = OptimalControlModels
 submodules = [
-    getfield(OCM, s) for s in names(OCM; all=true) if
-    isdefined(OCM, s) && getfield(OCM, s) isa Module && getfield(OCM, s) !== OCM &&
-    parentmodule(getfield(OCM, s)) === OCM
+    getfield(OCM, s) for s in names(OCM; all=true) if isdefined(OCM, s) &&
+        getfield(OCM, s) isa Module &&
+        getfield(OCM, s) !== OCM &&
+        parentmodule(getfield(OCM, s)) === OCM
 ]
 sort!(submodules; by=m -> findfirst(==(nameof(m)), names(OCM; all=true)))
 open(joinpath(@__DIR__, "src", "api.md"), "w") do io
@@ -55,7 +56,10 @@ draft = false
 # Developer guide: the code of the interior-point example is the file used by the tests
 # (test/extensions/), inserted into the page so that page and tests cannot diverge.
 let template = read(joinpath(@__DIR__, "src-templates", "developer.md"), String)
-    code = read(joinpath(@__DIR__, "..", "test", "extensions", "InteriorPointConstraints.jl"), String)
+    code = read(
+        joinpath(@__DIR__, "..", "test", "extensions", "InteriorPointConstraints.jl"),
+        String,
+    )
     write(
         joinpath(@__DIR__, "src", "developer.md"),
         replace(template, "<!-- INTERIOR_POINT_CODE -->" => rstrip(code)),

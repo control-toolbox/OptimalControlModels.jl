@@ -11,15 +11,18 @@ using ..PreModels
 using ..Constraints
 using ..Models
 
-export remove_constraint!, update_constraint!, add_constraint, remove_constraint,
-    update_constraint, rebuild
+export remove_constraint!,
+    update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
 
 function _check_label(pre::PreModel, label::Symbol, context)
     haskey(pre.constraints, label) || throw(
         PreconditionError(
             "no constraint labelled :$label";
-            suggestion=isempty(pre.constraints) ? "no constraint is declared" :
-                       "known labels: " * join(":" .* string.(keys(pre.constraints)), ", "),
+            suggestion=if isempty(pre.constraints)
+                "no constraint is declared"
+            else
+                "known labels: " * join(":" .* string.(keys(pre.constraints)), ", ")
+            end,
             context=context,
         ),
     )
@@ -100,27 +103,43 @@ $(TYPEDSIGNATURES)
 
 A new model with one more constraint of kind `kind` (keywords of `constraint!`).
 """
-add_constraint(ocp::Model, kind::Symbol; kw...) = rebuild(pre -> constraint!(pre, kind; kw...), ocp)
+function add_constraint(ocp::Model, kind::Symbol; kw...)
+    return rebuild(pre -> constraint!(pre, kind; kw...), ocp)
+end
 
 """
 $(TYPEDSIGNATURES)
 
 A new model without the constraint `label`.
 """
-remove_constraint(ocp::Model, label::Symbol) = rebuild(pre -> remove_constraint!(pre, label), ocp)
+function remove_constraint(ocp::Model, label::Symbol)
+    return rebuild(pre -> remove_constraint!(pre, label), ocp)
+end
 
 """
 $(TYPEDSIGNATURES)
 
 A new model with the constraint `label` updated (keywords of `update_constraint!`).
 """
-update_constraint(ocp::Model, label::Symbol; kw...) = rebuild(pre -> update_constraint!(pre, label; kw...), ocp)
+function update_constraint(ocp::Model, label::Symbol; kw...)
+    return rebuild(pre -> update_constraint!(pre, label; kw...), ocp)
+end
 
 # Labels and kinds may be given as strings, as names and time points are.
-remove_constraint!(pre::PreModel, label::AbstractString) = remove_constraint!(pre, Constraints._label(label))
-update_constraint!(pre::PreModel, label::AbstractString; kw...) = update_constraint!(pre, Constraints._label(label); kw...)
-add_constraint(ocp::Model, kind::AbstractString; kw...) = add_constraint(ocp, Symbol(kind); kw...)
-remove_constraint(ocp::Model, label::AbstractString) = remove_constraint(ocp, Constraints._label(label))
-update_constraint(ocp::Model, label::AbstractString; kw...) = update_constraint(ocp, Constraints._label(label); kw...)
+function remove_constraint!(pre::PreModel, label::AbstractString)
+    return remove_constraint!(pre, Constraints._label(label))
+end
+function update_constraint!(pre::PreModel, label::AbstractString; kw...)
+    return update_constraint!(pre, Constraints._label(label); kw...)
+end
+function add_constraint(ocp::Model, kind::AbstractString; kw...)
+    return add_constraint(ocp, Symbol(kind); kw...)
+end
+function remove_constraint(ocp::Model, label::AbstractString)
+    return remove_constraint(ocp, Constraints._label(label))
+end
+function update_constraint(ocp::Model, label::AbstractString; kw...)
+    return update_constraint(ocp, Constraints._label(label); kw...)
+end
 
 end # module

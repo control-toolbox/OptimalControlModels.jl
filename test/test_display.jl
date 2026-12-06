@@ -10,11 +10,17 @@ function snapshot(name)
     tp = problem(name)
     pretext = sprint(show, MIME"text/plain"(), tp.pre)
     ocp = with_logger(NullLogger()) do
-        build(tp.pre)
+        return build(tp.pre)
     end
     return string(
-        sprint(show, MIME"text/plain"(), ocp), "\n\n", sprint(show, ocp), "\n\n",
-        pretext, "\n\n", sprint(show, tp.pre), "\n",
+        sprint(show, MIME"text/plain"(), ocp),
+        "\n\n",
+        sprint(show, ocp),
+        "\n\n",
+        pretext,
+        "\n\n",
+        sprint(show, tp.pre),
+        "\n",
     )
 end
 
@@ -32,7 +38,7 @@ end
     pre = PreModel()
     @test sprint(show, MIME"text/plain"(), pre) ==
         "Pre-model of an optimal control problem (time dependence not declared)\n" *
-        "  missing for build: time!, state!, dynamics!, objective!, time_dependence!"
+          "  missing for build: time!, state!, dynamics!, objective!, time_dependence!"
     state!(pre, 2)
     constraint!(pre, :state; rg=1, lb=0)
     text = sprint(show, MIME"text/plain"(), pre)
