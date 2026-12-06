@@ -2,29 +2,11 @@
 # problems without control of test/suite/building. The name of a test set is the name of the
 # CTModels file it comes from.
 
-# What CTModels returns with `constraint(ocp, label)` and `constraint_rows(ocp, label)`, from
-# the getters of OCM: kind, rows (components for a box), and the bounds of the model (for a
-# box, after the intersection with the other boxes).
+# What CTModels returns with `constraint(ocp, label)`: kind, indices, bounds of the model.
 function ct_constraint(ocp, label)
-    kind = OCM.kind_symbol(OCM.declaration_kind(constraint(ocp, label)))
-    b = constraint_block(ocp, kind)
-    r = rows(b, label)
-    where_ = b isa OCM.BoxBlock ? component_indices(b)[r] : r
-    return (kind, where_, lower_bounds(b)[r], upper_bounds(b)[r])
+    return (constraint_rows(ocp, label)..., constraint_bounds(ocp, label)...)
 end
-
-# Value of the constraint `label`: its rows in the function of its block, or the components
-# bounded.
-function ct_value(ocp, label, args...)
-    kind, r, _, _ = ct_constraint(ocp, label)
-    kind === :state && return args[2][r]
-    kind === :control && return args[3][r]
-    kind === :variable && return last(args)[r]
-    b = constraint_block(ocp, kind)
-    val = zeros(promote_type(Float64, eltype.(args)...), dimension(b))
-    block_function(b)(val, args...)
-    return val[r]
-end
+ct_value(ocp, label, args...) = vcat(constraint_function(ocp, label)(args...))
 
 @testset "test_components" begin
     for (T, nm, comps) in (
@@ -214,6 +196,66 @@ end
     )
         @test ct_constraint(ocp, label)[1:2] == (kind, r)
     end
+end
+
+@testset "test_unnamed_labels" begin
+    f!(r, args...) = (r.=0; nothing)
+    pre = ct_pre(; q=1)
+    constraint!(pre, :path; f=f!, lb=0)
+    constraint!(pre, :path; f=f!, lb=0, label=:mine)
+    constraint!(pre, :boundary; f=f!, lb=0)
+    constraint!(pre, :state; rg=1, lb=0)
+    constraint!(pre, :control; lb=0)
+    constraint!(pre, :variable; lb=0)
+    unnamed = [:path_1, :boundary_1, :state_1, :control_1, :variable_1]
+    ocp = build(pre)
+    for p in (pre, ocp, copy(pre), PreModel(ocp), update_constraint(ocp, :path_1; lb=1))
+        @test filter(l -> has_default_label(p, l), constraint_labels(p)) == unnamed
+        @test_throws PreconditionError has_default_label(p, :nope)
+    end
+    # the same label, given by the user: named, and the models are equal
+    remove_constraint!(pre, :variable_1)
+    constraint!(pre, :variable; lb=0, label=:variable_1)
+    @test !has_default_label(pre, :variable_1)
+    @test has_default_label(ocp, :variable_1)       # the model is not changed
+    @test build(pre) == ocp && hash(build(pre)) == hash(ocp)
+end
+
+@testset "test_inspection_callables: evaluation" begin
+    pre = ct_pre(; n=2, m=1, q=2)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x[1] + u; nothing), lb=0, label=:p)
+    b!(r, x0, xf, v) = (r[1]=x0[1]; r[2]=xf[1]; nothing)
+    constraint!(pre, :boundary; f=b!, lb=[0, 0], label=:bc)
+    constraint!(pre, :state; rg=2:-1:1, lb=[0, 0], label=:x)
+    constraint!(pre, :control; lb=0, label=:u)
+    constraint!(pre, :variable; rg=2, lb=0, label=:v)
+    ocp = build(pre)
+    t, x, u, v = 0.0, [0.25, 2.0], 0.5, [0.3, 0.7]
+    @test (@inferred constraint_function(ocp, :p)(t, x, u, v)) === 0.75
+    @test constraint_function(ocp, :bc)([1.0, 0.0], [3.0, 0.0], v) == [1.0, 3.0]
+    @test constraint_function(ocp, :x)(t, x, u, v) == [2.0, 0.25]
+    @test constraint_function(ocp, :u)(t, x, u, v) === 0.5
+    @test constraint_function(ocp, :v)(x, x, v) === 0.7
+    # the number type is that of the arguments
+    @test constraint_function(ocp, :p)(t, big.(x), u, v) isa BigFloat
+    @test constraint_function(ocp, :p)(0, [1, 2], 3, v) === 4.0
+    @test constraint_function(ocp, :p)(0.0f0, Float32[1, 2], 3.0f0, nothing) === 4.0f0
+    @test constraint_function(ocp, :p)(t, Any[1, 2.5], u, v) === 1.5
+    @test constraint_function(ocp, :p)(t, Real[big(1), 2.5], u, v) isa BigFloat
+    # labels as strings
+    @test constraint_rows(ocp, "x") == (:state, [2, 1])
+    @test constraint_bounds(ocp, "x") == constraint_bounds(ocp, :x)
+    @test constraint_function(ocp, "u")(t, x, u, v) === 0.5
+    @test constraint(ocp, "x") == constraint(ocp, :x) == constraint(pre, "x")
+    @test !has_default_label(ocp, "x") && !has_default_label(pre, "x")
+    for f in (constraint_function, constraint_rows, constraint_bounds)
+        @test_throws PreconditionError f(ocp, :nope)
+    end
+    # the vectors returned are not those of the model
+    constraint_rows(ocp, :p)[2][1] = 7
+    constraint_bounds(ocp, :p)[1][1] = 7
+    @test constraint_rows(ocp, :p) == (:path, [1])
+    @test constraint_bounds(ocp, :p) == ([0.0], [Inf])
 end
 
 @testset "test_model: times" begin

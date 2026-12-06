@@ -256,6 +256,7 @@ end
     constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
     ocp = build(pre)
     @test block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
+    @test_throws IncorrectArgument constraint_function(ocp, :b)   # declarations without f
     text = sprint(show, MIME"text/plain"(), ocp)
     @test occursin("bare_test (1 row)\n      bare 1", text)
     @test term_text(MinimalKinds.MyTerm(), default_names()) == "my"

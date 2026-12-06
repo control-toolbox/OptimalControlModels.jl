@@ -1,8 +1,7 @@
 # Every name exported by the problem-description modules of CTModels v0.21.4 (Components,
 # Building, Models), and where it is in OCM. CTModels is not a dependency: the list is a copy.
 
-# Same name, same role. The methods and the form of the results can differ (dimensions of a
-# pre-model, constraints and their blocks): see differences.jl.
+# Same name, same role. The form of the results can differ: see legacy.md.
 const CT_SAME = [
     # traits and types
     :TimeDependence,
@@ -51,6 +50,7 @@ const CT_SAME = [
     # constraints
     :constraints,
     :constraint,
+    :constraint_rows,
     :path_constraints_nl,
     :boundary_constraints_nl,
     :state_constraints_box,
@@ -69,6 +69,7 @@ const CT_SAME = [
     :is_control_free,
     :definition,
     :has_abstract_definition,
+    :expression,
     # setters and build
     :state!,
     :control!,
@@ -104,7 +105,6 @@ const CT_RENAMED = [
     :AbstractConstraintsModel => [:AbstractConstraintBlock],
     :ConstraintsModel => [:BoxBlock, :NonlinearBlock],
     :Definition => [:ExpressionDefinition],
-    :expression => [:definition, :ExpressionDefinition],   # the field `expr`, if any
     :index => [:time_index, :initial_time_index, :final_time_index],
     :initial => [:initial_point],
     :final => [:final_point],
@@ -118,7 +118,6 @@ const CT_RENAMED = [
     :is_nonvariable => [:has_variable],
     :is_abstractly_defined => [:has_abstract_definition],
     :isempty_constraints => [:constraints],      # isempty(constraints(ocp))
-    :constraint_rows => [:constraint, :constraint_block, :rows, :component_indices],
     :build_model => [:build],
     :append_box_constraints! => [:assemble],
 ]

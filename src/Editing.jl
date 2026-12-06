@@ -37,6 +37,7 @@ Remove the constraint `label` from the pre-model.
 function remove_constraint!(pre::PreModel, label::Symbol)
     _check_label(pre, label, "remove_constraint!")
     delete!(pre.constraints, label)
+    delete!(pre.default_labels, label)
     return nothing
 end
 
