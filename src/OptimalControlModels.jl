@@ -36,6 +36,7 @@ using .Constraints
 using .Models
 using .Editing
 using .Display
+using .Display: term_text, declaration_text
 
 # User API
 export Dimension, ctNumber
@@ -85,6 +86,7 @@ export definition, has_abstract_definition
 @compat public is_declared, declared_names
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 @compat public Constraints, Models, Editing, Display, TestKit
+@compat public term_text, declaration_text
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
