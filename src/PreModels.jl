@@ -133,6 +133,7 @@ The argument `what` (`:state`, `:control`, `:variable`, or the kind symbol of an
 extension argument) of the pre-model, or `nothing` when it is not declared.
 """
 function argument(pre::PreModel, what::Symbol)::Union{Nothing,AbstractArgument}
+    what === :time && return pre.time
     what === :state && return pre.state
     what === :control && return pre.control
     what === :variable && return pre.variable
@@ -145,7 +146,7 @@ $(TYPEDSIGNATURES)
 Names declared in the pre-model, as `name => origin` pairs, leaving out the declaration
 `except` (`:time`, `:state`, …), which is being replaced.
 """
-function declared_names(pre::PreModel; except::Symbol=:none)
+function declared_names(pre::PreModel; except::Union{Nothing,Symbol}=nothing)
     names = Pair{String,String}[]
     ta = pre.time
     if except !== :time && !isnothing(ta)
@@ -306,7 +307,14 @@ Remove the extension argument `key`. What refers to it is checked again by `buil
 function remove_argument!(pre::PreModel, key::Symbol)
     setter = "remove_argument!(pre, :$key)"
     key in _RESERVED && throw(
-        IncorrectArgument(":$key is not an extension argument"; suggestion="use remove_control! or remove_variable!", context=setter)
+        IncorrectArgument(
+            ":$key is not an extension argument";
+            suggestion=key === :control ? "use remove_control!" :
+                       key === :variable ? "use remove_variable!" :
+                       key === :constraints ? "use remove_constraint!" :
+                       "this part is replaced with its setter and replace=true, not removed",
+            context=setter,
+        ),
     )
     _check_declared(pre, key, setter)
     delete!(pre.extensions, key)
@@ -379,7 +387,7 @@ function Base.copy(pre::PreModel)
         pre.control,
         pre.variable,
         copy(pre.extensions),
-        d isa PartialDynamics ? PartialDynamics(copy(d.parts)) : d,
+        isnothing(d) ? nothing : copy(d),
         pre.objective,
         OrderedDict{Symbol,Any}(k => copy(c) for (k, c) in pre.constraints),
         pre.time_dependence,
@@ -568,7 +576,7 @@ or `FullDynamics(f!)`).
 """
 function dynamics!(pre::PreModel, d::AbstractDynamics; replace::Bool=false)
     _check_once(pre, :dynamics, replace, "dynamics!")
-    pre.dynamics = d
+    pre.dynamics = copy(d)   # the caller's object is not shared
     return nothing
 end
 
@@ -655,7 +663,8 @@ end
 $(TYPEDSIGNATURES)
 
 Declare the objective with its terms given as `AbstractObjectiveTerm`s (terms of an
-extension, or `MayerTerm(g)`, `LagrangeTerm(f0)`): `criterion` is `:min` or `:max`.
+extension, or `MayerTerm(g)`, `LagrangeTerm(f0)`): `criterion` is `:min` or `:max`. At
+most one term of each type.
 """
 function objective!(
     pre::PreModel, criterion::Symbol, term::AbstractObjectiveTerm,
@@ -666,7 +675,16 @@ function objective!(
     criterion in (:min, :max) || throw(
         IncorrectArgument("criterion must be :min or :max, got :$criterion"; context=setter)
     )
-    pre.objective = ObjectiveFunction(criterion, (term, terms...))
+    ts = (term, terms...)
+    tn = [Base.typename(typeof(x)).wrapper for x in ts]
+    allunique(tn) || throw(
+        IncorrectArgument(
+            "two terms of the same type";
+            suggestion="give one term of each type (find_term reads the first one only)",
+            context=setter,
+        ),
+    )
+    pre.objective = ObjectiveFunction(criterion, ts)
     return nothing
 end
 

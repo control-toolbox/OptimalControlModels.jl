@@ -33,7 +33,7 @@ Its fields are internal: read it with `argument_name`, `component_names`,
 struct DisplayNames
     names::Dict{Symbol,String}
     components::Dict{Symbol,Vector{String}}
-    extensions::Vector{String}
+    extensions::Vector{Pair{String,Bool}}   # name => time dependent, in callback order
     timed::Dict{Symbol,Bool}
     has_control::Bool
     has_variable::Bool
@@ -62,9 +62,8 @@ function _names(time, times, state, control, variable, extensions=nothing)
         (k => is_time_dependent(a) for (k, a) in ext)...,
         :state => true, :control => true, :variable => false,
     )
-    t = names[:time]
     return DisplayNames(names, comps,
-        String[is_time_dependent(a) ? "$(name(a))($t)" : name(a) for (_, a) in ext], timed,
+        Pair{String,Bool}[name(a) => is_time_dependent(a) for (_, a) in ext], timed,
         !isnothing(control), !isnothing(variable))
 end
 _names(pre::PreModel) = _names(pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions)
@@ -109,8 +108,8 @@ function path_arguments(nm::DisplayNames)
     s = "$t, $(argument_name(nm, :state))($t)"
     nm.has_control && (s *= ", $(argument_name(nm, :control))($t)")
     nm.has_variable && (s *= ", $(argument_name(nm, :variable))")
-    for e in nm.extensions   # extension arguments come last (spec § Callback conventions)
-        s *= ", $e"
+    for (e, timed) in nm.extensions   # extension arguments come last (spec § Callback conventions)
+        s *= timed ? ", $e($t)" : ", $e"
     end
     return s
 end
@@ -125,7 +124,7 @@ function endpoint_arguments(nm::DisplayNames)
     x = argument_name(nm, :state)
     s = "$x($(argument_name(nm, :initial_time))), $x($(argument_name(nm, :final_time)))"
     nm.has_variable && (s *= ", $(argument_name(nm, :variable))")
-    for e in nm.extensions
+    for (e, _) in nm.extensions   # values at the end points: no time
         s *= ", $e"
     end
     return s
@@ -177,7 +176,7 @@ function show_math(io::IO, kind::AbstractBoxKind, block::BoxBlock, nm::DisplayNa
     what = box_argument(kind)
     comps = component_names(nm, what)
     base = argument_name(nm, what)
-    timed = get(nm.timed, what, false)
+    timed = get(nm.timed, what, what !== :variable)
     t = argument_name(nm, :time)
     rows = [(i, _labels(block.labels[i])) for i in eachindex(block.indices)]
     w = maximum(length(last(r)) for r in rows; init=0)
@@ -223,7 +222,7 @@ function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     isnothing(a) && return nothing
     n = dimension(a)
     space = n == 1 ? "R" : "R" * _superscript(n)
-    print(io, "\n  ", rpad(label, 11), name(a), timed ? "($t)" : "", " ∈ ", space)
+    print(io, "\n  ", rpad(label, max(11, length(label) + 1)), name(a), timed ? "($t)" : "", " ∈ ", space)
     cs = components(a)
     if !(n == 1 && cs[1] == name(a))
         print(io, ", components ", join(cs, ", "))
