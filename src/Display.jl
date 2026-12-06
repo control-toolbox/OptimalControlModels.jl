@@ -134,7 +134,7 @@ end
 const _SUPERSCRIPTS = ('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
 _superscript(k::Integer) = join(_SUPERSCRIPTS[d + 1] for d in reverse(digits(k)))
 
-function _argument_line(io, label, a, timed, t)
+function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     isnothing(a) && return nothing
     n = dimension(a)
     space = n == 1 ? "R" : "R" * _superscript(n)
@@ -263,7 +263,8 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     _argument_line(io, "control", pre.control, true, nm.t)
     _argument_line(io, "variable", pre.variable, false, nm.t)
     _objective_line(io, pre.objective, nm, hu, hv)
-    _dynamics_line(io, pre.dynamics, nm, hu, hv, isnothing(pre.state) ? 0 : dimension(pre.state))
+    st = pre.state
+    _dynamics_line(io, pre.dynamics, nm, hu, hv, isnothing(st) ? 0 : dimension(st))
     if !isempty(pre.constraints)
         print(io, "\n  constraints")
         w = maximum(length(":" * string(l)) for l in keys(pre.constraints))
