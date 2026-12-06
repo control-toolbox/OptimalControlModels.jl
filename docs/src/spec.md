@@ -170,7 +170,9 @@ The rules are the following.
    partial definition have nonempty ranges in `1:n` that do not overlap; at `build`
    they must cover `1:n`. `dynamics!(pre, i, f!)` is `dynamics!(pre, i:i, f!)`: the
    buffer is a vector of length 1. With `replace=true`, the full form replaces all
-   dynamics, and a partial form replaces the piece on exactly the same range.
+   dynamics; a partial form replaces the piece on the same range, and drops the full
+   dynamics, the pieces it overlaps and the pieces outside `1:n` (left by a change of
+   dimension), so that a partial definition can always be repaired.
 5. **Objective.** `criterion` is `:min` or `:max`. At least one of `mayer` and
    `lagrange` is given; both give a Bolza cost.
 6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
