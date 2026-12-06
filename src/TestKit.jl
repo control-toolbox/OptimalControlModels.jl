@@ -9,8 +9,10 @@ using DocStringExtensions
 using ..Basics
 using ..PreModels
 using ..Constraints: constraint!
+using ..Models
 
 export TestProblem, problems, problem
+export check_getters, check_round_trip, check_conventions, check_problem
 
 """
 $(TYPEDEF)
@@ -300,6 +302,99 @@ function problem(name::Symbol)
         IncorrectArgument("unknown test problem :$name"; suggestion="see TestKit.problems()", context="TestKit.problem")
     )
     return _PROBLEMS[name]()
+end
+
+# ---------------------------------------------------------------------------------------
+# Checkers
+# ---------------------------------------------------------------------------------------
+
+_getter(s::Symbol) = s === :n_dynamics_parts ? (ocp -> length(dynamics_parts(ocp))) : getfield(parentmodule(@__MODULE__), s)
+
+"""
+$(TYPEDSIGNATURES)
+
+Compare the getters of `ocp` with the expected values (a `NamedTuple` keyed by getter
+name); return the mismatches as a vector of `Issue`.
+"""
+function check_getters(ocp::Model, expected::NamedTuple)
+    issues = Issue[]
+    for (g, val) in pairs(expected)
+        got = try
+            _getter(g)(ocp)
+        catch e
+            push!(issues, Issue("$g threw $(typeof(e))"; context="check_getters"))
+            continue
+        end
+        got == val || push!(issues, Issue("$g returned $(repr(got)), expected $(repr(val))"; context="check_getters"))
+    end
+    return issues
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether reopening and rebuilding `ocp` gives it back: `build(PreModel(ocp)) == ocp`
+(build warnings are silenced).
+"""
+function check_round_trip(ocp::Model)
+    ocp2 = _quiet(() -> build(PreModel(ocp)))
+    return ocp2 == ocp && hash(ocp2) == hash(ocp)
+end
+
+_quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+
+_sample(d::Integer) = d == 0 ? nothing : d == 1 ? 0.5 : fill(0.5, d)
+
+function _try(issues, what, f)
+    try
+        f()
+    catch e
+        push!(issues, Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"))
+    end
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Call every function of `ocp` once, at a sample point built with the conventions of the
+specification (a scalar for an argument of dimension 1, a vector otherwise, `nothing`
+for an absent argument, vector buffers of the right length), and return the problems
+found: a callback that throws, or a scalar cost that does not return a real number.
+"""
+function check_conventions(ocp::Model)
+    issues = Issue[]
+    n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+    t, x, u, v = 0.5, _sample(n), _sample(m), _sample(q)
+    _try(issues, "dynamics", () -> dynamics(ocp)(zeros(n), t, x, u, v))
+    for (rg, f!) in dynamics_parts(ocp)
+        _try(issues, "dynamics piece on rows $rg", () -> f!(zeros(length(rg)), t, x, u, v))
+    end
+    if has_mayer_cost(ocp)
+        _try(issues, "Mayer cost", () -> (mayer(ocp)(x, x, v) isa Real || push!(issues, Issue("Mayer cost does not return a real number"; context="check_conventions"))))
+    end
+    if has_lagrange_cost(ocp)
+        _try(issues, "Lagrange cost", () -> (lagrange(ocp)(t, x, u, v) isa Real || push!(issues, Issue("Lagrange cost does not return a real number"; context="check_conventions"))))
+    end
+    p = path_constraints_nl(ocp)
+    _try(issues, "path constraints", () -> p.f!(zeros(dimension(p)), t, x, u, v))
+    b = boundary_constraints_nl(ocp)
+    _try(issues, "boundary constraints", () -> b.f!(zeros(dimension(b)), x, x, v))
+    return issues
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Build a test problem and run every checker on it; return the issues found (empty when
+the problem passes).
+"""
+function check_problem(tp::TestProblem)
+    ocp = _quiet(() -> build(tp.pre))
+    issues = check_getters(ocp, tp.expected)
+    check_round_trip(ocp) || push!(issues, Issue("round trip failed: build(PreModel(ocp)) != ocp"; context="check_problem"))
+    append!(issues, check_conventions(ocp))
+    return issues
 end
 
 end # module
