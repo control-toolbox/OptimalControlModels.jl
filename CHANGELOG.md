@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to OptimalControlModels will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### ✨ New Features
+
+First release: the description of optimal control problems through a functional API.
+
+- **Writing a problem**: a `PreModel`, its setters (`time!`, `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`, `time_dependence!`, `definition!`), then `build`, which reports all the inconsistencies at once; `validate` lists them without building.
+- **Problems covered**: fixed or free initial and final times, with or without control and variable, full or partial dynamics, Mayer, Lagrange and Bolza costs, box constraints on the state, the control and the variable, nonlinear path and boundary constraints.
+- **Reading a model**: getters for every part of a problem, traits and predicates, and `check_supported`, with which a package refuses the models it does not handle.
+- **Editing a model**: `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` return a new one; `map_functions` transforms all its functions.
+- **Display** of pre-models and models in mathematical form.
+- **Extensions by new types and methods**: arguments, constraint kinds, cost terms, dynamics forms. `TestKit` checks them.
+
+### ✅ Compatibility
+
+- **No breaking changes**: first release. See [BREAKING.md](BREAKING.md). The differences with CTModels are in [legacy.md](legacy.md).
