@@ -414,6 +414,7 @@ registered under a symbol, so that core code never lists the members of a family
 | `declare(kind, pre; kw...)` | checks and normalises the keywords, returns a declaration |
 | `requires(kind)` | the arguments that must be declared first |
 | `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`) |
+| `declaration_kind(d)` | the kind of a declaration (by default its field `kind`) |
 | `kind_issues(kind, decls, pre)` | at `build` and in `validate`, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues |
 | `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block |
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent |

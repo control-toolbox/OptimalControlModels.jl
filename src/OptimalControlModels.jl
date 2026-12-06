@@ -63,6 +63,7 @@ export time!, state!, control!, variable!, dynamics!, objective!, time_dependenc
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
-    declare, requires, assemble, kind_issues, signature, show_math, empty_block
+    declare, requires, assemble, kind_issues, signature, show_math, empty_block,
+    declaration_kind
 
 end # module

@@ -24,7 +24,8 @@ export AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration
 export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
     show_math, empty_block, known_kinds, box_argument, constraint_range
-export constraint!, default_label, assemble_constraints, constraints_issues
+export constraint!, default_label, assemble_constraints, constraints_issues,
+    declaration_kind
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes
@@ -203,12 +204,21 @@ end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
 
+# Bounds are compared with `isequal`, consistent with `hash` (-0.0 and 0.0 differ).
 function Base.:(==)(a::BoxDeclaration, b::BoxDeclaration)
-    return a.kind == b.kind && a.rg == b.rg && a.lb == b.lb && a.ub == b.ub
+    return a.kind == b.kind && a.rg == b.rg && isequal(a.lb, b.lb) && isequal(a.ub, b.ub)
 end
 function Base.:(==)(a::NonlinearDeclaration, b::NonlinearDeclaration)
-    return a.kind == b.kind && a.f === b.f && a.lb == b.lb && a.ub == b.ub
+    return a.kind == b.kind && a.f === b.f && isequal(a.lb, b.lb) && isequal(a.ub, b.ub)
 end
+
+"""
+    declaration_kind(d)
+
+The kind of the declaration `d`; by default its field `kind`. A declaration type of an
+extension without this field adds a method.
+"""
+declaration_kind(d::AbstractConstraintDeclaration) = d.kind
 function Base.hash(d::BoxDeclaration, h::UInt)
     return hash(d.ub, hash(d.lb, hash(d.rg, hash(d.kind, hash(:BoxDeclaration, h)))))
 end
@@ -273,6 +283,17 @@ function _argument_dimension(pre::PreModel, what::Symbol)
     return isnothing(a) ? 0 : dimension(a)
 end
 
+function _no_other_keywords(kw, context)
+    isempty(kw) || throw(
+        IncorrectArgument(
+            "unknown keyword " * join(string.(keys(kw)), ", ");
+            suggestion="use rg, f, lb, ub, codim_f, label",
+            context=context,
+        ),
+    )
+    return nothing
+end
+
 """
     declare(kind, pre; rg, f, lb, ub, codim_f)
 
@@ -283,9 +304,10 @@ function declare end
 
 function declare(
     kind::AbstractBoxKind, pre::PreModel; rg=nothing, f=nothing, lb=nothing, ub=nothing,
-    codim_f=nothing,
+    codim_f=nothing, kw...,
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
+    _no_other_keywords(kw, ctx)
     isnothing(f) || throw(IncorrectArgument("f is not accepted by a box constraint"; suggestion="use :path or :boundary", context=ctx))
     isnothing(codim_f) || throw(IncorrectArgument("codim_f is not accepted by a box constraint"; context=ctx))
     n = _argument_dimension(pre, box_argument(kind))
@@ -304,9 +326,10 @@ end
 
 function declare(
     kind::AbstractNonlinearKind, pre::PreModel; rg=nothing, f=nothing, lb=nothing,
-    ub=nothing, codim_f=nothing,
+    ub=nothing, codim_f=nothing, kw...,
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
+    _no_other_keywords(kw, ctx)
     isnothing(rg) || throw(IncorrectArgument("rg is not accepted by a nonlinear constraint"; context=ctx))
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
     l, u = _bounds(lb, ub, ctx)
@@ -533,7 +556,8 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
     issues = _requires_issues(kind, decls, pre)
     isempty(issues) || return issues
     n = _argument_dimension(pre, box_argument(kind))
-    lo, hi = Dict{Int,Float64}(), Dict{Int,Float64}()
+    T = _eltype(decls)
+    lo, hi, who = Dict{Int,T}(), Dict{Int,T}(), Dict{Int,Vector{Symbol}}()
     for (label, d) in decls
         r = constraint_range(d, n)
         if !isnothing(d.rg) && maximum(r) > n
@@ -545,15 +569,17 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
             continue
         end
         for (j, c) in enumerate(r)
-            lo[c] = max(get(lo, c, -Inf), d.lb[j])
-            hi[c] = min(get(hi, c, Inf), d.ub[j])
+            lo[c] = max(get(lo, c, T(-Inf)), d.lb[j])
+            hi[c] = min(get(hi, c, T(Inf)), d.ub[j])
+            push!(get!(who, c, Symbol[]), label)
         end
     end
+    a = getfield(pre, box_argument(kind))
     for c in sort!(collect(keys(lo)))
         lo[c] > hi[c] && push!(
             issues,
             Issue(
-                "box constraints on component $c of the $(box_argument(kind)) have an empty intersection [$(lo[c]), $(hi[c])]";
+                "box constraints $(join(":" .* string.(who[c]), ", ")) on component $(components(a)[c]) of the $(box_argument(kind)) have an empty intersection [$(lo[c]), $(hi[c])]";
                 suggestion="relax the bounds of the constraints on this component",
                 context="constraints",
             ),
@@ -574,9 +600,10 @@ end
 function _by_kind(pre::PreModel)
     groups = OrderedDict{Symbol,Tuple{Any,Vector{Pair{Symbol,Any}}}}()
     for (label, d) in pre.constraints
-        s = kind_symbol(d.kind)
+        k = declaration_kind(d)
+        s = kind_symbol(k)
         g = get!(groups, s) do
-            (d.kind, Pair{Symbol,Any}[])
+            (k, Pair{Symbol,Any}[])
         end
         push!(g[2], label => d)
     end
