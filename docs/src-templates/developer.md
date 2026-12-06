@@ -29,7 +29,10 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    others, so `declare` only receives these), a declaration type, and `declare` (with
    the helper `check_bounds` for the bounds) and `declaration_keywords`, used by
    `update_constraint!`. Equality, hash and copy of the declaration are generic, field by
-   field; a declaration type whose constructor is not the default one adds `copy`;
+   field; a declaration type whose constructor is not the default one adds `copy`. The
+   declaration holds a callback, so it also adds `map_functions(w, d)`, which returns it
+   with `w(f)` in place of `f` (used by `map_functions(w, ocp)`; without it, that call
+   throws an `IncorrectArgument` rather than leaving the callback untouched);
 3. `kind_issues`, the inconsistencies found by `build` and `validate` once the
    requirements are met (here: a time point that does not exist);
 4. a block type, `assemble` and `empty_block`: unlike the path constraints, the
@@ -84,6 +87,27 @@ Writing this example showed three gaps of the interfaces, filled before it: the 
 `time_point!` (and the getters `time_point`, `time_points`), `declaration_keywords`, and
 the public helper `check_bounds` (see `dev-note.md`).
 
+**Checking the callbacks.** `TestKit.check_conventions(ocp)` calls every callback of a
+model once at a sample point. It visits every cost term and every constraint block
+through three hooks of `OptimalControlModels.TestKit`: `block_callbacks(block)`, the
+callbacks of a block as `(what, f!, rows, shape)`; `term_callback(term)`, the callback of
+a cost term and its shape; and `sample_arguments(shape, ocp)`, the arguments of a
+callback of that shape. A block, a term or a shape without a method is reported as not
+checked, never skipped silently. The interior-point kind adds two methods
+(`test/extensions/InteriorPointTestKit.jl`):
+
+```julia
+function block_callbacks(b::InteriorBlock)
+    return [("interior constraint :$l", b.functions[l], length(b.rows[l]), InteriorShape())
+            for l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))]
+end
+
+function sample_arguments(::InteriorShape, ocp::Model)
+    x0, xf, v, e... = sample_arguments(EndpointShape(), ocp)
+    return (xf, v, e...)
+end
+```
+
 ## Adding a cost term
 
 A cost term is a subtype of `OptimalControlModels.Objective.AbstractObjectiveTerm`. The
@@ -94,7 +118,8 @@ the name of the time point and a function `φ(xτ, v)`; a consumer reads it with
 `lagrange`; terms of an extension are given as objects, with
 `objective!(pre, criterion, terms...)`, and read back with `objective(pre)`. In the same
 way, a dynamics form of an extension is declared with `dynamics!(pre, d)` and read with
-`dynamics_declaration(pre)`. The fields of `PreModel` are internal: an extension reads a
+`dynamics_declaration(pre)`. A term holding a callback adds the
+TestKit hook `term_callback(term)`. The fields of `PreModel` are internal: an extension reads a
 pre-model with its getters (`times(pre)`, `state(pre)`, `constraint(pre, label)`, …)
 and writes it with the setters.
 
@@ -107,7 +132,8 @@ with `argument!(pre, key, a)`, which runs the checks of the setters, and removed
 `remove_argument!`; they come after `v` in every callback, in order of declaration, only
 when declared, so models without them are unaffected. A model holds them in a
 `NamedTuple` (`extension_arguments(ocp)`, `argument(ocp, key)`), so `arguments(ocp)` is
-type-stable. The steps are: the argument type, with `parameter_dependence(::Parameter) =
+type-stable; `TestKit.check_conventions` passes one sample per extension argument
+(a scalar or a vector, from its dimension). The steps are: the argument type, with `parameter_dependence(::Parameter) =
 WithParameter()` (the trait of the model follows) and `is_time_dependent` left to its
 default `false` (the display writes `λ`, not `λ(t)`); its setter `parameter!`, a call
 to `argument!`, after which callbacks take `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; and

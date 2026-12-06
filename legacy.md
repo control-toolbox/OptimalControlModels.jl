@@ -141,4 +141,6 @@ The text of the messages, of the warnings and of the display also differs.
 8. **Readable labels** for unnamed constraints, and one getter for each question instead of tuples.
 9. **The number types are kept**, for instance `Float32` or `BigFloat` bounds.
 10. **Callbacks as in the mathematics**: scalars in dimension 1, `nothing` for what is absent. `TestKit.check_conventions` checks the callbacks of a problem.
-11. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
+11. **A package that reads models can refuse what it does not handle**: `check_supported` lists the members of a model outside its scope, extensions included.
+12. **All the callbacks can be transformed at once**, with `map_functions`.
+13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.

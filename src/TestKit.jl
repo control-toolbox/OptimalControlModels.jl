@@ -9,11 +9,25 @@ using DocStringExtensions
 using Logging: with_logger, NullLogger
 using ..Basics
 using ..PreModels
-using ..Constraints: constraint!, block_function
+using ..Constraints:
+    constraint!,
+    block_function,
+    AbstractShape,
+    PathShape,
+    EndpointShape,
+    AbstractConstraintBlock,
+    AbstractBoxKind,
+    NonlinearBlock,
+    BoxBlock,
+    block_kind,
+    kind_symbol,
+    signature
+using ..Objective: AbstractObjectiveTerm, MayerTerm, LagrangeTerm, terms
 using ..Models
 
 export TestProblem, problems, problem
 export check_getters, check_round_trip, check_conventions, check_problem
+export sample_arguments, term_callback, block_callbacks
 
 """
 $(TYPEDEF)
@@ -520,74 +534,195 @@ function _try(issues, what, f)
 end
 
 """
+    sample_arguments(shape, ocp)
+
+Arguments of a callback of shape `shape` at the sample point of `check_conventions`, as a
+tuple, or `nothing` when the shape is unknown (its callbacks are then reported as not
+checked). Path shape: `(t, x, u, v, e...)`; endpoint shape: `(x0, xf, v, e...)`, where
+`e` are the extension arguments of `ocp`. An extension that defines a new shape adds a
+method.
+"""
+sample_arguments(::AbstractShape, ocp::Model) = nothing
+function sample_arguments(::PathShape, ocp::Model)
+    s = _samples(ocp)
+    return (s.t, s.x, s.u, s.v, s.e...)
+end
+function sample_arguments(::EndpointShape, ocp::Model)
+    s = _samples(ocp)
+    return (s.x0, s.xf, s.v, s.e...)
+end
+
+"""
+    term_callback(term)
+
+The callback of a cost term and its shape, `(f, shape)`, or `nothing` when the term type
+is unknown (it is then reported as not checked). An extension that defines a term adds
+a method.
+"""
+term_callback(::AbstractObjectiveTerm) = nothing
+term_callback(t::MayerTerm) = (t.g, EndpointShape())
+term_callback(t::LagrangeTerm) = (t.f0, PathShape())
+
+"""
+    block_callbacks(block)
+
+The callbacks of a constraint block, as a vector of `(what, f!, rows, shape)`: a
+description, an in-place function, the length of its buffer and its shape; empty for a
+block without callbacks (boxes), `nothing` when the block type is unknown (it is then
+reported as not checked). An extension that defines a block type with callbacks adds a
+method, with `sample_arguments` for a new shape.
+"""
+block_callbacks(::AbstractConstraintBlock) = nothing
+block_callbacks(::BoxBlock) = []
+function block_callbacks(b::NonlinearBlock)
+    k = block_kind(b)
+    dimension(b) == 0 && return []
+    return [(
+        "$(kind_symbol(k)) constraints", block_function(b), dimension(b), signature(k)
+    )]
+end
+
+function _samples(ocp::Model)
+    n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+    e = Tuple(_sample(dimension(a)) for a in values(extension_arguments(ocp)))
+    return (
+        t=0.5,
+        x=_sample(n),
+        u=_sample(m),
+        v=_sample(q),
+        x0=_sample(n, 0.25),
+        xf=_sample(n, 0.75),
+        e=e,
+    )
+end
+
+function _not_checked(issues, what, hook)
+    return push!(
+        issues,
+        Issue(
+            "$what not checked: no method of TestKit.$hook for it";
+            suggestion="add a method of TestKit.$hook",
+            context="check_conventions",
+        ),
+    )
+end
+
+"""
 $(TYPEDSIGNATURES)
 
 Call every function of `ocp` once, at a sample point built with the conventions of the
 specification (a scalar for an argument of dimension 1, a vector otherwise, `nothing`
-for an absent argument, buffers of the right length passed as views), and return the
-problems found: a callback that throws, leaves rows of its buffer unwritten, or a scalar
-cost that does not return a real number. The sample point is fixed (`0.5`, and `0.25`,
-`0.75` for the initial and final states): a callback undefined there is reported.
+for an absent argument, one sample per extension argument, buffers of the right length
+passed as views), and return the problems found: a callback that throws, leaves rows of
+its buffer unwritten, or a cost term that does not return a real number. The sample point
+is fixed (`0.5`, and `0.25`, `0.75` for the initial and final states): a callback
+undefined there is reported.
+
+Every cost term and every constraint block is visited, through the hooks `term_callback`,
+`block_callbacks` and `sample_arguments`; a term, a block or a shape that has no method
+is reported as not checked, rather than skipped silently.
 """
 function check_conventions(ocp::Model)
     issues = Issue[]
-    n, m, q = try
-        state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+    path = try
+        sample_arguments(PathShape(), ocp)
     catch e
         push!(
             issues,
-            Issue("dimensions threw $(sprint(showerror, e))"; context="check_conventions"),
+            Issue(
+                "sample arguments threw $(sprint(showerror, e))";
+                context="check_conventions",
+            ),
         )
         return issues
     end
-    t, x, u, v = 0.5, _sample(n), _sample(m), _sample(q)
-    x0, xf = _sample(n, 0.25), _sample(n, 0.75)
-    _try_inplace(issues, "dynamics", dynamics(ocp), n, t, x, u, v)
+    n = state_dimension(ocp)
+    _try_inplace(issues, "dynamics", dynamics(ocp), n, path...)
     parts = dynamics_parts(ocp)
     if length(parts) > 1   # a single piece is the dynamics itself, checked above
         for (rg, f!) in parts
-            _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), t, x, u, v)
+            _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), path...)
         end
     end
-    if has_mayer_cost(ocp)
+    for (i, term) in enumerate(terms(objective(ocp)))
+        what = _term_name(term, i)
+        fs = _hook(issues, "term_callback of the $what", () -> term_callback(term))
+        fs isa _Failed && continue
+        isnothing(fs) && (_not_checked(issues, what, :term_callback); continue)
+        f, shape = fs
+        args = _arguments(issues, what, shape, ocp)
+        isnothing(args) && continue
         _try(
             issues,
-            "Mayer cost",
+            what,
             () -> (
-                mayer(ocp)(x0, xf, v) isa Real || push!(
+                f(args...) isa Real || push!(
                     issues,
                     Issue(
-                        "Mayer cost does not return a real number";
+                        "$what does not return a real number";
                         context="check_conventions",
                     ),
                 )
             ),
         )
     end
-    if has_lagrange_cost(ocp)
-        _try(
-            issues,
-            "Lagrange cost",
-            () -> (
-                lagrange(ocp)(t, x, u, v) isa Real || push!(
-                    issues,
-                    Issue(
-                        "Lagrange cost does not return a real number";
-                        context="check_conventions",
-                    ),
-                )
-            ),
-        )
+    for block in values(constraints(ocp))
+        bname = _block_name(block)
+        cbs = _hook(issues, "block_callbacks of the $bname", () -> block_callbacks(block))
+        cbs isa _Failed && continue
+        isnothing(cbs) && (_not_checked(issues, bname, :block_callbacks); continue)
+        for (what, f!, rows, shape) in cbs
+            args = _arguments(issues, what, shape, ocp)
+            isnothing(args) && continue
+            _try_inplace(issues, what, f!, rows, args...)
+        end
     end
-    p = path_constraints_nl(ocp)
-    dimension(p) > 0 && _try_inplace(
-        issues, "path constraints", block_function(p), dimension(p), t, x, u, v
-    )
-    b = boundary_constraints_nl(ocp)
-    dimension(b) > 0 && _try_inplace(
-        issues, "boundary constraints", block_function(b), dimension(b), x0, xf, v
-    )
     return issues
+end
+
+# A hook of an extension that throws is reported, and the term or block is skipped.
+struct _Failed end
+const _FAILED = _Failed()
+function _hook(issues, what, f)
+    try
+        return f()
+    catch e
+        push!(
+            issues,
+            Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"),
+        )
+        return _FAILED
+    end
+end
+
+# The sample arguments of a shape, or `nothing` (with an issue) when they are unknown or
+# their hook throws.
+function _arguments(issues, what, shape, ocp)
+    args = _hook(
+        issues, "sample_arguments for the $what", () -> sample_arguments(shape, ocp)
+    )
+    args isa _Failed && return nothing
+    isnothing(args) &&
+        _not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments)
+    return args
+end
+
+_term_name(::MayerTerm, i) = "Mayer cost"
+_term_name(::LagrangeTerm, i) = "Lagrange cost"
+_term_name(t::AbstractObjectiveTerm, i) = "cost term $i ($(nameof(typeof(t))))"
+
+# The kind symbol when the block has the default layout, the type name otherwise.
+function _block_name(block)
+    s = try
+        ":" * string(kind_symbol(block_kind(block)))
+    catch
+        nothing
+    end
+    return if isnothing(s)
+        "constraint block $(nameof(typeof(block)))"
+    else
+        "constraints of kind $s"
+    end
 end
 
 """

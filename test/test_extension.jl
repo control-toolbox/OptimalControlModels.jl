@@ -4,6 +4,25 @@ include(joinpath(@__DIR__, "extensions", "InteriorPointConstraints.jl"))
 using .InteriorPointConstraints: InteriorPoint, InteriorBlock
 using OptimalControlModels.Constraints: known_kinds
 
+struct MuArgument <: OptimalControlModels.AbstractArgument
+    name::String
+    components::Vector{String}
+end
+Base.:(==)(a::MuArgument, b::MuArgument) = a.name == b.name && a.components == b.components
+Base.hash(a::MuArgument, h::UInt) = hash(a.components, hash(a.name, h))
+struct NoKindBlock <: OptimalControlModels.AbstractConstraintBlock end
+# an argument whose dimension cannot be read once BAD_SAMPLE is set
+const BAD_SAMPLE = Ref(false)
+struct BadSampleArgument <: OptimalControlModels.AbstractArgument
+    name::String
+    components::Vector{String}
+end
+function OptimalControlModels.dimension(a::BadSampleArgument)
+    return BAD_SAMPLE[] ? error("no dimension") : length(a.components)
+end
+struct NoHookTerm <: OptimalControlModels.AbstractObjectiveTerm end
+problem_pre(s) = OptimalControlModels.TestKit.problem(s).pre
+
 function interior_pre()
     pre = PreModel()
     variable!(pre, 2, "w", ["tf", "τ"])
@@ -33,6 +52,102 @@ function interior_pre()
     )
     time_dependence!(pre; autonomous=true)
     return pre
+end
+
+@testset "check_supported: a consumer of the reference API (finding 25)" begin
+    ocp = build(interior_pre())
+    @test dim_constraints(ocp, :interior) == 3 && dim_boundary_constraints_nl(ocp) == 0
+    issues = unsupported_members(ocp)
+    @test length(issues) == 1 && occursin("kind :interior", issues[1].reason)
+    err = try
+        check_supported(ocp)
+        nothing
+    catch e
+        e
+    end
+    @test err isa IncorrectArgument && occursin(":interior", err.reason)
+    @test check_supported(ocp; kinds=(:interior, :path)) === nothing
+    @test isempty(unsupported_members(build(problem_pre(:goddard))))
+    # a consumer that handles fewer members than the reference API
+    ocp2 = build(problem_pre(:double_integrator_time))
+    @test length(unsupported_members(ocp2; terms=(OptimalControlModels.LagrangeTerm,))) == 1
+    @test length(
+        unsupported_members(
+            build(problem_pre(:partial_dynamics));
+            dynamics=(OptimalControlModels.FullDynamics,),
+        ),
+    ) == 1
+end
+
+@testset "check_conventions: extension kinds and arguments (finding 24)" begin
+    TK = OptimalControlModels.TestKit
+    ocp = build(interior_pre())
+    # without the hooks of the extension: reported as not checked, not silently passed
+    # (this testset must run before InteriorPointTestKit is loaded)
+    @assert !isdefined(@__MODULE__, :InteriorPointTestKit)
+    issues = TK.check_conventions(ocp)
+    @test length(issues) == 1
+    @test occursin("constraints of kind :interior not checked", issues[1].reason)
+    @test occursin("block_callbacks", issues[1].reason)
+    @test TK.block_callbacks(constraint_block(ocp, :interior)) === nothing
+    @test TK.sample_arguments(InteriorPointConstraints.InteriorShape(), ocp) === nothing
+    # with them: every label is called
+    Base.include(@__MODULE__, joinpath(@__DIR__, "extensions", "InteriorPointTestKit.jl"))
+    @test isempty(Base.invokelatest(TK.check_conventions, ocp))
+    pre = interior_pre()
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[3]; nothing),
+        lb=0,
+        label=:bad,
+    )
+    issues = Base.invokelatest(TK.check_conventions, build(pre))
+    @test length(issues) == 1 &&
+        occursin("interior constraint :bad threw", issues[1].reason)
+    # extension arguments reach the callbacks of the new shape
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    time_point!(pre, :t1; t=0.5)
+    state!(pre, 1)
+    argument!(pre, :mu, MuArgument("μ", ["μ"]))
+    dynamics!(pre, (dx, t, x, u, v, μ) -> (dx[1]=μ * x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v, μ) -> xf)
+    constraint!(
+        pre, :interior; time=:t1, f=(val, xτ, v, μ) -> (val[1]=xτ - μ; nothing), lb=0
+    )
+    time_dependence!(pre; autonomous=true)
+    @test isempty(Base.invokelatest(TK.check_conventions, build(pre)))
+    # a hook that throws is reported, the names of blocks without the default layout
+    issues = OptimalControlModels.Issue[]
+    @test TK._hook(issues, "h", () -> error("boom")) isa TK._Failed
+    @test occursin("h threw", only(issues).reason)
+    @test TK._block_name(NoKindBlock()) == "constraint block NoKindBlock"
+    @test TK._block_name(constraint_block(ocp, :interior)) ==
+        "constraints of kind :interior"
+    # a cost term without its hook: reported as not checked
+    pre = interior_pre()
+    pre.objective = OptimalControlModels.ObjectiveFunction(:min, (NoHookTerm(),))
+    issues = Base.invokelatest(TK.check_conventions, build(pre))
+    @test length(issues) == 1
+    @test occursin("cost term 1 (NoHookTerm) not checked", issues[1].reason)
+    # an argument whose sample cannot be made: reported, and no callback is called
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    argument!(pre, :bad, BadSampleArgument("μ", ["μ"]))
+    dynamics!(pre, (dx, t, x, u, v, μ) -> error("not called"))
+    objective!(pre, :min; mayer=(x0, xf, v, μ) -> xf)
+    time_dependence!(pre; autonomous=true)
+    ocp_bad = build(pre)
+    BAD_SAMPLE[] = true
+    issues = TK.check_conventions(ocp_bad)
+    BAD_SAMPLE[] = false
+    @test occursin("sample arguments threw", only(issues).reason)
+    # the built-in hooks
+    @test TK.block_callbacks(state_constraints_box(ocp)) == []
+    @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))
 end
 
 @testset "time points" begin
@@ -71,6 +186,13 @@ end
     ocp2 = update_constraint(ocp, :pass; time="τ")
     @test constraint_block(ocp2, :interior).times[:pass] == "τ"
     @test_throws IncorrectArgument update_constraint(ocp, :pass; rg=1)
+    # map_functions reaches the callbacks of the new kind
+    ocp4 = OptimalControlModels.map_functions(f -> (a...) -> f(a...), ocp)
+    val4 = zeros(2)
+    constraint_block(ocp4, :interior).functions[:interior_1](val4, [1.0, 0.5], [2.0, 1.0])
+    @test val4 == val
+    @test constraint_block(ocp4, :interior).functions[:interior_1] !==
+        constraint_block(ocp, :interior).functions[:interior_1]
     ocp3 = remove_constraint(ocp, :pass)
     @test dim_constraints(ocp3, :interior) == 2
     text = sprint(show, MIME"text/plain"(), ocp)
@@ -105,6 +227,22 @@ end
     variable!(pre, 1, "w"; replace=true)
     is = validate(pre)
     @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
+end
+
+@testset "check_supported: keywords (review of PR #24)" begin
+    ocp = build(interior_pre())
+    R = OptimalControlModels.REFERENCE_KINDS
+    @test check_supported(ocp; kinds=(R..., :interior)) === nothing
+    @test check_supported(ocp; kinds=(String.(R)..., "interior")) === nothing
+    @test check_supported(ocp; kinds=[R..., :interior]) === nothing
+    @test length(unsupported_members(ocp; kinds=:interior)) == 0
+    @test isempty(
+        unsupported_members(ocp; kinds=:interior, terms=OptimalControlModels.MayerTerm)
+    )
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=1)
+    @test_throws IncorrectArgument unsupported_members(ocp; terms=(:mayer,))
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=(1, 2))
+    @test_throws MethodError check_supported(ocp; kind=(:path,))
 end
 
 @testset "reading an extension constraint by its label" begin
