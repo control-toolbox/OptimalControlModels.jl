@@ -2,12 +2,23 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (phase 4)
+
+### Constraints: kind interface made precise
+
+- **D7. Three methods added to the kind interface of PLAN.md §3.5**: `kind_symbol(kind)` (inverse of `constraint_kind`, needed to key blocks and default labels), `kind_issues(kind, decls, pre)` (the inconsistencies of a kind, so that `build` and `validate` gather every problem before assembling, instead of `assemble` throwing at the first one), `empty_block(kind)` (getters of an absent kind return a block of dimension 0, D6). Rejected: checks inside `assemble` (one error at a time). `PLAN.md` §3.5 updated.
+- **Submodule order:** `Constraints` comes after `PreModels` (its `declare` reads the pre-model, and it adds `constraint!`), not before it as in the §8 table. No change of content.
+- **Box `rg`** may be any range of integers without repetition (step ranges allowed, as in the reference); the default (`nothing`, whole argument) is kept unresolved in the declaration and resolved at build, so a change of dimension with `replace=true` is followed.
+- **Merging** happens at build (declarations stay separate in the pre-model, which keeps reopening lossless); the warning names the component and the labels.
+- **No allocation** in stacked functions (`Stacked`, shared by partial dynamics and nonlinear blocks) needs `args::Vararg{Any,N}`: a plain `args...` passed through is not specialised and allocated 640 bytes per call.
+- **Bound element type:** declarations keep the float of their own element type; a block promotes across its declarations (Float32 and BigFloat give BigFloat).
+
 ## 2026-12-06 (after PR #1)
 
 - **PR #1 merged** (jb's go, 01:10). Phase 1 exit criterion (spec reviewed by jb) met.
 - **GitHub Pages (jb):** the repo is made public after the first beta; until then the docs are previewed locally. Recipe (tested on compute73) in the header of `docs/make.jl`: `makedocs`, then `DocumenterVitepress.run_vitepress_command("docs/build", "preview")` (port 4173) or `dev_docs` (port 5173), with an SSH tunnel from the laptop.
 
-## 2026-12-06
+## 2026-12-06 (phases 1 to 3)
 
 ### Phase 1: decisions made while writing the specification
 

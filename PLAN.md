@@ -72,6 +72,7 @@ Each constraint kind is a type, reached from its symbol by `constraint_kind(::Va
 | `assemble(kind, decls, pre)` | at build: merges the declarations of one kind into one immutable block |
 | `signature(kind)` | callback shape (path, endpoint, or a new one) |
 | `show_math(io, kind, block)` | display |
+| `kind_symbol`, `kind_issues`, `empty_block` | symbol of the kind; inconsistencies gathered at build; block of an absent kind (dev-note 2026-12-06, D7) |
 
 `PreModel` keeps an ordered `label → declaration` dictionary. `Model` keeps a `NamedTuple` of blocks keyed by kind, with only the kinds present, which is type-stable and costs nothing for absent kinds. Every block has `lb`, `ub`, `labels`, `dim`, a label-to-rows map, and either a stacked in-place function or component indices.
 

@@ -411,7 +411,10 @@ registered under a symbol, so that core code never lists the members of a family
 | `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind |
 | `declare(kind, pre; kw...)` | checks and normalises the keywords, returns a declaration |
 | `requires(kind)` | the arguments that must be declared first |
-| `assemble(kind, decls, pre)` | at `build`, merges the declarations of the kind into one immutable block |
+| `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`) |
+| `kind_issues(kind, decls, pre)` | at `build` and in `validate`, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues |
+| `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block |
+| `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one) |
 | `show_math(io, kind, block)` | the display of the block |
 
@@ -443,7 +446,8 @@ this page are the following.
 1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (the plan's
    `OCM.Base` would shadow Julia's `Base` inside the package).
 2. **D2.** `time_dependence!` is required before `build`, with no default.
-3. **D3.** The kind-interface method `finalize` of the plan is named `assemble`.
+3. **D3.** The kind-interface method `finalize` of the plan is named `assemble`; the
+   interface also has `kind_symbol`, `kind_issues` and `empty_block` (D7).
 4. **D4.** Setters impose an order only when they need a dimension to check their input;
    the reference implementation is stricter (state and times before the objective and
    the constraints).

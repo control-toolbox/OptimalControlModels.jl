@@ -20,6 +20,7 @@ include("Times.jl")
 include("Dynamics.jl")
 include("Objective.jl")
 include("PreModels.jl")
+include("Constraints.jl")
 
 using .Basics
 using .Arguments
@@ -27,6 +28,7 @@ using .Times
 using .Dynamics
 using .Objective
 using .PreModels
+using .Constraints
 
 # User API
 export Dimension, ctNumber
@@ -40,7 +42,7 @@ export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variab
 export name, dimension, components
 export PreModel
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
-    definition!
+    definition!, constraint!
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
@@ -53,5 +55,11 @@ export time!, state!, control!, variable!, dynamics!, objective!, time_dependenc
 @compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 @compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
+@compat public Constraints
+@compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
+    ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
+    EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
+    AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
+    declare, requires, assemble, kind_issues, signature, show_math, empty_block
 
 end # module
