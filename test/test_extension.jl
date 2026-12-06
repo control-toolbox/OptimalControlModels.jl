@@ -79,8 +79,7 @@ end
     time!(pre; t0=0, tf=1)
     @test_throws IncorrectArgument time_point!(pre, :s; t=5.0)
     time_point!(pre, :s; t=0.5)
-    time!(pre; t0=0, tf=0.2, replace=true)
-    @test any(occursin("outside [0.0, 0.2]", i.reason) for i in validate(pre))
+    @test_throws IncorrectArgument time!(pre; t0=0, tf=0.2, replace=true)   # checked at once
     pre = PreModel()
     variable!(pre, 2, "w")
     time!(pre; t0=0, indf=1)

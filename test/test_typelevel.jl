@@ -85,3 +85,24 @@ end
     push!(ex.args, :c)
     @test hash(ocp) == h && definition(ocp).expr == :(a + b)
 end
+
+@testset "review of PR #17" begin
+    # definitions given as objects are copied too, and getters hand out copies
+    ex = :(a + b)
+    pre = tl_pre(); definition!(pre, OCM.ExpressionDefinition(ex))
+    ocp = build(pre); h = hash(ocp)
+    push!(ex.args, :c); push!(definition(ocp).expr.args, :z)
+    @test hash(ocp) == h && definition(ocp).expr == :(a + b)
+    # the registry checks its points
+    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("s0", 0.0), OCM.FixedTime("tf", 1.0))
+    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (m=0.5,))
+    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (a=OCM.FixedTime("b", 0.5),))
+    # time! with replace checks the interior points kept
+    pre = tl_pre()
+    @test_throws IncorrectArgument time!(pre; t0=0, indf=2, replace=true)       # τ uses index 2
+    pre = PreModel(); time!(pre; t0=0, tf=1); time_point!(pre, :m; t=0.5)
+    @test_throws IncorrectArgument time!(pre; t0=0, tf=0.2, replace=true)
+    time!(pre; t0=0, tf=2, replace=true)
+    @test time_point(pre, :m) == OCM.FixedTime("m", 0.5)
+end
+

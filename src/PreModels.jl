@@ -42,9 +42,15 @@ An abstract definition given as a Julia expression.
 $(TYPEDFIELDS)
 """
 struct ExpressionDefinition <: AbstractDefinition
-    "the expression"
+    "the expression (a private copy of the one given)"
     expr::Expr
+    ExpressionDefinition(ex::Expr) = new(deepcopy(ex))
 end
+
+# Copies of a definition handed out by the getters: an immutable definition is itself; a
+# definition holding a mutable object adds a method.
+Base.copy(d::AbstractDefinition) = d
+Base.copy(d::ExpressionDefinition) = ExpressionDefinition(d.expr)   # the constructor copies
 Base.:(==)(a::ExpressionDefinition, b::ExpressionDefinition) = a.expr == b.expr
 Base.hash(d::ExpressionDefinition, h::UInt) = hash(d.expr, hash(:ExpressionDefinition, h))
 
@@ -523,7 +529,22 @@ function time!(
     _check_name(tn, "time", setter)
     _check_new_names(pre, [tn], :time, setter)
     reg = pre.times
-    pre.times = TimeRegistry(p0, pf, reg isa TimeRegistry ? reg.interior : NamedTuple())
+    # the interior points kept are checked against the new initial and final times, as
+    # time_point! checks a new point
+    interior = reg isa TimeRegistry ? reg.interior : NamedTuple()
+    for p in values(interior)
+        if p isa FixedTime && p0 isa FixedTime && pf isa FixedTime
+            a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
+            a ≤ p.value ≤ b || throw(IncorrectArgument(
+                "the interior time point $(Times.name(p)) = $(p.value) is outside [$a, $b]";
+                suggestion="move it with time_point!(...; replace=true) or remove it first", context=setter))
+        elseif p isa FreeTime && any(o -> o isa FreeTime && time_index(o) == time_index(p), (p0, pf))
+            throw(IncorrectArgument(
+                "index $(time_index(p)) of the variable is already the free time $(Times.name(p))";
+                suggestion="give each free time its own component", context=setter))
+        end
+    end
+    pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
     return nothing
 end
@@ -745,8 +766,8 @@ function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
     return nothing
 end
 function definition!(pre::PreModel, ex::Expr; replace::Bool=false)
-    # a copy: the caller's expression may change afterwards, the model must not
-    return definition!(pre, ExpressionDefinition(deepcopy(ex)); replace=replace)
+    # ExpressionDefinition copies: the caller's expression may change, the model must not
+    return definition!(pre, ExpressionDefinition(ex); replace=replace)
 end
 
 end # module
