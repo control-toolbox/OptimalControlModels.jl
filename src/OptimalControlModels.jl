@@ -22,6 +22,7 @@ include("Objective.jl")
 include("PreModels.jl")
 include("Constraints.jl")
 include("Models.jl")
+include("Editing.jl")
 include("TestKit.jl")
 
 using .Basics
@@ -32,6 +33,7 @@ using .Objective
 using .PreModels
 using .Constraints
 using .Models
+using .Editing
 
 # User API
 export Dimension, ctNumber
@@ -46,6 +48,8 @@ export name, dimension, components
 export AbstractModel, Model, PreModel, build, validate
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!, constraint!
+export remove_constraint!, update_constraint!, add_constraint, remove_constraint,
+    update_constraint, rebuild
 export arguments, time_name, state, control, variable
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
@@ -75,7 +79,7 @@ export definition, has_abstract_definition
 @compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 @compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
-@compat public Constraints, Models, TestKit
+@compat public Constraints, Models, Editing, TestKit
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,

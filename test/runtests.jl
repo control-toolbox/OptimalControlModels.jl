@@ -19,6 +19,7 @@ end
     @testset "Setters" include("test_setters.jl")
     @testset "Constraints" include("test_constraints.jl")
     @testset "Models" include("test_models.jl")
+    @testset "Editing" include("test_editing.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end
