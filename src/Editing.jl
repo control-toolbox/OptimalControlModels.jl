@@ -10,9 +10,15 @@ using ..Basics
 using ..PreModels
 using ..Constraints
 using ..Models
+import ..Basics: map_functions
 
 export remove_constraint!,
-    update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
+    update_constraint!,
+    add_constraint,
+    remove_constraint,
+    update_constraint,
+    rebuild,
+    map_functions!
 
 function _check_label(pre::PreModel, label::Symbol, context)
     haskey(pre.constraints, label) || throw(
@@ -125,6 +131,35 @@ A new model with the constraint `label` updated (keywords of `update_constraint!
 function update_constraint(ocp::Model, label::Symbol; kw...)
     return rebuild(pre -> update_constraint!(pre, label; kw...), ocp)
 end
+
+"""
+$(TYPEDSIGNATURES)
+
+Replace each callback `f` of the pre-model (dynamics, objective terms, constraint
+declarations) by `w(f)`, with `map_functions` on each of them. The arguments, the time
+points and the abstract definition are kept. If a callback family has no method, the
+`IncorrectArgument` is thrown before any change: reset the definition with `definition!`
+when the new callbacks no longer match it.
+"""
+function map_functions!(w, pre::PreModel)
+    # all mapped first, then assigned: a family without a method leaves `pre` unchanged
+    d, o = pre.dynamics, pre.objective   # read once: Union fields
+    new_d = isnothing(d) ? d : map_functions(w, d)
+    new_o = isnothing(o) ? o : map_functions(w, o)
+    new_c = typeof(pre.constraints)(
+        label => map_functions(w, c) for (label, c) in pre.constraints
+    )
+    pre.dynamics, pre.objective, pre.constraints = new_d, new_o, new_c
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+A new model with each callback `f` of `ocp` replaced by `w(f)`: `map_functions!` through
+`rebuild`. `ocp` is unchanged.
+"""
+map_functions(w, ocp::Model) = rebuild(pre -> map_functions!(w, pre), ocp)
 
 # Labels and kinds may be given as strings, as names and time points are.
 function remove_constraint!(pre::PreModel, label::AbstractString)

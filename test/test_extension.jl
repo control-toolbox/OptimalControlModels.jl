@@ -71,6 +71,13 @@ end
     ocp2 = update_constraint(ocp, :pass; time="τ")
     @test constraint_block(ocp2, :interior).times[:pass] == "τ"
     @test_throws IncorrectArgument update_constraint(ocp, :pass; rg=1)
+    # map_functions reaches the callbacks of the new kind
+    ocp4 = OptimalControlModels.map_functions(f -> (a...) -> f(a...), ocp)
+    val4 = zeros(2)
+    constraint_block(ocp4, :interior).functions[:interior_1](val4, [1.0, 0.5], [2.0, 1.0])
+    @test val4 == val
+    @test constraint_block(ocp4, :interior).functions[:interior_1] !==
+        constraint_block(ocp, :interior).functions[:interior_1]
     ocp3 = remove_constraint(ocp, :pass)
     @test dim_constraints(ocp3, :interior) == 2
     text = sprint(show, MIME"text/plain"(), ocp)

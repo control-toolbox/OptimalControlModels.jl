@@ -100,6 +100,77 @@ end
     @test err.suggestion == "no constraint is declared"
 end
 
+using OptimalControlModels:
+    map_functions, map_functions!, NonlinearDeclaration, BoxDeclaration, assemble_dynamics
+
+# map_functions: a callable wrapper, so that wrapped callbacks can be told apart
+struct Tagged{F}
+    f::F
+end
+(w::Tagged)(a...) = w.f(a...)
+struct UnknownTerm <: OptimalControlModels.AbstractObjectiveTerm end
+struct UnknownDynamics <: OptimalControlModels.AbstractDynamics end
+struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration end
+
+@testset "map_functions" begin
+    # built model: every callback wrapped, values unchanged, ocp unchanged
+    ocp = quiet(() -> build(problem(:free_times).pre))
+    ocp2 = map_functions(Tagged, ocp)
+    @test dynamics(ocp2) isa Tagged && mayer(ocp2) isa Tagged && lagrange(ocp2) isa Tagged
+    @test !(dynamics(ocp) isa Tagged) && !(mayer(ocp) isa Tagged)
+    @test mayer(ocp2)(1.0, 2.0, [0.5, 3.0]) == mayer(ocp)(1.0, 2.0, [0.5, 3.0])
+    @test lagrange(ocp2)(0.0, 2.0, 1.0, [0.5, 3.0]) == 4.0
+    pre, pre2 = PreModel(ocp), PreModel(ocp2)
+    @test constraint_labels(pre2) == constraint_labels(pre)
+    for l in constraint_labels(pre)
+        d, d2 = constraint(pre, l), constraint(pre2, l)
+        d isa NonlinearDeclaration &&
+            @test d2.f isa Tagged && d2.f.f === d.f && d2.lb == d.lb && d2.ub == d.ub
+        d isa BoxDeclaration && @test d2 == d
+    end
+    @test variable_constraints_box(ocp2).lb == variable_constraints_box(ocp).lb
+    # pre-model, partial dynamics
+    pre = problem(:partial_dynamics).pre
+    f = assemble_dynamics(pre.dynamics, 3)
+    map_functions!(Tagged, pre)
+    @test all(last(p) isa Tagged for p in pre.dynamics.parts)
+    @test first.(pre.dynamics.parts) == [3:3, 1:2]
+    dx, dx2 = zeros(3), zeros(3)
+    f(dx, 0.0, [1.0, 2.0, 3.0], [4.0, 5.0], nothing)
+    assemble_dynamics(pre.dynamics, 3)(dx2, 0.0, [1.0, 2.0, 3.0], [4.0, 5.0], nothing)
+    @test dx2 == dx
+    @test only(OptimalControlModels.terms(pre.objective)) isa
+        OptimalControlModels.LagrangeTerm
+    @test only(OptimalControlModels.terms(pre.objective)).f0 isa Tagged
+    @test build(pre) isa Model
+    # empty pre-model: nothing to map
+    @test map_functions!(Tagged, PreModel()) === nothing
+    # families without a method: an error, not a silent skip
+    @test_throws IncorrectArgument map_functions(Tagged, UnknownTerm())
+    @test_throws IncorrectArgument map_functions(Tagged, UnknownDynamics())
+    @test_throws IncorrectArgument map_functions(Tagged, UnknownDeclaration())
+    @test_throws IncorrectArgument map_functions(
+        Tagged, OptimalControlModels.ObjectiveFunction(:min, (UnknownTerm(),))
+    )
+    # all or nothing: a declaration without a method leaves the pre-model unchanged
+    pre = problem(:free_times).pre
+    dyn, labels = pre.dynamics, constraint_labels(pre)
+    pre.constraints[:unknown] = UnknownDeclaration()
+    @test_throws IncorrectArgument map_functions!(Tagged, pre)
+    @test pre.dynamics === dyn
+    @test !any(
+        constraint(pre, l) isa NonlinearDeclaration && constraint(pre, l).f isa Tagged for
+        l in labels
+    )
+    # no shared bounds with the declarations read before
+    pre = problem(:free_times).pre
+    old = [constraint(pre, l) for l in constraint_labels(pre)]
+    map_functions!(Tagged, pre)
+    for (l, d) in zip(constraint_labels(pre), old)
+        @test constraint(pre, l).lb !== d.lb && constraint(pre, l).lb == d.lb
+    end
+end
+
 @testset "a merge on another component is reported" begin
     pre = PreModel()
     time!(pre; t0=0, tf=1)

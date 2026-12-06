@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (after v0.1.0: finding 28, a hook on all callbacks)
+
+- **Decision (jb, 2026-12-06).** Findings 24, 25 and 28 of the Fable review are done after v0.1.0, on separate branches from `main`, merged only once v0.1.0 is registered; 28 first.
+- **`map_functions` (finding 28).** One generic `map_functions(w, x)` (in `Basics`, public): `x` with each callback `f` replaced by `w(f)`. Methods for `FullDynamics`, `PartialDynamics`, `MayerTerm`, `LagrangeTerm`, `ObjectiveFunction`, `NonlinearDeclaration`, and `BoxDeclaration` (a copy: no callback); results share no mutable state with their input; an extension adds its own (the interior-point example does). `map_functions!(w, pre)` maps the dynamics, the objective and every declaration in place (positions kept), all-or-nothing: everything is mapped before anything is assigned, so a family without a method leaves the pre-model unchanged; `map_functions(w, ocp)` is `rebuild` of it. `fix_parameter` will be `rebuild` with `map_functions!` and the removal of the parameter. The fallbacks of `AbstractDynamics`, `AbstractObjectiveTerm` and `AbstractConstraintDeclaration` throw an `IncorrectArgument` naming the method to define. Rejected: a silent identity fallback (the finding is precisely that callbacks of other families are left untouched), and a fallback reading a field `f` (it assumes a layout the interface does not impose). The abstract definition is kept; the caller resets it with `definition!` when it no longer matches.
+
 ## 2026-12-06 (recap of the coverage of CTModels)
 
 - **Request (jb, 2026-12-06).** A full and honest recap in `legacy.md` of what is covered, with the count of everything, the reason of each test that does not pass, and what is new and better. jb also confirmed three differences: keywords equal to `nothing`, `variable!(pre, 0)`, and the rejected bounds, empty constraints, `ind0 == indf` and infinite times.

@@ -8,12 +8,14 @@ using ..Basics
 
 export AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction
 export criterion, terms, find_term, has_term
+import ..Basics: map_functions
 
 """
 $(TYPEDEF)
 
 Abstract type of the terms of a cost. New terms (a cost at an interior time, for
-example) are new subtypes.
+example) are new subtypes; each implements `map_functions` (the term itself when it holds
+no callback).
 """
 abstract type AbstractObjectiveTerm end
 
@@ -54,6 +56,21 @@ struct ObjectiveFunction{T<:Tuple}
     criterion::Symbol
     "terms of the cost"
     terms::T
+end
+
+map_functions(w, t::MayerTerm) = MayerTerm(w(t.g))
+map_functions(w, t::LagrangeTerm) = LagrangeTerm(w(t.f0))
+function map_functions(w, t::AbstractObjectiveTerm)
+    return throw(
+        IncorrectArgument(
+            "map_functions has no method for the objective term $(typeof(t))";
+            suggestion="define map_functions(w, t::$(nameof(typeof(t)))), returning t itself if it holds no callback",
+            context="map_functions",
+        ),
+    )
+end
+function map_functions(w, o::ObjectiveFunction)
+    return ObjectiveFunction(o.criterion, map(t -> map_functions(w, t), o.terms))
 end
 
 "Criterion of the objective, `:min` or `:max`."
