@@ -77,3 +77,23 @@ end
     @test has_free_initial_time(ocp) && has_fixed_final_time(ocp)
     @test final_time(ocp) == 5.0
 end
+
+@testset "review of PR #6" begin
+    pre = problem(:goddard).pre
+    update_constraint!(pre, :r_min; rg=1:2, lb=[0, 0])          # one-sided: ub follows
+    @test pre.constraints[:r_min].ub == [Inf, Inf]
+    err = try
+        update_constraint!(pre, :m_box; lb=2)
+    catch e
+        e
+    end
+    @test err.context == "update_constraint!(pre, :m_box)"
+    update_constraint!(pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3)
+    @test dimension(pre.constraints[:endpoints]) == 3
+    err = try
+        remove_constraint!(PreModel(), :x)
+    catch e
+        e
+    end
+    @test err.suggestion == "no constraint is declared"
+end

@@ -18,7 +18,8 @@ function _check_label(pre::PreModel, label::Symbol, context)
     haskey(pre.constraints, label) || throw(
         PreconditionError(
             "no constraint labelled :$label";
-            suggestion="known labels: " * join(":" .* string.(keys(pre.constraints)), ", "),
+            suggestion=isempty(pre.constraints) ? "no constraint is declared" :
+                       "known labels: " * join(":" .* string.(keys(pre.constraints)), ", "),
             context=context,
         ),
     )
@@ -36,27 +37,43 @@ function remove_constraint!(pre::PreModel, label::Symbol)
     return nothing
 end
 
-# Keywords of a declaration, as given to `constraint!`.
-_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
-_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
-
 """
 $(TYPEDSIGNATURES)
 
-Change the given fields (`lb`, `ub`, `f`, `rg`) of the constraint `label` in place,
-with the checks of `constraint!`. The kind, the label and the position of the
-constraint are kept. Giving `lb` (or `ub`) alone keeps the other bound.
+Change the given fields (`lb`, `ub`, `f`, `rg`, `codim_f`, or the keywords of an
+extension kind) of the constraint `label` in place, with the checks of `constraint!`. The
+kind, the label and the position of the constraint are kept. Giving `lb` (or `ub`) alone
+keeps the other bound, unless that bound is infinite (a one-sided constraint), in which
+case it follows the new dimension.
 """
 function update_constraint!(pre::PreModel, label::Symbol; kw...)
-    _check_label(pre, label, "update_constraint!")
+    context = "update_constraint!(pre, :$label)"
+    _check_label(pre, label, context)
     d = pre.constraints[label]
+    old = declaration_keywords(d)
     for k in keys(kw)
-        k in (:lb, :ub, :f, :rg) || throw(
-            IncorrectArgument("unknown keyword $k"; suggestion="use lb, ub, f or rg", context="update_constraint!")
+        k in keys(old) || k === :codim_f || throw(
+            IncorrectArgument(
+                "unknown keyword $k";
+                suggestion="use one of " * join(string.((keys(old)..., :codim_f)), ", "),
+                context=context,
+            ),
         )
     end
-    new_kw = merge(_keywords(d), values(kw))
-    pre.constraints[label] = declare(d.kind, pre; new_kw...)   # same key: position kept
+    new_kw = merge(old, values(kw))
+    # a one-sided bound left out follows the new dimension
+    for (b, other) in ((:lb, :ub), (:ub, :lb))
+        if haskey(kw, other) && !haskey(kw, b) && haskey(old, b) && all(isinf, old[b])
+            new_kw = merge(new_kw, NamedTuple{(b,)}((nothing,)))
+        end
+    end
+    new = try
+        declare(declaration_kind(d), pre; new_kw...)
+    catch e
+        e isa IncorrectArgument || rethrow()
+        throw(IncorrectArgument(e.reason; suggestion=e.suggestion, context=context))
+    end
+    pre.constraints[label] = new   # same key: position kept
     return nothing
 end
 

@@ -89,7 +89,7 @@ A slot `definition::AbstractDefinition` stores an abstract definition (an expres
 1. `PreModel(ocp)` reopens a built model, and `build(PreModel(ocp))` is equal to `ocp`.
 2. On a fresh `PreModel`, setters follow the documented rules (each called once, except `constraint!`).
 3. Redefining a component uses the keyword `replace=true` on its setter (for example `dynamics!(pre, f!; replace=true)`); without it, a second call is an error, which protects against accidental overwrites.
-4. Constraints: `constraint!` adds, `remove_constraint!(pre, label)` removes, `update_constraint!(pre, label; lb, ub, f)` changes one in place.
+4. Constraints: `constraint!` adds, `remove_constraint!(pre, label)` removes, `update_constraint!(pre, label; lb, ub, f, rg)` changes one in place (`rg` for boxes: dev-note 2026-12-06, PR #6).
 5. Changing a dimension with `replace=true` is allowed; whatever depends on it (dynamics, ranges of box constraints, free-time indices) is checked again at build.
 6. Setters check only what they receive; `build`, and `validate(pre)` which returns a report without building, check global consistency and report every problem at once.
 7. On built models, `add_constraint(ocp, kind; kw...)`, `remove_constraint(ocp, label)` and similar return a new `Model` (reopen, edit, build), so `Model` stays immutable.
@@ -130,9 +130,10 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.Times` | time-point registry, fixed and free times |
 | `OCM.Dynamics` | full and partial dynamics |
 | `OCM.Objective` | criterion, Mayer and Lagrange terms |
-| `OCM.Constraints` | kind interface, the five kinds, box merging |
-| `OCM.PreModels` | `PreModel`, setters, editing operations, `validate` |
-| `OCM.Models` | `Model`, `build`, `PreModel(ocp)`, getters |
+| `OCM.PreModels` | `PreModel`, setters |
+| `OCM.Constraints` | kind interface, the five kinds, box merging (after `PreModels`, whose pre-model its `declare` reads: dev-note 2026-12-06, phase 4) |
+| `OCM.Models` | `Model`, `build`, `validate`, `PreModel(ocp)`, getters (`validate` here, with `build`, which runs the same checks: dev-note 2026-12-06, PR #5) |
+| `OCM.Editing` | editing operations on pre-models and models (dev-note 2026-12-06, PR #6) |
 | `OCM.Display` | `show` for pre-model and model |
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
 
