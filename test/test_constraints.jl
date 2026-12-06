@@ -206,3 +206,20 @@ end
         @test hash(pre1.constraints[l]) == hash(pre2.constraints[l])
     end
 end
+
+@testset "review of PR #4" begin
+    pre1, pre2 = base_pre(), base_pre()
+    constraint!(pre1, :state; rg=1, lb=0.0)
+    constraint!(pre2, :state; rg=1, lb=-0.0)
+    d1, d2 = pre1.constraints[:state_1], pre2.constraints[:state_1]
+    @test (d1 == d2) == (hash(d1) == hash(d2))
+    pre = base_pre()
+    constraint!(pre, :state; rg=1, lb=big"1.0000000000000000000001", label=:a)
+    constraint!(pre, :state; rg=1, ub=big(1), label=:b)
+    issues = constraints_issues(pre)
+    @test length(issues) == 1
+    @test occursin(":a, :b", issues[1].reason) && occursin("component x₁", issues[1].reason)
+    @test_throws IncorrectArgument constraint!(pre, :state; lb=0, upper=1)
+    @test_throws IncorrectArgument constraint!(pre, :path; f=c!, lb=0, upper=1)
+    @test OptimalControlModels.Constraints.declaration_kind(d1) === StateBox()
+end

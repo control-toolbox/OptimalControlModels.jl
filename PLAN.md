@@ -130,8 +130,8 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.Times` | time-point registry, fixed and free times |
 | `OCM.Dynamics` | full and partial dynamics |
 | `OCM.Objective` | criterion, Mayer and Lagrange terms |
-| `OCM.Constraints` | kind interface, the five kinds, box merging |
 | `OCM.PreModels` | `PreModel`, setters, editing operations, `validate` |
+| `OCM.Constraints` | kind interface, the five kinds, box merging (after `PreModels`, whose pre-model its `declare` reads: dev-note 2026-12-06, phase 4) |
 | `OCM.Models` | `Model`, `build`, `PreModel(ocp)`, getters |
 | `OCM.Display` | `show` for pre-model and model |
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
