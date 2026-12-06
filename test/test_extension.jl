@@ -11,6 +11,16 @@ end
 Base.:(==)(a::MuArgument, b::MuArgument) = a.name == b.name && a.components == b.components
 Base.hash(a::MuArgument, h::UInt) = hash(a.components, hash(a.name, h))
 struct NoKindBlock <: OptimalControlModels.AbstractConstraintBlock end
+# an argument whose dimension cannot be read once BAD_SAMPLE is set
+const BAD_SAMPLE = Ref(false)
+struct BadSampleArgument <: OptimalControlModels.AbstractArgument
+    name::String
+    components::Vector{String}
+end
+function OptimalControlModels.dimension(a::BadSampleArgument)
+    return BAD_SAMPLE[] ? error("no dimension") : length(a.components)
+end
+struct NoHookTerm <: OptimalControlModels.AbstractObjectiveTerm end
 
 function interior_pre()
     pre = PreModel()
@@ -90,6 +100,25 @@ end
     @test TK._block_name(NoKindBlock()) == "constraint block NoKindBlock"
     @test TK._block_name(constraint_block(ocp, :interior)) ==
         "constraints of kind :interior"
+    # a cost term without its hook: reported as not checked
+    pre = interior_pre()
+    pre.objective = OptimalControlModels.ObjectiveFunction(:min, (NoHookTerm(),))
+    issues = Base.invokelatest(TK.check_conventions, build(pre))
+    @test length(issues) == 1
+    @test occursin("cost term 1 (NoHookTerm) not checked", issues[1].reason)
+    # an argument whose sample cannot be made: reported, and no callback is called
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    argument!(pre, :bad, BadSampleArgument("μ", ["μ"]))
+    dynamics!(pre, (dx, t, x, u, v, μ) -> error("not called"))
+    objective!(pre, :min; mayer=(x0, xf, v, μ) -> xf)
+    time_dependence!(pre; autonomous=true)
+    ocp_bad = build(pre)
+    BAD_SAMPLE[] = true
+    issues = TK.check_conventions(ocp_bad)
+    BAD_SAMPLE[] = false
+    @test occursin("sample arguments threw", only(issues).reason)
     # the built-in hooks
     @test TK.block_callbacks(state_constraints_box(ocp)) == []
     @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))
