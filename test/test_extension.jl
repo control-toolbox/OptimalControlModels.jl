@@ -20,6 +20,28 @@ function interior_pre()
     return pre
 end
 
+@testset "check_conventions: extension kinds and arguments (finding 24)" begin
+    TK = OptimalControlModels.TestKit
+    ocp = build(interior_pre())
+    # without the hooks of the extension: reported as not checked, not silently passed
+    issues = TK.check_conventions(ocp)
+    @test length(issues) == 1
+    @test occursin("constraints of kind :interior not checked", issues[1].reason)
+    @test occursin("block_callbacks", issues[1].reason)
+    @test TK.block_callbacks(constraint_block(ocp, :interior)) === nothing
+    @test TK.sample_arguments(InteriorPointConstraints.InteriorShape(), ocp) === nothing
+    # with them: every label is called
+    Base.include(@__MODULE__, joinpath(@__DIR__, "extensions", "InteriorPointTestKit.jl"))
+    @test isempty(Base.invokelatest(TK.check_conventions, ocp))
+    pre = interior_pre()
+    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[3]; nothing), lb=0, label=:bad)
+    issues = Base.invokelatest(TK.check_conventions, build(pre))
+    @test length(issues) == 1 && occursin("interior constraint :bad threw", issues[1].reason)
+    # the built-in hooks
+    @test TK.block_callbacks(state_constraints_box(ocp)) == []
+    @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))
+end
+
 @testset "time points" begin
     pre = interior_pre()
     @test_throws PreconditionError time_point!(pre, :t1; t=0.2)

@@ -2,6 +2,10 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (after v0.1.0: finding 24, `check_conventions` for every family)
+
+- **Hooks (finding 24).** `TestKit.check_conventions` visits every term of the objective and every constraint block, through three public hooks of `TestKit`: `term_callback(term)` → `(f, shape)` (Mayer, Lagrange); `block_callbacks(block)` → vector of `(what, f!, rows, shape)` (nonlinear blocks: one entry; boxes: none); `sample_arguments(shape, ocp)` → the argument tuple (path `(t, x, u, v, e...)`, endpoint `(x0, xf, v, e...)`, one sample per extension argument from its dimension). A term, block or shape without a method gives an issue "… not checked: no method of TestKit.<hook>", instead of being skipped. The interior-point example has its hooks in `test/extensions/InteriorPointTestKit.jl`, loaded after a test of the "not checked" report. Rejected: putting `sample_arguments` on the kind interface in `Constraints` (it is test tooling, not part of describing a problem), and reading a field `f` of unknown blocks (no layout is imposed).
+
 ## 2026-12-06 (P7: docs, spec and release infrastructure; findings 29, 30, 31.2-31.5, 14)
 
 - **Spec (finding 29).** Once-only rule covers `time_point!` and `argument!` (once per name or key); `t0`, `tf` are fixed names; the list of build checks completed (interior times, shared free-time index, kind symbol clash, issues of extension kinds) and states that callbacks are not called; families are new subtypes with methods (only constraint kinds are registered under a symbol); `box_argument` in the interface table. Items 5-11 were fixed with the earlier groups.
