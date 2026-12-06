@@ -25,20 +25,40 @@ export arguments, time_name, state, control, variable
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
 export variable_dimension, variable_name, variable_components
-export times, initial_time, final_time, initial_time_name, final_time_name,
-    has_fixed_initial_time, has_free_initial_time, has_fixed_final_time,
-    has_free_final_time, initial_time_index, final_time_index
+export times,
+    initial_time,
+    final_time,
+    initial_time_name,
+    final_time_name,
+    has_fixed_initial_time,
+    has_free_initial_time,
+    has_fixed_final_time,
+    has_free_final_time,
+    initial_time_index,
+    final_time_index
 export time_point, time_points
 export dynamics, dynamics_parts, dynamics_declaration, extension_arguments
 export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
-export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
-    constraint, constraint_labels
-export path_constraints_nl, boundary_constraints_nl, state_constraints_box,
-    control_constraints_box, variable_constraints_box
-export dim_path_constraints_nl, dim_boundary_constraints_nl, dim_state_constraints_box,
-    dim_control_constraints_box, dim_variable_constraints_box
+export constraints,
+    constraint_kinds,
+    has_constraints,
+    constraint_block,
+    dim_constraints,
+    constraint,
+    constraint_labels
+export path_constraints_nl,
+    boundary_constraints_nl,
+    state_constraints_box,
+    control_constraints_box,
+    variable_constraints_box
+export dim_path_constraints_nl,
+    dim_boundary_constraints_nl,
+    dim_state_constraints_box,
+    dim_control_constraints_box,
+    dim_variable_constraints_box
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
-export definition, has_abstract_definition
+export constraint_rows, constraint_bounds, constraint_function, has_default_label
+export definition, has_abstract_definition, expression
 
 """
 $(TYPEDEF)
@@ -100,6 +120,8 @@ struct Model{
     constraints::CS
     "constraint declarations, by label, kept for reopening"
     constraint_declarations::OrderedDict{Symbol,Any}
+    "labels given by default, not by the user"
+    default_labels::Set{Symbol}
     "abstract definition"
     definition::DEF
 end
@@ -126,7 +148,8 @@ function validate(pre::PreModel)
     issues = Issue[]
     for (w, setter) in _REQUIRED
         is_declared(pre, w) || push!(
-            issues, Issue("$w is not declared"; suggestion="call $setter", context="build")
+            issues,
+            Issue("$w is not declared"; suggestion="call $setter", context="build"),
         )
     end
     st, dy, tm, va = pre.state, pre.dynamics, pre.times, pre.variable
@@ -138,21 +161,53 @@ function validate(pre::PreModel)
         p0, pf = initial_point(tm), final_point(tm)
         used = Dict{Int,String}()   # index of the variable => free time using it
         for p in (p0, pf, interior_points(tm)...)
-            fix = p === p0 || p === pf ? "time!(...; replace=true)" : "time_point!(pre, \"$(name(p))\"; ...; replace=true)"
+            fix = if p === p0 || p === pf
+                "time!(...; replace=true)"
+            else
+                "time_point!(pre, \"$(name(p))\"; ...; replace=true)"
+            end
             if p isa FixedTime
                 if p !== p0 && p !== pf && p0 isa FixedTime && pf isa FixedTime
                     a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
-                    a ≤ time_value(p, nothing) ≤ b || push!(issues, Issue("interior time $(name(p)) = $(time_value(p, nothing)) is outside [$a, $b]"; suggestion="move it with $fix", context="times"))
+                    a ≤ time_value(p, nothing) ≤ b || push!(
+                        issues,
+                        Issue(
+                            "interior time $(name(p)) = $(time_value(p, nothing)) is outside [$a, $b]";
+                            suggestion="move it with $fix",
+                            context="times",
+                        ),
+                    )
                 end
                 continue
             end
             i = time_index(p)
             if q == 0
-                push!(issues, Issue("time $(name(p)) is free but no variable is declared"; suggestion="declare the variable, or fix the time with $fix", context="times"))
+                push!(
+                    issues,
+                    Issue(
+                        "time $(name(p)) is free but no variable is declared";
+                        suggestion="declare the variable, or fix the time with $fix",
+                        context="times",
+                    ),
+                )
             elseif !(1 ≤ i ≤ q)
-                push!(issues, Issue("time $(name(p)) has index $i, outside the variable of dimension $q"; suggestion="update the index with $fix", context="times"))
+                push!(
+                    issues,
+                    Issue(
+                        "time $(name(p)) has index $i, outside the variable of dimension $q";
+                        suggestion="update the index with $fix",
+                        context="times",
+                    ),
+                )
             elseif haskey(used, i)
-                push!(issues, Issue("free times $(used[i]) and $(name(p)) share the index $i of the variable"; suggestion="give each free time its own component, with $fix", context="times"))
+                push!(
+                    issues,
+                    Issue(
+                        "free times $(used[i]) and $(name(p)) share the index $i of the variable";
+                        suggestion="give each free time its own component, with $fix",
+                        context="times",
+                    ),
+                )
             else
                 used[i] = name(p)
             end
@@ -172,7 +227,7 @@ $(TYPEDSIGNATURES)
 Freeze the pre-model into a `Model`. Every inconsistency is reported at once, in a
 single `InconsistentModel` exception. With `warn=true` (the default), merged box
 constraints are reported by a warning; the editing functions on models (`rebuild`,
-`add_constraint`, …) pass `warn=false`, since the first build already warned.
+`add_constraint`, …) report only the merges that the model edited did not have.
 """
 function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
@@ -181,13 +236,19 @@ function build(pre::PreModel; warn::Bool=true)
     CD = typeof(_dependence(pre.control, WithControl, ControlFree))
     VD = typeof(_dependence(pre.variable, WithVariable, NoVariable))
     ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
-    PD = any(a -> parameter_dependence(a) isa WithParameter, values(ext)) ? WithParameter : NoParameter
+    PD = if any(a -> parameter_dependence(a) isa WithParameter, values(ext))
+        WithParameter
+    else
+        NoParameter
+    end
     # validate succeeded: the required parts are declared
     n = dimension(pre.state::StateArgument)
     dyn_decl = copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
-    TI, S, C, V, DY = typeof(pre.times), typeof(pre.state), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
+    TI, S, C, V, DY = typeof(pre.times),
+    typeof(pre.state), typeof(pre.control), typeof(pre.variable),
+    typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
     O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
@@ -203,33 +264,40 @@ function build(pre::PreModel; warn::Bool=true)
         pre.objective,
         blocks,
         _copy_declarations(pre.constraints),
+        copy(pre.default_labels),
         pre.definition,
     )
 end
 
 # Rows declared by several labels (merged box constraints): one warning per row, except
-# for the merges in `known` (pairs kind symbol => sorted labels, see `_merges`).
-_merge_warnings(b::AbstractConstraintBlock, pre, known=Set()) = nothing
-function _merge_warnings(b::BoxBlock, pre, known=Set())
-    kind = block_kind(b)
-    a = argument(pre, box_argument(kind))
-    for (i, ls) in enumerate(row_labels(b))
-        length(ls) > 1 && !((kind_symbol(kind) => sort(ls)) in known) && @warn "box constraints merged on component $(components(a)[component_indices(b)[i]]) of the $(box_argument(kind)): bounds intersected" labels = ls
+# for those that `known` has (see `_merges`): same kind and component, and at least these
+# labels (a constraint removed from a merge does not make a new one).
+_merge_warnings(b::AbstractConstraintBlock, pre, known=()) = nothing
+function _merge_warnings(b::BoxBlock, pre, known=())
+    what = box_argument(block_kind(b))
+    a = argument(pre, what)
+    for m in _merges(b)
+        any(known) do k
+            return k.kind === m.kind && k.component == m.component && m.labels ⊆ k.labels
+        end && continue
+        @warn "box constraints merged on component $(components(a)[m.component]) of the $what: bounds intersected" labels =
+            m.labels
     end
     return nothing
 end
 
-# The merges of a model's box blocks, as pairs kind symbol => sorted labels.
-function _merges(ocp)
-    m = Set{Pair{Symbol,Vector{Symbol}}}()
-    for b in values(ocp.constraints)
-        b isa BoxBlock || continue
-        for ls in row_labels(b)
-            length(ls) > 1 && push!(m, kind_symbol(block_kind(b)) => sort(ls))
-        end
-    end
-    return m
+# The merges of a block: the kind, the component and the labels of each row declared by
+# several labels. The component is part of it: the same labels can be merged on one
+# component, then on another one after an edit.
+_merges(::AbstractConstraintBlock) = []
+function _merges(b::BoxBlock)
+    kind = kind_symbol(block_kind(b))
+    return [
+        (kind=kind, component=c, labels=ls) for
+        (c, ls) in zip(component_indices(b), row_labels(b)) if length(ls) > 1
+    ]
 end
+_merges(ocp::Model) = [m for b in values(ocp.constraints) for m in _merges(b)]
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
 # that a model shares no mutable state with a pre-model (`copy` of a declaration has a
@@ -255,6 +323,7 @@ function PreModel(ocp::Model)
     pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
     pre.constraints = _copy_declarations(ocp.constraint_declarations)
+    pre.default_labels = copy(ocp.default_labels)
     pre.time_dependence = time_dependence(ocp)
     pre.definition = ocp.definition
     return pre
@@ -286,8 +355,16 @@ end
 function Base.hash(m::Model, h::UInt)
     h = hash(:Model, h)
     for x in (
-        time_dependence(m), m.time.name, m.times, m.state, m.control, m.variable,
-        m.dynamics_declaration, m.objective, m.definition, m.extensions,
+        time_dependence(m),
+        m.time.name,
+        m.times,
+        m.state,
+        m.control,
+        m.variable,
+        m.dynamics_declaration,
+        m.objective,
+        m.definition,
+        m.extensions,
     )
         h = hash(x, h)
     end
@@ -329,7 +406,9 @@ has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
 The arguments of path-shape callbacks, in order: `(time, state, control, variable)`,
 `nothing` for an absent one, then the extension arguments, in order of declaration.
 """
-arguments(ocp::Model) = (ocp.time, ocp.state, ocp.control, ocp.variable, values(ocp.extensions)...)
+function arguments(ocp::Model)
+    return (ocp.time, ocp.state, ocp.control, ocp.variable, values(ocp.extensions)...)
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -395,7 +474,7 @@ function _fixed_value(p::FixedTime, which)
     return p.value
 end
 function _fixed_value(p::FreeTime, which)
-    throw(
+    return throw(
         PreconditionError(
             "the $which time is free";
             suggestion="pass the value of the variable: $(which)_time(ocp, v)",
@@ -412,7 +491,9 @@ Initial time: its value when fixed; with the variable value `v`, its value wheth
 fixed or free.
 """
 initial_time(ocp::Model) = _fixed_value(initial_point(ocp.times), "initial")
-initial_time(ocp::Model, v) = (p = initial_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
+function initial_time(ocp::Model, v)
+    return (p=initial_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
+end
 
 """
     final_time(ocp)
@@ -422,10 +503,10 @@ Final time: its value when fixed; with the variable value `v`, its value whether
 or free.
 """
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
-final_time(ocp::Model, v) = (p = final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
+final_time(ocp::Model, v) = (p=final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
 
-# The value of the variable: a scalar only when q = 1 (spec § Callback conventions). It is
-# read, so checked, only for a free time.
+# The value of the variable: of length q, a scalar only when q = 1 (spec § Callback
+# conventions). It is read, so checked, only for a free time.
 @inline _check_v(ocp::Model, p, v) = v
 @inline function _check_v(ocp::Model, ::FreeTime, v::Real)
     variable_dimension(ocp) ≤ 1 || throw(
@@ -437,9 +518,21 @@ final_time(ocp::Model, v) = (p = final_point(ocp.times); time_value(p, _check_v(
     )
     return v
 end
+@inline function _check_v(ocp::Model, ::FreeTime, v::AbstractVector)
+    length(v) == variable_dimension(ocp) || throw(
+        IncorrectArgument(
+            "vector of length $(length(v)) given for a variable of dimension $(variable_dimension(ocp))";
+            suggestion="pass the whole variable",
+            context="initial_time, final_time",
+        ),
+    )
+    return v
+end
 
 "All time points, a tuple: initial and final first, then the interior ones."
-time_points(ocp::Model) = (initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...)
+function time_points(ocp::Model)
+    return (initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...)
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -452,7 +545,13 @@ symbol, the result is inferred.
     isnothing(p) && _no_time_point(name)
     return p
 end
-@noinline _no_time_point(name) = throw(PreconditionError("no time point named \"$name\""; suggestion="see time_points(ocp)", context="time_point"))
+@noinline _no_time_point(name) = throw(
+    PreconditionError(
+        "no time point named \"$name\"";
+        suggestion="see time_points(ocp)",
+        context="time_point",
+    ),
+)
 
 "Name of the initial time point."
 initial_time_name(ocp::Model) = name(initial_point(ocp.times))
@@ -493,7 +592,7 @@ has_lagrange_cost(ocp::Model) = has_term(ocp.objective, LagrangeTerm)
 
 _term_or_throw(t, what) = t
 function _term_or_throw(::Nothing, what)
-    throw(
+    return throw(
         PreconditionError(
             "the cost has no $what term";
             suggestion="check with has_$(lowercase(what))_cost first",
@@ -524,14 +623,19 @@ $(TYPEDSIGNATURES)
 The block of kind `kind`; an empty block of dimension 0 when the kind is absent.
 """
 @inline function constraint_block(ocp::Model, kind::Symbol)
-    return haskey(ocp.constraints, kind) ? getfield(ocp.constraints, kind) : _empty_block(Val(kind))
+    return if haskey(ocp.constraints, kind)
+        getfield(ocp.constraints, kind)
+    else
+        _empty_block(Val(kind))
+    end
 end
 
 # `constraint_kind` throws for an unknown symbol; with a constant symbol it folds.
 @inline _empty_block(v::Val) = empty_block(constraint_kind(v))
 
 "Dimension of the constraints of kind `kind` (0 when absent)."
-@inline dim_constraints(ocp::Model, kind::Symbol) = _dim_constraints(ocp.constraints, Val(kind))
+@inline dim_constraints(ocp::Model, kind::Symbol) =
+    _dim_constraints(ocp.constraints, Val(kind))
 
 # The kinds present `K` and the kind `k` are type parameters: the test folds at compile
 # time, also on Julia 1.10.
@@ -550,14 +654,137 @@ $(TYPEDSIGNATURES)
 The declaration of the constraint `label`: its kind, bounds, and `f` or `rg`.
 """
 function constraint(ocp::Model, label::Symbol)
-    haskey(ocp.constraint_declarations, label) || throw(
+    return copy(_declaration(ocp.constraint_declarations, label, "constraint"))
+end
+
+function _declaration(ds, label::Symbol, context)
+    haskey(ds, label) || throw(
         PreconditionError(
             "no constraint labelled :$label";
-            suggestion="see constraint_labels(ocp)",
-            context="constraint",
+            suggestion="see constraint_labels",
+            context=context,
         ),
     )
-    return copy(ocp.constraint_declarations[label])
+    return ds[label]
+end
+
+# The block that holds the constraint `label`, and the rows of the label in this block.
+function _block_rows(ocp::Model, label::Symbol, context)
+    d = _declaration(ocp.constraint_declarations, label, context)
+    b = constraint_block(ocp, kind_symbol(declaration_kind(d)))
+    return b, rows(b, label)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Where the constraint `label` is, `(kind, indices)`: for a box, the components bounded, in
+the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
+"""
+function constraint_rows(ocp::Model, label::Symbol)
+    b, r = _block_rows(ocp, label, "constraint_rows")
+    kind = kind_symbol(block_kind(b))::Symbol
+    # a copy, of a type known to the compiler whatever the type of the block
+    return (kind, Vector{Int}(b isa BoxBlock ? component_indices(b)[r] : r)::Vector{Int})
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The bounds `(lb, ub)` of the constraint `label` in the model, two vectors. For a box, they
+are the bounds after the intersection with the other boxes on the same components; the
+bounds as declared are those of `constraint(ocp, label)`.
+"""
+function constraint_bounds(ocp::Model, label::Symbol)
+    b, r = _block_rows(ocp, label, "constraint_bounds")
+    return (lower_bounds(b)[r], upper_bounds(b)[r])
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The constraint `label` as a function that returns its value: a scalar when the constraint
+has one row, a vector otherwise. It takes the arguments of the callbacks of its kind:
+`(t, x, u, v)` for a path constraint, `(x0, xf, v)` for a boundary constraint. The function
+of a box takes `(t, x, u, v)` when the argument bounded depends on time (state, control),
+and `(x0, xf, v)` otherwise (variable). Extension arguments come last.
+
+The callbacks write in a vector whose number type is that of the arguments, promoted to a
+floating-point type: with data of a higher precision inside a callback, pass arguments of
+this precision.
+"""
+function constraint_function(ocp::Model, label::Symbol)
+    d = _declaration(ocp.constraint_declarations, label, "constraint_function")
+    return constraint_function(declaration_kind(d), d, ocp)
+end
+
+# f!(val, args...), in place, as a function of args that returns val, of length D (in the
+# type: a scalar or a vector)
+struct _Value{D,F} <: Function
+    f!::F
+end
+
+function (c::_Value{D})(args::Vararg{Any,N}) where {D,N}
+    val = Vector{float(promote_type(map(_number_type, args)...))}(undef, D)
+    c.f!(val, args...)
+    return D == 1 ? val[1] : val
+end
+_number_type(::Nothing) = Bool
+_number_type(a::Number) = typeof(a)
+function _number_type(a)   # an abstract element type: that of the values
+    T = eltype(a)
+    return isconcretetype(T) ? T : mapreduce(typeof, promote_type, a; init=Bool)
+end
+
+# components `indices` of the argument number `position`
+struct _Components{R} <: Function
+    position::Int
+    indices::R
+end
+
+(c::_Components)(args::Vararg{Any,N}) where {N} = args[c.position][c.indices]
+
+"""
+    constraint_function(kind, d, ocp)
+
+The function of the declaration `d`, of kind `kind`, returned by
+`constraint_function(ocp, label)`. By default, the field `f` of the declaration, in place,
+made out of place. A kind of an extension whose declarations have no field `f` adds a
+method.
+"""
+function constraint_function(
+    kind::AbstractConstraintKind, d::AbstractConstraintDeclaration, ocp::Model
+)
+    hasproperty(d, :f) || Constraints._missing_method(:constraint_function, kind)
+    return _Value{dimension(d),typeof(d.f)}(d.f)
+end
+function constraint_function(kind::AbstractBoxKind, d::BoxDeclaration, ocp::Model)
+    what = box_argument(kind)
+    a = argument(ocp, what)
+    rg = constraint_range(d, dimension(a))
+    # (t, x, u, v, e...) or (x0, xf, v, e...)
+    order = if is_time_dependent(a)
+        (:time, :state, :control, :variable, keys(ocp.extensions)...)
+    else
+        (:initial, :final, :variable, keys(ocp.extensions)...)
+    end
+    position = findfirst(==(what), order)::Int
+    return _Components(position, length(rg) == 1 ? first(rg) : rg)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the label of the constraint `label` was given by default (`constraint!` without
+`label`), and not by the user. Two models that differ only by this are equal.
+"""
+function has_default_label(ocp::Model, label::Symbol)
+    _declaration(ocp.constraint_declarations, label, "has_default_label")
+    return label in ocp.default_labels
+end
+function has_default_label(pre::PreModel, label::Symbol)
+    _declaration(pre.constraints, label, "has_default_label")
+    return label in pre.default_labels
 end
 
 "All constraint labels, in declaration order."
@@ -579,6 +806,20 @@ for (f, k) in (
     end
 end
 
+# Labels may be given as strings, as in the setters and the editing functions.
+for f in (
+    :constraint,
+    :constraint_rows,
+    :constraint_bounds,
+    :constraint_function,
+    :has_default_label,
+)
+    @eval $f(ocp::Model, label::AbstractString) = $f(ocp, Constraints._label(label))
+end
+function has_default_label(pre::PreModel, l::AbstractString)
+    return has_default_label(pre, Constraints._label(l))
+end
+
 # ---------------------------------------------------------------------------------------
 # Definition
 # ---------------------------------------------------------------------------------------
@@ -587,6 +828,19 @@ end
 definition(ocp::Model) = copy(ocp.definition)
 "Whether the model has an abstract definition."
 has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
+
+"""
+    expression(ocp)
+    expression(definition)
+
+The abstract definition as a Julia expression (a copy), or `nothing` when there is none.
+Also for a pre-model. A definition type of an extension adds a method when it has an
+expression.
+"""
+expression(::AbstractDefinition) = nothing
+expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
+expression(ocp::Model) = expression(ocp.definition)
+expression(pre::PreModel) = expression(pre.definition)
 
 # ---------------------------------------------------------------------------------------
 # Reading a pre-model: the getters of a model, `nothing` for what is not declared
@@ -605,8 +859,25 @@ state(pre::PreModel) = pre.state
 control(pre::PreModel) = pre.control
 "Variable of the pre-model, or `nothing`."
 variable(pre::PreModel) = pre.variable
+"Dimension of the state of the pre-model, or `nothing` when the state is not declared."
+function state_dimension(pre::PreModel)
+    a = pre.state
+    return isnothing(a) ? nothing : dimension(a)
+end
+"Dimension of the control of the pre-model, 0 without control, as for a model."
+function control_dimension(pre::PreModel)
+    a = pre.control
+    return isnothing(a) ? 0 : dimension(a)
+end
+"Dimension of the variable of the pre-model, 0 without variable, as for a model."
+function variable_dimension(pre::PreModel)
+    a = pre.variable
+    return isnothing(a) ? 0 : dimension(a)
+end
 "The extension arguments of the pre-model, a `NamedTuple` by key, in order of declaration."
-extension_arguments(pre::PreModel) = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
+function extension_arguments(pre::PreModel)
+    return NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
+end
 "Time points of the pre-model (initial, final, interior), a tuple, or `nothing` without `time!`."
 function time_points(pre::PreModel)
     reg = pre.times
@@ -632,6 +903,9 @@ constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 function constraint(pre::PreModel, label::Symbol)
     d = get(pre.constraints, label, nothing)
     return isnothing(d) ? nothing : copy(d)
+end
+function constraint(pre::PreModel, label::AbstractString)
+    return constraint(pre, Constraints._label(label))
 end
 
 end # module

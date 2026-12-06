@@ -6,7 +6,7 @@ merging of box constraints.
 A kind is a type reached from its symbol by `constraint_kind(::Val{s})`. It implements
 the kind interface (`kind_symbol`, `accepted_keywords`, `declare`, `declaration_keywords`,
 `assemble`, `empty_block`, and optionally `requires`, `kind_issues`, `signature`;
-`show_math` in `Display`); core code never lists the kinds.
+`constraint_function` in `Models`, `show_math` in `Display`); core code never lists the kinds.
 """
 module Constraints
 
@@ -23,8 +23,18 @@ export StateBox, ControlBox, VariableBox, PathConstraint, BoundaryConstraint
 export AbstractShape, PathShape, EndpointShape
 export AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration
 export AbstractConstraintBlock, BoxBlock, NonlinearBlock
-export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
-    empty_block, known_kinds, box_argument, constraint_range, accepted_keywords
+export constraint_kind,
+    kind_symbol,
+    declare,
+    requires,
+    assemble,
+    kind_issues,
+    signature,
+    empty_block,
+    known_kinds,
+    box_argument,
+    constraint_range,
+    accepted_keywords
 export constraint!, declaration_kind, declaration_keywords, check_bounds, block_kind
 export lower_bounds, upper_bounds, row_labels, rows, component_indices, block_function
 
@@ -38,7 +48,8 @@ $(TYPEDEF)
 Abstract type of the constraint kinds. A kind implements the kind interface:
 `constraint_kind(::Val{s})`, `kind_symbol`, `accepted_keywords`, `declare`,
 `declaration_keywords`, `assemble` and `empty_block`; `requires`, `kind_issues`,
-`signature` (nonlinear kinds) and `show_math` (in `Display`) have defaults or fallbacks.
+`signature` (nonlinear kinds), `constraint_function` (in `Models`) and `show_math` (in
+`Display`) have defaults or fallbacks.
 """
 abstract type AbstractConstraintKind end
 
@@ -101,10 +112,11 @@ end
 # type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
 # symbol, where `hasmethod` cost a run-time call.
 function constraint_kind(::Val{s}) where {s}
-    throw(
+    return throw(
         IncorrectArgument(
             "unknown constraint kind :$s";
-            suggestion="use one of the known kinds: " * join(":" .* string.(known_kinds()), ", "),
+            suggestion="use one of the known kinds: " *
+                       join(":" .* string.(known_kinds()), ", "),
             context="constraint kind",
         ),
     )
@@ -114,7 +126,7 @@ constraint_kind(s::Symbol) = constraint_kind(Val(s))
 
 # A method of the kind interface missing for a kind: an error that names it.
 function _missing_method(f::Symbol, kind)
-    throw(
+    return throw(
         IncorrectArgument(
             "the constraint kind $(typeof(kind)) has no method $f";
             suggestion="add a method of $f for $(typeof(kind)) (see the kind interface in the specification)",
@@ -163,9 +175,15 @@ function _check_keywords(kind, ks, context; label::Bool=true)
     bad = Symbol[k for k in ks if !(k in acc)]
     isempty(bad) || throw(
         IncorrectArgument(
-            string("keyword", length(bad) > 1 ? "s " : " ", join(string.(bad), ", "),
-                " not accepted by a constraint of kind :", kind_symbol(kind));
-            suggestion=(label ? "use label or one of " : "use one of ") * join(string.(acc), ", "),
+            string(
+                "keyword",
+                length(bad) > 1 ? "s " : " ",
+                join(string.(bad), ", "),
+                " not accepted by a constraint of kind :",
+                kind_symbol(kind),
+            );
+            suggestion=(label ? "use label or one of " : "use one of ") *
+                       join(string.(acc), ", "),
             context=context,
         ),
     )
@@ -289,8 +307,9 @@ end
 The keywords of `constraint!` that give back the declaration `d` with `declare`, as a
 `NamedTuple`. `update_constraint!` merges new values into them.
 """
-declaration_keywords(d::AbstractConstraintDeclaration) =
-    _missing_method(:declaration_keywords, declaration_kind(d))
+function declaration_keywords(d::AbstractConstraintDeclaration)
+    return _missing_method(:declaration_keywords, declaration_kind(d))
+end
 declaration_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
 declaration_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
 
@@ -304,13 +323,22 @@ declaration_kind(d::AbstractConstraintDeclaration) = d.kind
 
 # The element type of bound values: the declared one when concrete, else the promotion of
 # the types of the values (so that `Real[1, big"0.1"]` keeps `BigFloat`).
-_valtype(v::AbstractVector) = isconcretetype(eltype(v)) ? eltype(v) :
-    mapreduce(typeof, promote_type, v; init=Bool)
+function _valtype(v::AbstractVector)
+    return if isconcretetype(eltype(v))
+        eltype(v)
+    else
+        mapreduce(typeof, promote_type, v; init=Bool)
+    end
+end
 
 function _vector(b, what, context)
     b isa Real && return [b]
     b isa AbstractVector{<:Real} && return collect(b)
-    throw(IncorrectArgument("$what must be a real number or a vector of real numbers"; context=context))
+    return throw(
+        IncorrectArgument(
+            "$what must be a real number or a vector of real numbers"; context=context
+        ),
+    )
 end
 
 """
@@ -329,9 +357,13 @@ function _label(x::Union{Symbol,AbstractString}, what="label")
 end
 
 function check_bounds(lb, ub, context)
-    isnothing(lb) && isnothing(ub) && throw(
-        IncorrectArgument("no bound given"; suggestion="give lb, ub, or both", context=context)
-    )
+    isnothing(lb) &&
+        isnothing(ub) &&
+        throw(
+            IncorrectArgument(
+                "no bound given"; suggestion="give lb, ub, or both", context=context
+            ),
+        )
     l = isnothing(lb) ? nothing : _vector(lb, "lb", context)
     u = isnothing(ub) ? nothing : _vector(ub, "ub", context)
     T = float(promote_type(_valtype(something(l, u)), _valtype(something(u, l))))
@@ -342,20 +374,45 @@ function check_bounds(lb, ub, context)
     for (v0, v, nm) in ((l0, l, "lb"), (u0, u, "ub"))
         isnothing(v0) && continue
         i = findfirst(k -> isfinite(v0[k]) && !isfinite(v[k]), eachindex(v0))
-        isnothing(i) || throw(IncorrectArgument(
-            "$nm[$i] = $(v0[i]) overflows $T, the common type of the bounds";
-            suggestion="give the bounds in a wider type", context=context))
+        isnothing(i) || throw(
+            IncorrectArgument(
+                "$nm[$i] = $(v0[i]) overflows $T, the common type of the bounds";
+                suggestion="give the bounds in a wider type",
+                context=context,
+            ),
+        )
     end
     length(l) == length(u) || throw(
-        IncorrectArgument("lb has length $(length(l)) and ub length $(length(u))"; context=context)
+        IncorrectArgument(
+            "lb has length $(length(l)) and ub length $(length(u))"; context=context
+        ),
     )
     isempty(l) && throw(IncorrectArgument("empty bounds"; context=context))
-    (any(isnan, l) || any(isnan, u)) && throw(IncorrectArgument("NaN bound"; context=context))
-    any(==(T(Inf)), l) && throw(IncorrectArgument("lb = +Inf"; suggestion="a lower bound +Inf admits no value", context=context))
-    any(==(T(-Inf)), u) && throw(IncorrectArgument("ub = -Inf"; suggestion="an upper bound -Inf admits no value", context=context))
-    all(isinf, l) && all(isinf, u) && throw(
-        IncorrectArgument("no finite bound"; suggestion="give at least one finite bound", context=context)
+    (any(isnan, l) || any(isnan, u)) &&
+        throw(IncorrectArgument("NaN bound"; context=context))
+    any(==(T(Inf)), l) && throw(
+        IncorrectArgument(
+            "lb = +Inf";
+            suggestion="a lower bound +Inf admits no value",
+            context=context,
+        ),
     )
+    any(==(T(-Inf)), u) && throw(
+        IncorrectArgument(
+            "ub = -Inf";
+            suggestion="an upper bound -Inf admits no value",
+            context=context,
+        ),
+    )
+    all(isinf, l) &&
+        all(isinf, u) &&
+        throw(
+            IncorrectArgument(
+                "no finite bound";
+                suggestion="give at least one finite bound",
+                context=context,
+            ),
+        )
     bad = findall(l .> u)
     isempty(bad) || throw(
         IncorrectArgument(
@@ -370,13 +427,13 @@ end
 function _range(rg, n, context)
     r = rg isa Integer ? (Int(rg):Int(rg)) : rg
     r isa OrdinalRange{<:Integer} || throw(
-        IncorrectArgument("rg must be an integer or a range of integers"; context=context)
+        IncorrectArgument("rg must be an integer or a range of integers"; context=context),
     )
     isempty(r) && throw(IncorrectArgument("empty range rg"; context=context))
-    (minimum(r) ≥ 1 && maximum(r) ≤ n) || throw(
-        IncorrectArgument("range $r is outside 1:$n"; context=context)
-    )
-    allunique(r) || throw(IncorrectArgument("range $r repeats a component"; context=context))
+    (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
+        throw(IncorrectArgument("range $r is outside 1:$n"; context=context))
+    allunique(r) ||
+        throw(IncorrectArgument("range $r repeats a component"; context=context))
     return r
 end
 
@@ -399,7 +456,9 @@ Check and normalise the keywords of `constraint!` for `kind`, against the pre-mo
 `pre`, and return a declaration. Only the keywords of `accepted_keywords(kind)` are
 passed (`constraint!` and `update_constraint!` reject the others).
 """
-declare(kind::AbstractConstraintKind, pre::PreModel; kw...) = _missing_method(:declare, kind)
+function declare(kind::AbstractConstraintKind, pre::PreModel; kw...)
+    return _missing_method(:declare, kind)
+end
 
 function declare(kind::AbstractBoxKind, pre::PreModel; rg=nothing, lb=nothing, ub=nothing)
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
@@ -418,7 +477,11 @@ function declare(kind::AbstractBoxKind, pre::PreModel; rg=nothing, lb=nothing, u
 end
 
 function declare(
-    kind::AbstractNonlinearKind, pre::PreModel; f=nothing, lb=nothing, ub=nothing,
+    kind::AbstractNonlinearKind,
+    pre::PreModel;
+    f=nothing,
+    lb=nothing,
+    ub=nothing,
     codim_f=nothing,
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
@@ -475,8 +538,10 @@ Declare one constraint of kind `kind` (a `Symbol`: `:state`, `:control`, `:varia
 keywords of each kind. `label` is unique; by default `Symbol(kind, "_", k)`.
 """
 function constraint!(
-    pre::PreModel, kind_name::Union{Symbol,AbstractString};
-    label::Union{Nothing,Symbol,AbstractString}=nothing, kw...,
+    pre::PreModel,
+    kind_name::Union{Symbol,AbstractString};
+    label::Union{Nothing,Symbol,AbstractString}=nothing,
+    kw...,
 )
     s = _label(kind_name, "kind")
     label = isnothing(label) ? nothing : _label(label)
@@ -500,6 +565,7 @@ function constraint!(
         ),
     )
     pre.constraints[lab] = declare(kind, pre; kw...)
+    isnothing(label) && push!(pre.default_labels, lab)
     return nothing
 end
 
@@ -642,15 +708,24 @@ model without this kind.
 """
 empty_block(kind::AbstractConstraintKind) = _missing_method(:empty_block, kind)
 function empty_block(kind::AbstractBoxKind)
-    return BoxBlock(kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}())
+    return BoxBlock(
+        kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
+    )
 end
 function empty_block(kind::AbstractNonlinearKind)
     return NonlinearBlock(
-        kind, Stacked((), ()), Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
+        kind,
+        Stacked((), ()),
+        Float64[],
+        Float64[],
+        Vector{Symbol}[],
+        Dict{Symbol,Vector{Int}}(),
     )
 end
 
-_eltype(decls) = isempty(decls) ? Float64 : promote_type((eltype(last(d).lb) for d in decls)...)
+function _eltype(decls)
+    return isempty(decls) ? Float64 : promote_type((eltype(last(d).lb) for d in decls)...)
+end
 
 """
     assemble(kind, decls, pre)
@@ -659,7 +734,9 @@ Merge the declarations `decls` (a vector of `label => declaration` pairs, in dec
 order) of one kind into one immutable block. Called by `build` once `kind_issues` found
 nothing.
 """
-assemble(kind::AbstractConstraintKind, decls, pre::PreModel) = _missing_method(:assemble, kind)
+function assemble(kind::AbstractConstraintKind, decls, pre::PreModel)
+    return _missing_method(:assemble, kind)
+end
 
 function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
     T = _eltype(decls)
@@ -675,7 +752,10 @@ function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::Pre
                 ub[i] = min(ub[i], d.ub[j])
                 push!(labs[i], label)
             else
-                push!(idx, c); push!(lb, d.lb[j]); push!(ub, d.ub[j]); push!(labs, [label])
+                push!(idx, c)
+                push!(lb, d.lb[j])
+                push!(ub, d.ub[j])
+                push!(labs, [label])
                 pos[c] = length(idx)
             end
         end
@@ -699,8 +779,10 @@ function assemble(kind::AbstractNonlinearKind, decls::AbstractVector{<:Pair}, pr
     for (label, d) in decls
         k = length(lb)
         r = (k + 1):(k + dimension(d))
-        push!(ranges, r); push!(fs, d.f)
-        append!(lb, d.lb); append!(ub, d.ub)
+        push!(ranges, r)
+        push!(fs, d.f)
+        append!(lb, d.lb)
+        append!(ub, d.ub)
         append!(labs, [[label] for _ in r])
         rows[label] = collect(r)
     end
@@ -741,11 +823,25 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
     for (label, d) in decls
         r = constraint_range(d, n)
         if !isnothing(d.rg) && maximum(r) > n
-            push!(issues, Issue("constraint :$label bounds components $r, outside 1:$n"; suggestion="update or remove the constraint", context="constraints"))
+            push!(
+                issues,
+                Issue(
+                    "constraint :$label bounds components $r, outside 1:$n";
+                    suggestion="update or remove the constraint",
+                    context="constraints",
+                ),
+            )
             continue
         end
         if length(r) != dimension(d)
-            push!(issues, Issue("constraint :$label has $(dimension(d)) bounds for $(length(r)) components"; suggestion="update or remove the constraint", context="constraints"))
+            push!(
+                issues,
+                Issue(
+                    "constraint :$label has $(dimension(d)) bounds for $(length(r)) components";
+                    suggestion="update or remove the constraint",
+                    context="constraints",
+                ),
+            )
             continue
         end
         for (j, c) in enumerate(r)
@@ -779,7 +875,7 @@ function _by_kind(pre::PreModel)
         k = declaration_kind(d)
         s = kind_symbol(k)
         g = get!(groups, s) do
-            (k, Pair{Symbol,Any}[])
+            return (k, Pair{Symbol,Any}[])
         end
         push!(g[2], label => d)
     end
@@ -790,11 +886,13 @@ end
 function _clash_issues(s, decls)
     ts = unique(Any[Base.typename(typeof(declaration_kind(d))).wrapper for (_, d) in decls])
     length(ts) > 1 || return Issue[]
-    return [Issue(
-        "constraints $(join(":" .* string.(first.(decls)), ", ")) of kind :$s were declared with different kind types $(join(string.(ts), ", "))";
-        suggestion="two packages register the kind symbol :$s; load only one, or rename a kind",
-        context="constraints",
-    )]
+    return [
+        Issue(
+            "constraints $(join(":" .* string.(first.(decls)), ", ")) of kind :$s were declared with different kind types $(join(string.(ts), ", "))";
+            suggestion="two packages register the kind symbol :$s; load only one, or rename a kind",
+            context="constraints",
+        ),
+    ]
 end
 
 """

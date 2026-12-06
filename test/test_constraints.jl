@@ -1,8 +1,25 @@
 using OptimalControlModels.Constraints:
-    StateBox, ControlBox, VariableBox, PathConstraint, BoundaryConstraint, PathShape,
-    EndpointShape, BoxDeclaration, NonlinearDeclaration, BoxBlock, NonlinearBlock,
-    constraint_kind, kind_symbol, requires, signature, known_kinds, empty_block,
-    default_label, assemble_constraints, constraints_issues, constraint_range
+    StateBox,
+    ControlBox,
+    VariableBox,
+    PathConstraint,
+    BoundaryConstraint,
+    PathShape,
+    EndpointShape,
+    BoxDeclaration,
+    NonlinearDeclaration,
+    BoxBlock,
+    NonlinearBlock,
+    constraint_kind,
+    kind_symbol,
+    requires,
+    signature,
+    known_kinds,
+    empty_block,
+    default_label,
+    assemble_constraints,
+    constraints_issues,
+    constraint_range
 using OptimalControlModels.PreModels: PreModel
 
 function base_pre(; n=2, m=1, q=0)
@@ -13,9 +30,9 @@ function base_pre(; n=2, m=1, q=0)
     return pre
 end
 
-c!(val, t, x, u, v) = (val[1] = x[1] + u; nothing)
-c2!(val, t, x, u, v) = (val[1] = x[2]; val[2] = u^2; nothing)
-b!(val, x0, xf, v) = (val[1] = x0[1]; val[2] = xf[1]; nothing)
+c!(val, t, x, u, v) = (val[1]=x[1] + u; nothing)
+c2!(val, t, x, u, v) = (val[1]=x[2]; val[2]=u^2; nothing)
+b!(val, x0, xf, v) = (val[1]=x0[1]; val[2]=xf[1]; nothing)
 
 @testset "kinds" begin
     @test constraint_kind(:state) === StateBox()
@@ -116,7 +133,7 @@ end
     constraint!(pre, :state; rg=1:2, lb=[-1, -2], ub=[1, 2], label=:b)
     constraint!(pre, :state; rg=3, lb=2, ub=20, label=:c)
     @test isempty(constraints_issues(pre))
-    cs = @test_logs min_level=Logging.Warn assemble_constraints(pre)   # build warns, not assemble
+    cs = @test_logs min_level = Logging.Warn assemble_constraints(pre)   # build warns, not assemble
     @test keys(cs) == (:state,)
     blk = cs.state
     @test blk isa BoxBlock
@@ -182,7 +199,8 @@ end
 end
 
 @testset "empty blocks and mixed element types" begin
-    for k in (StateBox(), ControlBox(), VariableBox(), PathConstraint(), BoundaryConstraint())
+    for k in
+        (StateBox(), ControlBox(), VariableBox(), PathConstraint(), BoundaryConstraint())
         blk = empty_block(k)
         @test dimension(blk) == 0
         @test isempty(blk.labels)

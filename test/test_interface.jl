@@ -5,11 +5,21 @@ module MinimalKinds
 using OptimalControlModels
 using OptimalControlModels: Constraints, Issue
 import OptimalControlModels.Constraints:
-    constraint_kind, kind_symbol, signature, accepted_keywords, declare,
-    declaration_keywords, assemble, empty_block, block_kind
+    constraint_kind,
+    kind_symbol,
+    signature,
+    accepted_keywords,
+    declare,
+    declaration_keywords,
+    assemble,
+    empty_block,
+    block_kind
 using OptimalControlModels.Constraints:
-    AbstractConstraintKind, AbstractNonlinearKind, AbstractConstraintDeclaration,
-    AbstractConstraintBlock, AbstractShape
+    AbstractConstraintKind,
+    AbstractNonlinearKind,
+    AbstractConstraintDeclaration,
+    AbstractConstraintBlock,
+    AbstractShape
 
 # A nonlinear kind reusing everything of AbstractNonlinearKind: 3 methods.
 struct Mixed <: AbstractNonlinearKind end
@@ -43,8 +53,9 @@ function declare(kind::Bare, pre::PreModel; lb=nothing, ub=nothing)
     return BareDeclaration(kind, l, u)
 end
 declaration_keywords(d::BareDeclaration) = (lb=d.lb, ub=d.ub)
-assemble(::Bare, decls::AbstractVector{<:Pair}, pre::PreModel) =
-    BareBlock(reduce(vcat, (last(p).lb for p in decls); init=Float64[]))
+function assemble(::Bare, decls::AbstractVector{<:Pair}, pre::PreModel)
+    return BareBlock(reduce(vcat, (last(p).lb for p in decls); init=Float64[]))
+end
 empty_block(::Bare) = BareBlock(Float64[])
 block_kind(::BareBlock) = Bare()
 
@@ -96,9 +107,18 @@ end # module
 using .MinimalKinds
 using .MinimalKinds: OtherForm, OtherDefinition
 using OptimalControlModels.Constraints: accepted_keywords, block_kind, declare, empty_block
-using OptimalControlModels.Display: show_math, DisplayNames, default_names, argument_name,
-    component_names, path_arguments, endpoint_arguments, shape_arguments, dynamics_text,
-    definition_text, term_text
+using OptimalControlModels.Display:
+    show_math,
+    DisplayNames,
+    default_names,
+    argument_name,
+    component_names,
+    path_arguments,
+    endpoint_arguments,
+    shape_arguments,
+    dynamics_text,
+    definition_text,
+    term_text
 
 function base_pre(; control=true, variable=false)
     pre = PreModel()
@@ -106,29 +126,42 @@ function base_pre(; control=true, variable=false)
     time!(pre; t0=0, tf=1)
     state!(pre, 2, "x", ["r", "s"])
     control && control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
     time_dependence!(pre; autonomous=true)
     return pre
 end
-c1!(val, t, x, u, v) = (val[1] = x[1]; nothing)
+c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
 
 @testset "finding 1: keywords checked by core" begin
     @test accepted_keywords(OCM.StateBox()) == (:rg, :lb, :ub)
     @test accepted_keywords(OCM.PathConstraint()) == (:f, :lb, :ub, :codim_f)
     pre = base_pre()
-    e = try constraint!(pre, :state; rg=1, lb=0, f=c1!) catch e e end
-    @test e isa IncorrectArgument && occursin("f not accepted by a constraint of kind :state", e.reason)
+    e = try
+        constraint!(pre, :state; rg=1, lb=0, f=c1!)
+    catch e
+        e
+    end
+    @test e isa IncorrectArgument &&
+        occursin("f not accepted by a constraint of kind :state", e.reason)
     @test occursin("rg, lb, ub", e.suggestion)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=0, codim_f=1)
     @test_throws IncorrectArgument constraint!(pre, :path; f=c1!, lb=0, rg=1)
-    e = try constraint!(pre, :path; f=c1!, lb=0, foo=1, bar=2) catch e e end
+    e = try
+        constraint!(pre, :path; f=c1!, lb=0, foo=1, bar=2)
+    catch e
+        e
+    end
     @test e isa IncorrectArgument && occursin("keywords foo, bar", e.reason)
     # an extension kind: the same error, never a MethodError
     @test_throws IncorrectArgument constraint!(pre, :bare_test; lb=0, rg=1)
     constraint!(pre, :bare_test; lb=0, label=:b)
     @test_throws IncorrectArgument update_constraint!(pre, :b; codim_f=1)
-    e = try update_constraint!(pre, :b; label=:c) catch e e end
+    e = try
+        update_constraint!(pre, :b; label=:c)
+    catch e
+        e
+    end
     @test e isa IncorrectArgument && startswith(e.suggestion, "use one of")
     update_constraint!(pre, :b; ub=2)
     @test constraint(pre, :b).ub == [2.0]
@@ -149,11 +182,16 @@ end
     @test b != d && copy(b) == b
     n1 = OCM.NonlinearDeclaration(OCM.PathConstraint(), c1!, [0.0], [1.0])
     @test n1 == OCM.NonlinearDeclaration(OCM.PathConstraint(), c1!, [0.0], [1.0])
-    @test n1 != OCM.NonlinearDeclaration(OCM.PathConstraint(), (v, a...) -> nothing, [0.0], [1.0])
+    @test n1 !=
+        OCM.NonlinearDeclaration(OCM.PathConstraint(), (v, a...) -> nothing, [0.0], [1.0])
     # same values in another element type: equal, same hash
     @test b == OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0])
     @test hash(b) == hash(OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0]))
-    e = try copy(MinimalKinds.Derived(MinimalKinds.Bare(), [0.0])) catch e e end
+    e = try
+        copy(MinimalKinds.Derived(MinimalKinds.Bare(), [0.0]))
+    catch e
+        e
+    end
     @test e isa IncorrectArgument && occursin("Base.copy", e.suggestion)
     # a model shares no declaration with what is read from it (scenario A of the review)
     pre = base_pre()
@@ -165,8 +203,11 @@ end
     @test constraint(ocp, :b).lb == [0.0]
     @test build(PreModel(ocp)) == ocp && hash(build(PreModel(ocp))) == hash(ocp)
     # -0.0 and 0.0 (scenario B): == and hash agree
-    a = build(base_pre()); pa = PreModel(a); constraint!(pa, :bare_test; lb=0.0)
-    pb = PreModel(a); constraint!(pb, :bare_test; lb=-0.0)
+    a = build(base_pre())
+    pa = PreModel(a)
+    constraint!(pa, :bare_test; lb=0.0)
+    pb = PreModel(a)
+    constraint!(pb, :bare_test; lb=-0.0)
     A, B = build(pa), build(pb)
     @test (A == B) == (hash(A) == hash(B))
 end
@@ -186,11 +227,18 @@ end
         (:accepted_keywords, () -> constraint!(base_pre(), :empty_test)),
         (:empty_block, () -> constraint_block(build(base_pre()), :empty_test)),
         (:declare, () -> declare(MinimalKinds.Empty(), PreModel())),
-        (:assemble, () -> OCM.assemble(MinimalKinds.Empty(), Pair{Symbol,Any}[], PreModel())),
+        (
+            :assemble,
+            () -> OCM.assemble(MinimalKinds.Empty(), Pair{Symbol,Any}[], PreModel()),
+        ),
         (:kind_symbol, () -> constraint!(base_pre(), :nameless_test; f=c1!, lb=0)),
         (:signature, () -> OCM.signature(MinimalKinds.Nameless())),
     )
-        e = try call() catch e e end
+        e = try
+            call()
+        catch e
+            e
+        end
         @test e isa IncorrectArgument && occursin("no method $f", e.reason)
     end
     # requirements checked by core at build for every kind (the box below loses its control)
@@ -208,18 +256,22 @@ end
     constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
     ocp = build(pre)
     @test block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
+    @test_throws IncorrectArgument constraint_function(ocp, :b)   # declarations without f
     text = sprint(show, MIME"text/plain"(), ocp)
     @test occursin("bare_test (1 row)\n      bare 1", text)
     @test term_text(MinimalKinds.MyTerm(), default_names()) == "my"
     # the fallback when the kind has no show_math
-    @test sprint(show_math, MinimalKinds.Empty(), MinimalKinds.BareBlock([0.0]), default_names()) == "\n      BareBlock"
+    @test sprint(
+        show_math, MinimalKinds.Empty(), MinimalKinds.BareBlock([0.0]), default_names()
+    ) == "\n      BareBlock"
     @test occursin(":o  0.0 ≤ odd_test(…)", text)
     # the names object
     nm = OCM.Display._names(ocp)
     @test nm isa DisplayNames
     @test argument_name(nm, :state) == "x" && argument_name(nm, :time) == "t"
     @test argument_name(nm, :initial_time) == "t0" && argument_name(nm, :nope) == "nope"
-    @test component_names(nm, :state) == ["r", "s"] && component_names(nm, :nope) == String[]
+    @test component_names(nm, :state) == ["r", "s"] &&
+        component_names(nm, :nope) == String[]
     @test path_arguments(nm) == "t, x(t), u(t), w"
     @test endpoint_arguments(nm) == "x(t0), x(tf), w"
     @test shape_arguments(OCM.PathShape(), nm) == path_arguments(nm)
@@ -236,21 +288,32 @@ end
 @testset "finding 23: dispatch on forms, definitions, shapes" begin
     pre = base_pre()
     dynamics!(pre, OtherForm(); replace=true)
-    e = try dynamics!(pre, 1, (dx, t, x, u, v) -> nothing) catch e e end
+    e = try
+        dynamics!(pre, 1, (dx, t, x, u, v) -> nothing)
+    catch e
+        e
+    end
     @test e isa PreconditionError && occursin("OtherForm", e.reason)
     dynamics!(pre, 1, (dx, t, x, u, v) -> nothing; replace=true)
     @test dynamics_declaration(pre) isa OCM.PartialDynamics
     nm = default_names()
     @test dynamics_text(OtherForm(), nm, 2) == "OtherForm"
-    @test dynamics_text(dynamics_declaration(pre), nm, 2) == "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
+    @test dynamics_text(dynamics_declaration(pre), nm, 2) ==
+        "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
     @test definition_text(OCM.EmptyDefinition()) === nothing
-    @test startswith(definition_text(OCM.ExpressionDefinition(:(a + b))), "expression\n      a + b")
+    @test startswith(
+        definition_text(OCM.ExpressionDefinition(:(a + b))), "expression\n      a + b"
+    )
     @test definition_text(OtherDefinition()) == "OtherDefinition"
 end
 
 @testset "finding 26: kind symbols are global names" begin
     pre = base_pre()
-    e = try constraint!(pre, :liar_test; f=c1!, lb=0) catch e e end
+    e = try
+        constraint!(pre, :liar_test; f=c1!, lb=0)
+    catch e
+        e
+    end
     @test e isa IncorrectArgument && occursin("has the symbol :path", e.reason)
     # declarations of one symbol with two kind types: an issue, not a silent merge
     pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.TwinA(), c1!, [0.0], [1.0])
@@ -259,7 +322,11 @@ end
     @test length(is) == 1 && occursin("different kind types", is[1].reason)
     # one parametric family under one symbol is not a clash
     pre = base_pre()
-    pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{1}(), c1!, [0.0], [1.0])
-    pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{2}(), c1!, [0.0], [1.0])
+    pre.constraints[:a] = OCM.NonlinearDeclaration(
+        MinimalKinds.Weighted{1}(), c1!, [0.0], [1.0]
+    )
+    pre.constraints[:b] = OCM.NonlinearDeclaration(
+        MinimalKinds.Weighted{2}(), c1!, [0.0], [1.0]
+    )
     @test isempty(validate(pre))
 end

@@ -1,19 +1,80 @@
 # OptimalControlModels.jl
 
-[![CI](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml)
-[![Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://control-toolbox.org/OptimalControlModels.jl/stable/)
+The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosystem](https://github.com/control-toolbox).
 
-OptimalControlModels.jl (OCM) describes optimal control problems through a functional API (`PreModel` → setters → `build` → model → getters). A model holds the mathematics of a problem, and nothing about how it is solved, so that any optimal control solver or tool can use it.
+| **Category** | **Badge** |
+|:----------------------|:----------|
+| **Documentation** | [![Stable Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://control-toolbox.org/OptimalControlModels.jl/stable/) [![Dev Docs](https://img.shields.io/badge/docs-dev-8A2BE2.svg)](https://control-toolbox.org/OptimalControlModels.jl/dev/) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/control-toolbox/OptimalControlModels.jl) |
+| **CI / Build** | [![Build Status](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml?query=branch%3Amain) |
+| **Test Coverage** | [![Coverage](https://codecov.io/gh/control-toolbox/OptimalControlModels.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/control-toolbox/OptimalControlModels.jl) |
+| **Package Evaluation** | [![PkgEval](https://img.shields.io/badge/Julia-package-purple)](https://juliahub.com/ui/Packages/General/OptimalControlModels) [![Dependencies](https://juliahub.com/docs/General/OptimalControlModels/stable/deps.svg)](https://juliahub.com/ui/Packages/General/OptimalControlModels?t=2) |
+| **Release / Version** | [![Release](https://img.shields.io/github/v/release/control-toolbox/OptimalControlModels.jl.svg?include_prereleases)](https://github.com/control-toolbox/OptimalControlModels.jl/releases) |
+| **License** | [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/control-toolbox/OptimalControlModels.jl/blob/main/LICENSE) |
+| **Code Style / Quality** | [![Code Style: Blue](https://img.shields.io/badge/code%20style-blue-4495d1.svg)](https://github.com/JuliaDiff/BlueStyle) [![Aqua.jl](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) |
+| **Downloads** | [![Monthly](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads/OptimalControlModels&query=total_requests&suffix=%2Fmonth&label=Monthly%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) [![Total](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads/OptimalControlModels&query=total_requests&label=Total%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) |
+
+## About control-toolbox
+
+The **control-toolbox** ecosystem brings together [Julia](https://julialang.org) packages for mathematical control and its applications. Its root package, [OptimalControl.jl](https://github.com/control-toolbox/OptimalControl.jl), models and solves optimal control problems defined by ordinary differential equations. [OptimalControlProblems.jl](https://github.com/control-toolbox/OptimalControlProblems.jl) is a collection of benchmark problems.
 
 ## Installation
 
+To install OptimalControlModels.jl, open Julia's interactive session (REPL), press <kbd>]</kbd> to use the package mode, then add the package:
+
 ```julia
-using Pkg
-Pkg.add("OptimalControlModels")
+julia> ]
+pkg> add OptimalControlModels
 ```
 
-## Documentation
+> [!TIP]
+> If you are new to Julia, please follow these [guidelines](https://github.com/orgs/control-toolbox/discussions/64).
 
-The [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/) has a getting-started page, a tutorial, the pages on editing and reading models, the specification and the developer guide. The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed.
+> [!NOTE]
+> The package requires Julia version 1.10 or later.
 
-Julia 1.10 or later.
+## Motivation
+
+OptimalControlModels.jl describes optimal control problems through a functional API: a pre-model is filled by setters, then built into a model, which is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The package depends on no other package of the ecosystem, and new kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
+
+## Basic usage
+
+Let us describe the energy-optimal double integrator, then read the model:
+
+```julia
+using OptimalControlModels
+
+pre = PreModel()
+time!(pre; t0=0, tf=1)
+state!(pre, 2, "x", ["q", "v"])
+control!(pre, 1)
+dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+objective!(pre, :min; lagrange=(t, x, u, v) -> u^2 / 2)
+constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
+            lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+time_dependence!(pre; autonomous=true)
+ocp = build(pre)
+
+state_dimension(ocp), control_dimension(ocp), criterion(ocp)   # (2, 1, :min)
+```
+
+For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/): getting started, tutorial, editing and reading models, specification, developer guide.
+
+## Testing
+
+The tests cover every setter and getter, the text display of a set of test problems, extensions written outside the package, type inference and allocations, and code quality with [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl). Continuous integration runs them on Linux with Julia 1.10 and the current release, and with the oldest versions allowed of the dependencies; it also runs a static analysis with [JET.jl](https://github.com/aviatesk/JET.jl), checks the code style, and sends the code coverage to Codecov. The code and the tests are written with AI assistance.
+
+## Contributing
+
+[issue-url]: https://github.com/control-toolbox/OptimalControlModels.jl/issues
+[first-good-issue-url]: https://github.com/control-toolbox/OptimalControlModels.jl/contribute
+
+If you think you found a bug or if you have a feature request / suggestion, feel free to open an [issue][issue-url].
+Before opening a pull request, please start an issue or a discussion on the topic.
+
+Contributions are welcomed, check out [how to contribute to a GitHub project](https://docs.github.com/en/get-started/exploring-projects-on-github/contributing-to-a-project). If it is your first contribution, you can also check [this first contribution tutorial](https://github.com/firstcontributions/first-contributions). You can find first good issues (if any 🙂) [here][first-good-issue-url]. You may find other packages to contribute to at the [control-toolbox organization](https://github.com/control-toolbox).
+
+If you want to ask a question, feel free to start a discussion [here](https://github.com/orgs/control-toolbox/discussions). This forum is for general discussion about this repository and the [control-toolbox organization](https://github.com/control-toolbox).
+
+## Developer resources
+
+The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed; `legacy.md` lists the differences with CTModels.jl. The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.

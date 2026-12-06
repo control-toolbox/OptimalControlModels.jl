@@ -12,10 +12,25 @@ function interior_pre()
     time_point!(pre, "τ"; ind=2)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing), lb=0, ub=0, label=:pass)
-    constraint!(pre, :interior; time="τ", f=(val, xτ, v) -> (val .= xτ; nothing), lb=[1, -1], ub=[1, 1])
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[1]; nothing),
+        lb=0,
+        ub=0,
+        label=:pass,
+    )
+    constraint!(
+        pre,
+        :interior;
+        time="τ",
+        f=(val, xτ, v) -> (val.=xτ; nothing),
+        lb=[1, -1],
+        ub=[1, 1],
+    )
     time_dependence!(pre; autonomous=true)
     return pre
 end
@@ -71,7 +86,9 @@ end
     constraint!(pre, :interior; time=:t2, f=(val, xτ, v) -> nothing, lb=0)
     @test any(occursin("\"t2\", not declared", i.reason) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
-    @test_throws IncorrectArgument constraint!(pre, :interior; f=(val, xτ, v) -> nothing, lb=0)
+    @test_throws IncorrectArgument constraint!(
+        pre, :interior; f=(val, xτ, v) -> nothing, lb=0
+    )
 end
 
 @testset "interior time points: checks" begin
@@ -88,4 +105,16 @@ end
     variable!(pre, 1, "w"; replace=true)
     is = validate(pre)
     @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
+end
+
+@testset "reading an extension constraint by its label" begin
+    ocp = build(interior_pre())
+    l = :pass
+    kind, r = constraint_rows(ocp, l)
+    @test kind === :interior
+    b = constraint_block(ocp, :interior)
+    @test r == rows(b, l)
+    @test constraint_bounds(ocp, l) == (lower_bounds(b)[r], upper_bounds(b)[r])
+    @test constraint_function(ocp, l)([3.0, 4.0], nothing) === 3.0   # (xτ, v)
+    @test !has_default_label(ocp, l) && has_default_label(ocp, :interior_1)
 end

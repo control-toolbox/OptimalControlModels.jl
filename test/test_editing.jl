@@ -13,7 +13,7 @@ quiet(f) = with_logger(f, NullLogger())
     @test constraint(pre, :r_min).rg == 2:2
     # position kept
     @test constraint_labels(pre) == [:endpoints, :r_min, :m_box, :u_box, :tf_min]
-    newf(c, x0, xf, v) = (c .= 0; nothing)
+    newf(c, x0, xf, v) = (c.=0; nothing)
     update_constraint!(pre, :endpoints; f=newf)
     @test constraint(pre, :endpoints).f === newf
     # checks of constraint!
@@ -37,7 +37,7 @@ end
     @test control_constraints_box(ocp4).lb == [-2.0]
     @test control_constraints_box(ocp).lb == [-1.0]
     # rebuild with any edit, including replace=true
-    g!(dx, t, x, u, v) = (dx[1] = x[2]; dx[2] = 2u; nothing)
+    g!(dx, t, x, u, v) = (dx[1]=x[2]; dx[2]=2u; nothing)
     ocp5 = rebuild(ocp) do pre
         dynamics!(pre, g!; replace=true)
         objective!(pre, :min; mayer=(x0, xf, v) -> 2v, replace=true)
@@ -88,7 +88,9 @@ end
         e
     end
     @test err.context == "update_constraint!(pre, :m_box)"
-    update_constraint!(pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3)
+    update_constraint!(
+        pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3
+    )
     @test dimension(constraint(pre, :endpoints)) == 3
     err = try
         remove_constraint!(PreModel(), :x)
@@ -96,4 +98,26 @@ end
         e
     end
     @test err.suggestion == "no constraint is declared"
+end
+
+@testset "a merge on another component is reported" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=x; nothing))
+    objective!(pre; mayer=(x0, xf, v) -> 0.0)
+    time_dependence!(pre; autonomous=true)
+    constraint!(pre, :state; rg=1, lb=0, ub=2, label=:a)
+    constraint!(pre, :state; rg=1:2, lb=[1, 1], ub=[3, 3], label=:b)
+    ocp = @test_logs (:warn, r"component x₁") build(pre)
+    # the labels :a and :b, already merged on x₁, are merged on x₂ too: one warning, for x₂
+    ocp2 = @test_logs (:warn, r"component x₂") update_constraint(
+        ocp, :a; rg=1:2, lb=[0, 0], ub=[2, 2]
+    )
+    @test lower_bounds(state_constraints_box(ocp2)) == [1, 1]
+    # fewer labels on a component: not a new merge
+    ocp3 = add_constraint(ocp2, :state; rg=2, lb=0, label=:c)
+    @test_logs remove_constraint(ocp3, :c)
+    # the same merge, with other bounds: already reported
+    @test_logs update_constraint(ocp, :a; lb=0.5)
 end
