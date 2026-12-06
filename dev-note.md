@@ -2,6 +2,10 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (margin for Codecov)
+
+- **`codecov.yml` (jb).** The coverage of the lines changed by a pull request may be 3 % below that of the package. Julia evaluates methods that return a constant at compile time and never counts them as run, so a small change with two of them failed the check (#22). The coverage of the whole package keeps its rule, without a margin.
+
 ## 2026-12-06 (after v0.1.0: finding 28, a hook on all callbacks)
 
 - **Decision (jb, 2026-12-06).** Findings 24, 25 and 28 of the Fable review are done after v0.1.0, on separate branches from `main`, merged only once v0.1.0 is registered; 28 first.
