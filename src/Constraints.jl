@@ -94,16 +94,20 @@ function known_kinds()
     return sort!(ks)
 end
 
-function constraint_kind(s::Symbol)
-    hasmethod(constraint_kind, Tuple{Val{s}}) || throw(
+# Unknown symbols: the fallback throws (more specific methods win). Its parameter is a
+# type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
+# symbol, where `hasmethod` cost a run-time call.
+function constraint_kind(::Val{s}) where {s}
+    throw(
         IncorrectArgument(
             "unknown constraint kind :$s";
             suggestion="use one of the known kinds: " * join(":" .* string.(known_kinds()), ", "),
-            context="constraint!",
+            context="constraint kind",
         ),
     )
-    return constraint_kind(Val(s))
 end
+
+constraint_kind(s::Symbol) = constraint_kind(Val(s))
 
 """
     kind_symbol(kind)

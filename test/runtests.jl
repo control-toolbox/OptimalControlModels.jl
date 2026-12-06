@@ -9,7 +9,8 @@ using Aqua
 const OCM = OptimalControlModels
 
 # allocations of a call, measured after a warm-up call, in a function (not global scope)
-function allocs(f, args...)
+# (typed varargs: on Julia 1.10, a plain `args...` is not specialised and allocates)
+function allocs(f::F, args::Vararg{Any,N}) where {F,N}
     f(args...)
     return @allocated f(args...)
 end
