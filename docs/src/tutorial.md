@@ -111,3 +111,18 @@ state!(pre, 2)
 dynamics!(pre, 1, (dx, t, x, u, v) -> nothing)
 validate(pre)
 ```
+
+## Checking the callbacks
+
+`build` and `validate` check the declarations; they never call the callbacks. The
+checker `TestKit.check_conventions` calls every function of a built model once, at a
+sample point following the conventions of the specification, and reports a callback
+that throws, leaves rows of its buffer unwritten, or returns a cost that is not a number.
+An empty vector means that nothing was found.
+
+```@example tour
+OptimalControlModels.TestKit.check_conventions(ocp)
+```
+
+How a consumer reads a model (callbacks, times, blocks) is on the page
+[Reading a model](reading.md).

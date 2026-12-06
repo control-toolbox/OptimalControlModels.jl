@@ -165,9 +165,9 @@ struct WithVariable <: VariableDependence end
 "The problem has no optimisation variable."
 struct NoVariable <: VariableDependence end
 
-"Parameter dependence of a problem: `WithParameter` or `NoParameter` (not in v0.1)."
+"Parameter dependence of a problem: `WithParameter` or `NoParameter`."
 abstract type ParameterDependence end
-"The problem has a parameter (not in v0.1)."
+"The problem has a parameter (an extension argument; none in v0.1)."
 struct WithParameter <: ParameterDependence end
 "The problem has no parameter."
 struct NoParameter <: ParameterDependence end

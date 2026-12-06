@@ -158,7 +158,8 @@ ocp = build(pre)
 The rules are the following.
 
 1. **Once only.** Each setter except `constraint!` and the partial forms of
-   `dynamics!` is called once on a fresh pre-model. A second call throws a
+   `dynamics!` is called once on a fresh pre-model; `time_point!` and `argument!` are
+   called once per name or key. A second call throws a
    `PreconditionError`, unless it is given the keyword `replace=true`, which replaces
    the previous declaration. This protects against accidental overwrites.
 2. **Times.** `time!` takes exactly one of `t0` (a fixed initial time) and `ind0` (the
@@ -244,10 +245,18 @@ reports every problem at once, in a single `InconsistentModel` exception. The ch
 1. `time!`, `state!`, `dynamics!`, `objective!` and `time_dependence!` have been called;
 2. the pieces of a partial dynamics tile `1:n`;
 3. the free-time indices lie in `1:q`, and a variable is declared when a time is free;
-4. the ranges and bound dimensions of the box constraints fit the current dimensions;
-5. the requirements of each constraint kind hold;
-6. the merged box constraints are not empty;
-7. names are pairwise distinct (see [Names](#names)).
+   two free times do not share an index;
+4. the interior time points that are fixed lie in ``[t_0, t_f]`` when both are fixed;
+5. the ranges and bound dimensions of the box constraints fit the current dimensions;
+6. the requirements of each constraint kind hold, and one kind symbol is not used by two
+   kind types;
+7. the merged box constraints are not empty;
+8. the issues of each kind (`kind_issues`), in particular those of the kinds of
+   extensions;
+9. names are pairwise distinct (see [Names](#names)).
+
+Callbacks are not called: their signatures and the size of what they write are not
+checked by `build` (see `TestKit.check_conventions`).
 
 `validate(pre)` runs the same checks without building and returns the vector of issues
 found (empty when the pre-model is consistent). Each issue has a `reason`, a `suggestion`
@@ -336,7 +345,7 @@ builds interior-point constraints this way).
 | `times(ocp)` | the time-point registry |
 | `initial_time(ocp)`, `final_time(ocp)` | the time when it is fixed (a `PreconditionError` when it is free) |
 | `initial_time(ocp, v)`, `final_time(ocp, v)` | the time for the variable value `v`, fixed or free |
-| `initial_time_name(ocp)`, `final_time_name(ocp)` | `"t0"`, `"tf"` by default |
+| `initial_time_name(ocp)`, `final_time_name(ocp)` | `"t0"` and `"tf"` (fixed names, reserved for these two points) |
 | `has_fixed_initial_time`, `has_free_initial_time`, `has_fixed_final_time`, `has_free_final_time` | predicates |
 | `initial_time_index(ocp)`, `final_time_index(ocp)` | the index in ``v`` of a free time (a `PreconditionError` when it is fixed) |
 | `time_points(ocp)` | all time points, a tuple: initial and final first, then the interior ones |
@@ -438,8 +447,9 @@ change in any release. Dispatch on the trait values (`time_dependence(ocp)`,
 
 The extension interfaces are public but not exported: the developer API, declared with
 `Compat.@compat public` (a real `public` declaration from Julia 1.11 on, nothing on 1.10).
-It consists of the following families, each an abstract type whose concrete subtypes are
-registered under a symbol, so that core code never lists the members of a family.
+It consists of the following families, each an abstract type whose members are new
+subtypes with methods (constraint kinds are also registered under a symbol), so that
+core code never lists the members of a family.
 
 1. **Arguments**: `AbstractArgument`.
 2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
@@ -454,6 +464,7 @@ registered under a symbol, so that core code never lists the members of a family
 | --- | --- | --- |
 | `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind | required |
 | `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`, checked by `constraint!`) | required |
+| `box_argument(kind)` | for a box kind, the key of the argument it bounds | box kinds |
 | `accepted_keywords(kind)` | the keywords of `constraint!` besides `label`; core rejects the others, in `constraint!` and `update_constraint!` | boxes `(:rg, :lb, :ub)`, nonlinear `(:f, :lb, :ub, :codim_f)` |
 | `declare(kind, pre; kw...)` | checks and normalises the accepted keywords, returns a declaration | boxes, nonlinear |
 | `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` | boxes, nonlinear |

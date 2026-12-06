@@ -42,8 +42,10 @@ $(TYPEDSIGNATURES)
 
 Change the given fields (the keywords of `constraint!` accepted by its kind,
 `accepted_keywords`: `lb`, `ub`, `f`, `rg`, `codim_f` for the built-in kinds) of the
-constraint `label` in place, with the checks of `constraint!`. The
-kind, the label and the position of the constraint are kept. Giving `lb` (or `ub`) alone
+constraint `label` in place, with the checks of `constraint!`. The kind, the label and
+the position of the constraint are kept: to change the label or the kind, remove the
+constraint and declare a new one. The bounds go with `rg`: a range of another length
+needs bounds of that length. Giving `lb` (or `ub`) alone
 keeps the other bound, unless that bound is infinite (a one-sided constraint), in which
 case it follows the new dimension.
 """

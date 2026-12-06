@@ -184,7 +184,8 @@ function show_math(io::IO, kind::AbstractBoxKind, block::BoxBlock, nm::DisplayNa
     w = maximum(length(last(r)) for r in rws; init=0)
     for (i, labs) in rws
         c = idx[i]
-        cn = c ≤ length(comps) ? comps[c] : "$base[$c]"
+        # without the names of the problem: the default component names (spec § Names)
+        cn = c ≤ length(comps) ? comps[c] : string(base, Arguments._subscript(c))
         expr = timed ? "$cn($t)" : cn
         print(io, "\n      ", rpad(labs, w), "  ", _bounds_text(lb[i:i], ub[i:i], expr))
     end
@@ -393,6 +394,28 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     _definition_line(io, pre.definition)
     missing_parts = [s for (w, s) in Models._REQUIRED if !is_declared(pre, w)]
     isempty(missing_parts) || print(io, "\n  missing for build: ", join(missing_parts, ", "))
+    return nothing
+end
+
+# Blocks and declarations, read on their own (in the REPL, or printed in a tuple). A block
+# does not know the names of its problem: it is shown with the default names (`x`, `u`,
+# `v`, components `x₁`, …); `show(ocp)` shows it with the names of the problem.
+function Base.show(io::IO, ::MIME"text/plain", b::AbstractConstraintBlock)
+    k = block_kind(b)
+    print(io, "Constraints of kind :", kind_symbol(k), " (", _count(dimension(b), "row"), ")")
+    show_math(io, k, b, default_names())
+    return nothing
+end
+function Base.show(io::IO, b::AbstractConstraintBlock)
+    print(io, nameof(typeof(b)), "(:", kind_symbol(block_kind(b)), ", ", _count(dimension(b), "row"), ")")
+    return nothing
+end
+function Base.show(io::IO, ::MIME"text/plain", d::AbstractConstraintDeclaration)
+    print(io, "Constraint of kind :", kind_symbol(declaration_kind(d)), ", ", declaration_text(d))
+    return nothing
+end
+function Base.show(io::IO, d::AbstractConstraintDeclaration)
+    print(io, nameof(typeof(d)), "(:", kind_symbol(declaration_kind(d)), ")")
     return nothing
 end
 

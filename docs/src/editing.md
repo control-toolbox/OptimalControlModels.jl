@@ -37,15 +37,45 @@ end
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = 2u; nothing); replace=true)
 ```
 
-Changing a dimension is allowed; what depends on it is checked again by `build` and
-`validate`.
+Changing a dimension is allowed; the declarations that depend on it are checked again by
+`build` and `validate`. Here a box constraint on the second component of the state no
+longer fits a state of dimension 1:
 
 ```@example edit
-state!(pre, 3; replace=true)
+constraint!(pre, :state; rg=2, lb=-1, ub=1, label=:v_box)
+state!(pre, 1; replace=true)
 validate(pre)
 ```
 
+`build` then throws an `InconsistentModel` listing every issue:
+
+```@example edit
+try
+    build(pre)
+catch e
+    e
+end
+```
+
+Callbacks are never called by `build`: a dynamics written for a state of dimension 2
+still builds after the state becomes of dimension 3, and leaves the third row of its
+buffer unwritten; the boundary function, written for two components, now fails on three. `TestKit.check_conventions` calls every function of a model once, at a
+sample point, and reports such problems.
+
+```@example edit
+pre = PreModel(ocp)
+state!(pre, 3; replace=true)
+OptimalControlModels.TestKit.check_conventions(build(pre))
+```
+
 ## Constraints on a pre-model
+
+Labels are kept by every edit. A default label (`:state_1`, `:path_2`, …) takes the
+smallest free index, so after `remove_constraint!(pre, :state_1)` the next default label
+of a state box is `:state_1` again: give explicit labels to the constraints that code
+refers to. `update_constraint!` changes the keywords of a constraint, not its label or
+its kind; the bounds go with `rg`, so a new range of another length comes with its
+bounds.
 
 ```@example edit
 pre = PreModel(ocp)

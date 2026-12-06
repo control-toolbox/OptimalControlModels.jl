@@ -79,6 +79,7 @@ makedocs(;
         "Getting started" => "getting-started.md",
         "Tutorial" => "tutorial.md",
         "Editing models" => "editing.md",
+        "Reading a model" => "reading.md",
         "Specification" => "spec.md",
         "Developer guide" => "developer.md",
         "API reference" => "api.md",
