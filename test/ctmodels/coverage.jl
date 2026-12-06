@@ -1,5 +1,6 @@
 # Coverage of CTModels: the part of its API that describes problems, and the tests of that
-# part, adapted to OCM (source: control-toolbox/CTModels.jl, v0.21.4, MIT licence).
+# part, adapted to OCM (source: control-toolbox/CTModels.jl, v0.21.4, MIT licence, see LICENSE in
+# this folder).
 #
 # - names.jl: every exported name of CTModels, and what it is in OCM;
 # - setters.jl, models.jl: the tests;

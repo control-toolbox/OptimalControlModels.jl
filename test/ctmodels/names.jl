@@ -1,7 +1,8 @@
 # Every name exported by the problem-description modules of CTModels v0.21.4 (Components,
 # Building, Models), and where it is in OCM. CTModels is not a dependency: the list is a copy.
 
-# Same name, same role.
+# Same name, same role. The methods and the form of the results can differ (dimensions of a
+# pre-model, constraints and their blocks): see differences.jl.
 const CT_SAME = [
     # traits and types
     :TimeDependence,
@@ -103,7 +104,7 @@ const CT_RENAMED = [
     :AbstractConstraintsModel => [:AbstractConstraintBlock],
     :ConstraintsModel => [:BoxBlock, :NonlinearBlock],
     :Definition => [:ExpressionDefinition],
-    :expression => [:definition, :ExpressionDefinition],   # the field `expr`
+    :expression => [:definition, :ExpressionDefinition],   # the field `expr`, if any
     :index => [:time_index, :initial_time_index, :final_time_index],
     :initial => [:initial_point],
     :final => [:final_point],

@@ -352,14 +352,22 @@ end
     for q in (0, 1)
         pre = ct_pre(; n=2, m=0, q=q)
         constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, ub=0)
-        constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x[1]; nothing), lb=0, ub=1)
+        constraint!(
+            pre,
+            :path;
+            f=(r, t, x, u, v) -> (r[1]=x[1] + (q == 0 ? 0 : v); nothing),
+            lb=0,
+            ub=1,
+        )
         ocp = build(pre)
         @test (state_dimension(ocp), control_dimension(ocp)) == (2, 0)
         @test variable_dimension(ocp) == q
         # the callbacks of a problem without control receive `nothing` in its place
         r = zeros(1)
-        block_function(path_constraints_nl(ocp))(r, 0.0, [3.0, 4.0], nothing, nothing)
-        @test r == [3.0]
+        block_function(path_constraints_nl(ocp))(
+            r, 0.0, [3.0, 4.0], nothing, q == 0 ? nothing : 2.0
+        )
+        @test r == [q == 0 ? 3.0 : 5.0]
         text = sprint(show, MIME"text/plain"(), ocp)
         @test !occursin("u(", text)
         @test occursin("x(t)", text)

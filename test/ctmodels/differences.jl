@@ -48,6 +48,33 @@ end
     @test isnothing(control(build(ct_pre(; m=0))))
     # a pre-model is not a model
     @test !(PreModel <: AbstractModel)
+    # its dimensions are those of its arguments (CTModels: state_dimension(pre), …)
+    @test !applicable(state_dimension, ct_pre())
+    @test dimension(state(ct_pre())) == 2
+    # no expression without an abstract definition (CTModels: an empty block)
+    @test !hasproperty(definition(build(ct_pre())), :expr)
+end
+
+@testset "another result: constraints" begin
+    # a label gives the declaration, with the bounds declared (CTModels: the tuple of the kind,
+    # an out-of-place function, and the bounds after the merge)
+    pre = ct_pre()
+    constraint!(pre, :state; lb=[-4, -5], ub=[5, 6], label=:s)
+    constraint!(pre, :state; rg=1, lb=-12, ub=13, label=:s1)
+    ocp = build(pre; warn=false)
+    d = constraint(ocp, :s1)
+    @test d isa OCM.AbstractConstraintDeclaration
+    @test (d.lb, d.ub) == ([-12], [13])
+    # the constraints of a kind are a block, read with getters (CTModels: a tuple)
+    b = state_constraints_box(ocp)
+    @test b isa OCM.BoxBlock
+    @test lower_bounds(b)[rows(b, :s1)] == [-4]
+    # the rows of a label follow the range declared (CTModels: sorted)
+    pre = ct_pre(; n=3)
+    constraint!(pre, :state; rg=3:-1:1, lb=[3, 2, 1], label=:s)
+    b = state_constraints_box(build(pre))
+    @test component_indices(b)[rows(b, :s)] == [3, 2, 1]
+    @test lower_bounds(b)[rows(b, :s)] == [3, 2, 1]
 end
 
 @testset "rejected by CTModels, accepted by OCM" begin
