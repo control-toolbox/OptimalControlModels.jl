@@ -31,17 +31,17 @@ end
 2. **No `eval`, and no need for one.** The closures are compiled where the user wrote them, so there is no world-age problem (§3).
 3. **Names are resolved at run time, against the model.** This is the main difference with CTParser, which resolves them when the macro is expanded. It is what makes it possible to update an existing model with its own names, and it uses the same code for a definition and for an update (§4, §5).
 4. **Models can be updated**: `@update ocp begin … end` returns a new model, `@update! pre begin … end` changes a pre-model (§5).
-5. **The formulas are kept with the model**, so that the display shows them and other packages can read them (§7, §8).
+5. **The formulas are kept with the model**, so that the display shows them and they can be read back (§7, §8).
 
 A throwaway prototype checked points 1 to 3 on Julia 1.10 and 1.13 (§3.3).
 
 ## 2. Scope
 
-In: everything that the page of the abstract syntax accepts, with the same meaning; updates; the display of the formulas; a public, read-only access to the parsed problem.
+In: everything that the page of the abstract syntax accepts, with the same meaning; updates; the display of the formulas, and a getter for them.
 
 Out, for now: **interior points** (`x(0.5)`) and **parameters** (`λ ∈ R, parameter`). They are rejected with a message of their own, and §9 says where they will be added.
 
-Out, for good: initial guesses (`@init`), discretisation and the generation of code for a modeller, which CTParser also does. OCM describes problems. §8 says what OCM gives so that other packages can do these things without CTParser.
+Not considered here: the generation of code for a modeller. Initial guesses (`@init`) belong for now to the OptimalControl.jl hierarchy; this will be discussed later (jb, 2026-12-07).
 
 ## 3. Are macros and `eval` avoidable?
 
@@ -223,19 +223,9 @@ Today, `definition(ocp)` is one opaque expression, and nothing says whether it s
 
 `ExpressionDefinition` stays, for expressions given by other programs.
 
-## 8. What other packages can read
+## 8. Reading the formulas
 
-A package that solves, differentiates or translates problems needs more than in-place functions. OCM gives it neutral information, public and not exported:
-
-| Function (names to settle in phase 1) | Value |
-| --- | --- |
-| `statements(ocp)` | the live records, with their item and their expressions |
-| `value_function(ocp, item)` | the out-of-place function: a tuple for a vector literal, a scalar, or an array |
-| `dependencies(ocp, item)` | which of `t`, `x`, `u`, `v` each entry uses, and which components when the indices are literal |
-
-The functions put no restriction on the type of their arguments, so they can be evaluated on symbolic objects. This is what CTParser issue 415 asks of a parser: describe the problem, and leave the rest to others. CTParser can then be retired in three parts: `@def` is replaced by OCM; the code for ExaModels is rebuilt outside OCM on these functions; `@init` moves to the package that owns initial guesses. The last two are work in the control-toolbox hierarchy, not in OCM.
-
-**To check early (phase 0):** that these functions are enough for the second part, on two problems, outside the repository.
+One getter, `statements(ocp)` (public, not exported), returns the live records, each with its item and its expressions. The functions of the model are read with the getters that exist already. Nothing else is added until a use appears.
 
 ## 9. Later extensions
 
@@ -256,7 +246,7 @@ Until then, if a model has extension arguments, the functions made from a block 
 | `OCM.Resolution` | stage 3: selectors, names, times, kinds, time dependence | `Syntax`, the pre-model getters |
 | `OCM.Abstract` | stage 4, `StatementDefinition`, the three macros | the setters, `Editing` |
 
-`Display` gets methods for the new definition. No new dependency: the grammar is small enough for plain functions on `Expr`, without MLStyle. Estimated size: 900 to 1200 lines of source, against about 1900 for `onepass.jl` alone, which also holds the generation for ExaModels.
+`Display` gets methods for the new definition. No new dependency: the grammar is small enough for plain functions on `Expr`, without MLStyle. Estimated size: 900 to 1200 lines of source.
 
 Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The setters do not change.
 
@@ -272,16 +262,16 @@ Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The se
 
 ## 12. Phases
 
-One branch and one pull request per phase, with `/code-review medium` and green CI. The work starts after v0.1.0 is registered; as it only adds features, it can be released as 0.1.x.
+One branch and one pull request per phase, with `/code-review medium` and green CI. This work is independent of the release of v0.1.0 (#20) and changes nothing in it: it starts after the registration. As it only adds features, it can be released as 0.1.x.
 
 | Phase | Deliverable | Exit criterion |
 | --- | --- | --- |
-| 0 | Decisions of §13; check of §8 on two problems, outside the repository | jb's approval |
+| 0 | Decisions of §13 | jb's approval |
 | 1 | Specification page `abstract.md`: grammar, names, times, updates, errors | reviewed by jb |
 | 2 | `Syntax` | tests 1; sites correct under local scopes |
 | 3 | `Resolution` | kinds, times and dependence on time, on hand-made pre-models |
 | 4 | `@def`, `ParsingError` | tests 2, 3, 5 |
-| 5 | `StatementDefinition`, display, functions of §8 | snapshots; obsolete records detected |
+| 5 | `StatementDefinition`, display, `statements` | snapshots; obsolete records detected |
 | 6 | `@update`, `@update!` | tests 6 |
 | 7 | Replay of CTParser, section on CTParser in `legacy.md` | every difference has a reason |
 | 8 | Tutorial, page on updates, developer guide; independent review | docs online; findings handled |
