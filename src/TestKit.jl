@@ -309,12 +309,18 @@ end
 # Checkers
 # ---------------------------------------------------------------------------------------
 
+# exported or public (`names` lists public names from Julia 1.11 on only)
+_is_api(M::Module, s::Symbol) =
+    isdefined(M, s) && (Base.isexported(M, s) || s in _PUBLIC_GETTERS ||
+    (VERSION >= v"1.11" && Base.ispublic(M, s)))
+const _PUBLIC_GETTERS = (:name, :dimension, :components, :arguments)
+
 const _NOT_GETTERS = (:build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint)
 
 function _getter(s::Symbol)
     s === :n_dynamics_parts && return ocp -> length(dynamics_parts(ocp))
     OCM = parentmodule(@__MODULE__)
-    (s in names(OCM) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
+    (_is_api(OCM, s) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
         IncorrectArgument("$s is not a getter of the package"; context="check_getters")
     )
     return getfield(OCM, s)

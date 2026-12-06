@@ -7,7 +7,6 @@ module Basics
 using DocStringExtensions
 using Compat: @compat
 
-export Dimension, ctNumber
 export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, Issue
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
@@ -16,20 +15,6 @@ export ParameterDependence, WithParameter, NoParameter
 export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
     has_parameter
 export name, dimension, components
-
-# ---------------------------------------------------------------------------------------
-# Aliases
-# ---------------------------------------------------------------------------------------
-
-"""
-Dimension of an argument or of a constraint: an alias of `Int`.
-"""
-const Dimension = Int
-
-"""
-Scalar number accepted by setters (times, bounds): an alias of `Real`.
-"""
-const ctNumber = Real
 
 # ---------------------------------------------------------------------------------------
 # Exceptions

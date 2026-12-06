@@ -46,7 +46,7 @@ Each argument is a subtype of `AbstractArgument`, with a name, component names a
 
 **Callback signatures.** Two shapes cover every callback: *path* `(t, x, u, v)` for the dynamics, the Lagrange integrand and path constraints; *endpoint* `(x0, xf, v)` for the Mayer cost and boundary constraints. The base slots (t, x, u, v) are always passed, absent ones as `nothing`.
 
-**Parameter λ (designed now, implemented later).** Extension arguments come after `v`, and only when declared: after `parameter!(pre, r)`, callbacks become `(t, x, u, v, λ)` and `(x0, xf, v, λ)`. Models without λ, and their callbacks, are unaffected because the slot does not exist. The getter `arguments(ocp)` returns the layout, and `fix_parameter(ocp, λ̄)` returns the same problem with λ fixed to λ̄ (callbacks closed over λ̄), so a tool that ignores parameters can still treat a parametric model, for instance along a homotopy in λ.
+**Parameter λ (designed now, implemented later).** Extension arguments come after `v`, and only when declared: after `parameter!(pre, r)`, callbacks become `(t, x, u, v, λ)` and `(x0, xf, v, λ)`. Models without λ, and their callbacks, are unaffected because the slot does not exist. The getter `arguments(ocp)` returns the declared arguments in callback order, and `fix_parameter(ocp, λ̄)` returns the same problem with λ fixed to λ̄ (callbacks closed over λ̄), so a tool that ignores parameters can still treat a parametric model, for instance along a homotopy in λ.
 
 ### 3.2 Times
 
@@ -111,7 +111,7 @@ OCM owns its getters as generic functions (`state`, `control`, `variable`, `time
 
 ## 6. Exports and public API
 
-OCM exports its whole user API: `PreModel`, `Model`, `AbstractModel`, the setters, `build`, the editing operations, the getters and the trait predicates. `using OptimalControlModels` is enough to write and read a model, and a package built on OCM can re-export these names.
+OCM exports its user API: `PreModel`, the setters, `build`, `validate`, the editing operations, the getters, the traits and their predicates, and the exceptions. `using OptimalControlModels` is enough to write and read a model, and a package built on OCM can re-export these names. Names that clash with other packages (JuMP's `Model` and `name`, for instance) are public but not exported: `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components`, `arguments`; write `OCM.Model`. Removing an export after v0.1.0 would be breaking, adding one is not (dev-note 2026-12-06, review before v0.1.0, D-A).
 
 The extension interfaces (argument kinds, constraint kinds, cost terms, dynamics forms) are public but not exported: developer API, documented on its own page.
 
@@ -125,8 +125,8 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 
 | Submodule | Content |
 | --- | --- |
-| `OCM.Basics` | aliases (`Dimension`, `ctNumber`, …), exceptions, traits and predicates |
-| `OCM.Arguments` | `AbstractArgument`, time, state, control, variable; argument layout |
+| `OCM.Basics` | exceptions, traits and predicates |
+| `OCM.Arguments` | `AbstractArgument`, time, state, control, variable |
 | `OCM.Times` | time-point registry, fixed and free times |
 | `OCM.Dynamics` | full and partial dynamics |
 | `OCM.Objective` | criterion, Mayer and Lagrange terms |
@@ -137,7 +137,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.Display` | `show` for pre-model and model |
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
 
-Dependencies: OrderedCollections, DocStringExtensions, Compat, LinearAlgebra (standard library).
+Dependencies: OrderedCollections, DocStringExtensions, Compat, Logging (standard library, for `TestKit`).
 
 ## 9. Documentation
 

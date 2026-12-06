@@ -1,6 +1,6 @@
 using OptimalControlModels.Arguments:
     AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument,
-    ArgumentLayout, path_slots, endpoint_slots, default_components, check_names,
+    default_components, check_names,
     argument_names
 
 @testset "default components" begin
@@ -40,16 +40,4 @@ end
 
 @testset "hash consistent with ==" begin
     @test length(unique([StateArgument("x", ["q"]), StateArgument("x", ["q"])])) == 1
-    @test length(Set([ArgumentLayout(), ArgumentLayout()])) == 1
-    @test Dict(ArgumentLayout() => 1)[ArgumentLayout()] == 1
-end
-
-@testset "layout" begin
-    l = ArgumentLayout()
-    @test path_slots(l) == (:t, :x, :u, :v)
-    @test endpoint_slots(l) == (:x0, :xf, :v)
-    lλ = ArgumentLayout([:λ])
-    @test path_slots(lλ) == (:t, :x, :u, :v, :λ)
-    @test endpoint_slots(lλ) == (:x0, :xf, :v, :λ)
-    @test l == ArgumentLayout()
 end

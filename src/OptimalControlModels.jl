@@ -11,7 +11,6 @@ module OptimalControlModels
 
 using Compat: @compat
 using DocStringExtensions
-using LinearAlgebra: LinearAlgebra
 using OrderedCollections: OrderedDict
 
 include("Basics.jl")
@@ -39,21 +38,19 @@ using .Display
 using .Display: term_text, declaration_text
 
 # User API
-export Dimension, ctNumber
-export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, Issue
+export OCMException, IncorrectArgument, PreconditionError, InconsistentModel
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
 export ParameterDependence, WithParameter, NoParameter
 export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
     has_parameter
-export name, dimension, components
-export AbstractModel, Model, PreModel, build, validate
+export PreModel, build, validate
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!, constraint!, time_point!
 export remove_constraint!, update_constraint!, add_constraint, remove_constraint,
     update_constraint, rebuild
-export arguments, time_name, state, control, variable
+export time_name, state, control, variable
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
 export variable_dimension, variable_name, variable_components
@@ -72,11 +69,14 @@ export dim_path_constraints_nl, dim_boundary_constraints_nl, dim_state_constrain
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
 export definition, has_abstract_definition
 
+# Public, not exported: common names that clash with other packages (JuMP's `Model`,
+# `name`, ...). Removing an export is breaking, adding one is not (dev-note, D-A).
+@compat public Issue, AbstractModel, Model, name, dimension, components, arguments
+
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
 @compat public AbstractArgument, TimeArgument, StateArgument, ControlArgument,
-    VariableArgument, ArgumentLayout, path_slots, endpoint_slots, default_components,
-    check_names, argument_names
+    VariableArgument, default_components, check_names, argument_names
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
     is_free, time_index, initial_point, final_point, interior_points
 @compat public Dynamics, Objective, PreModels
@@ -84,7 +84,7 @@ export definition, has_abstract_definition
     assemble_dynamics, dynamics_issues
 @compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction, find_term,
     has_term, terms
-@compat public is_declared, declared_names
+@compat public is_declared, declared_names, argument
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 @compat public Constraints, Models, Editing, Display, TestKit
 @compat public term_text, declaration_text
@@ -93,6 +93,7 @@ export definition, has_abstract_definition
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
     declare, requires, assemble, kind_issues, signature, show_math, empty_block,
-    declaration_kind, declaration_keywords, check_bounds
+    declaration_kind, declaration_keywords, check_bounds, known_kinds, box_argument,
+    constraint_range
 
 end # module

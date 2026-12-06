@@ -61,7 +61,7 @@ Getters, editing and the round trip need nothing more:
 
 ```@example dev
 blk = constraint_block(ocp, :interior)
-blk.times, dimension(blk), build(PreModel(ocp)) == ocp
+blk.times, OptimalControlModels.dimension(blk), build(PreModel(ocp)) == ocp
 ```
 
 ```@example dev
@@ -90,8 +90,8 @@ An argument kind is a subtype of `OptimalControlModels.Arguments.AbstractArgumen
 (`name`, `components`, `dimension`). Extension arguments are stored, in order, in
 `pre.extensions`, keyed by their kind symbol; they come after `v` in every callback, only
 when declared, so models without them are unaffected. The steps are: the argument type and
-its setter `parameter!`; the slot in the argument layout (`ArgumentLayout`, whose
-`path_slots` and `endpoint_slots` give `(t, x, u, v, λ)` and `(x0, xf, v, λ)`); the trait
+its setter `parameter!`, after which callbacks take `(t, x, u, v, λ)` and
+`(x0, xf, v, λ)`; the trait
 `ParameterDependence`, already a type parameter of `Model` (`has_parameter`); and
 `fix_parameter(ocp, λ̄)`, which returns the same problem with the callbacks closed over
 ``\bar\lambda``.

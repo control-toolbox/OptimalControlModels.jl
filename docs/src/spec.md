@@ -114,7 +114,7 @@ checks a new name against the names already declared; `build` checks the whole s
 
 ### Numbers
 
-`Dimension` is an alias of `Int`, and `ctNumber` an alias of `Real`. Bounds are given as
+Bounds are given as
 a number (for a constraint of dimension 1) or a vector of numbers, and stored as vectors
 of floating-point numbers (the `float` of their promoted element type). Infinite bounds
 are allowed; a missing lower bound means ``-\infty``, a missing upper bound ``+\infty``.
@@ -290,13 +290,13 @@ a `Model`.
 
 | Getter | Value |
 | --- | --- |
-| `arguments(ocp)` | the argument layout: the declared arguments in callback order |
+| `arguments(ocp)` | the declared arguments, in callback order (public, not exported) |
 | `time_name(ocp)` | the name of the time |
 | `state(ocp)`, `control(ocp)`, `variable(ocp)` | the argument objects (`nothing` when absent) |
 | `state_dimension`, `state_name`, `state_components` | ``n``, name, component names |
 | `control_dimension`, `control_name`, `control_components` | ``m``, name, component names; `0`, `""`, `String[]` when absent |
 | `variable_dimension`, `variable_name`, `variable_components` | ``q``, name, component names; `0`, `""`, `String[]` when absent |
-| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` |
+| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` (public, not exported) |
 
 ### Times
 
@@ -394,17 +394,23 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 
 ## Public API
 
-`using OptimalControlModels` exports the whole user API: `PreModel`, `Model`,
-`AbstractModel`, the setters, `build`, `validate`, the editing operations, the getters,
-the traits and their predicates, and the exceptions. A package built on OCM can
-re-export these names.
+`using OptimalControlModels` exports the user API: `PreModel`, the setters, `build`,
+`validate`, the editing operations, the getters, the traits and their predicates, and the
+exceptions. A package built on OCM can re-export these names. Names that clash with
+other packages (JuMP's `Model` and `name`, for instance) are public but not exported:
+`Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components` and `arguments`;
+write `OptimalControlModels.Model`, or import them.
+
+The type parameters of `Model` are not part of the API: their number and order may
+change in any release. Dispatch on the trait values (`time_dependence(ocp)`,
+`control_dependence(ocp)`, …) or use the predicates, which are compile-time constants.
 
 The extension interfaces are public but not exported: the developer API, declared with
 `Compat.@compat public` (a real `public` declaration from Julia 1.11 on, nothing on 1.10).
 It consists of the following families, each an abstract type whose concrete subtypes are
 registered under a symbol, so that core code never lists the members of a family.
 
-1. **Arguments**: `AbstractArgument`, and the argument layout.
+1. **Arguments**: `AbstractArgument`.
 2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
 3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
 4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.

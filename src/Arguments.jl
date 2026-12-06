@@ -9,7 +9,6 @@ using ..Basics
 import ..Basics: name, dimension, components
 
 export AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument
-export ArgumentLayout, path_slots, endpoint_slots
 export default_components, check_names, argument_names
 
 """
@@ -118,38 +117,6 @@ function check_names(names::AbstractVector)
     end
     return issues
 end
-
-"""
-$(TYPEDEF)
-
-Ordered list of the arguments passed to callbacks. The base slots `(t, x, u, v)` (path
-shape) and `(x0, xf, v)` (endpoint shape) are always present; extension arguments (the
-parameter λ, later) follow, only when declared.
-
-$(TYPEDFIELDS)
-"""
-struct ArgumentLayout
-    "symbols of the extension slots, in order, after `v`"
-    extensions::Vector{Symbol}
-end
-ArgumentLayout() = ArgumentLayout(Symbol[])
-
-"""
-$(TYPEDSIGNATURES)
-
-Slots of a path-shape callback, `(:t, :x, :u, :v)` followed by the extension slots.
-"""
-path_slots(l::ArgumentLayout) = (:t, :x, :u, :v, l.extensions...)
-
-"""
-$(TYPEDSIGNATURES)
-
-Slots of an endpoint-shape callback, `(:x0, :xf, :v)` followed by the extension slots.
-"""
-endpoint_slots(l::ArgumentLayout) = (:x0, :xf, :v, l.extensions...)
-
-Base.:(==)(a::ArgumentLayout, b::ArgumentLayout) = a.extensions == b.extensions
-Base.hash(a::ArgumentLayout, h::UInt) = hash(a.extensions, hash(:ArgumentLayout, h))
 
 for T in (:StateArgument, :ControlArgument, :VariableArgument)
     @eval begin
