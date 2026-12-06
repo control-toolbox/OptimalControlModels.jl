@@ -49,7 +49,9 @@ abstract type AbstractModel end
 $(TYPEDEF)
 
 Immutable description of an optimal control problem, built from a `PreModel` by
-`build`. The traits are type parameters (`TD` time dependence, `CD` control
+`build`. The objects returned by the getters (arguments, blocks with their bound vectors)
+are the model's own and must not be mutated; `constraint(ocp, label)` and the component
+getters return copies. The traits are type parameters (`TD` time dependence, `CD` control
 dependence, `VD` variable dependence, `PD` parameter dependence), so the predicates are
 resolved at compile time. Read it with the getters; reopen it with `PreModel(ocp)`.
 
@@ -161,7 +163,8 @@ function build(pre::PreModel)
     dyn_decl = _copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
     TI, C, V, DY = typeof(pre.times), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
-    D = typeof(assemble_dynamics(dyn_decl, n))
+    dyn = assemble_dynamics(dyn_decl, n)
+    D = typeof(dyn)
     O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
     return Model{TD,CD,VD,PD,TI,C,V,DY,D,O,CS,DEF}(
         pre.time,
@@ -171,15 +174,23 @@ function build(pre::PreModel)
         pre.variable,
         copy(pre.extensions),
         dyn_decl,
-        assemble_dynamics(dyn_decl, n),
+        dyn,
         pre.objective,
         blocks,
-        copy(pre.constraints),
+        _copy_declarations(pre.constraints),
         pre.definition,
     )
 end
 
 _copy(d::AbstractDynamics) = d
+
+# Declarations are copied (bounds vectors included) when a model is built or reopened, so
+# that a model shares no mutable state with a pre-model. A declaration type without a
+# `copy` method (from an extension) is shared.
+_copy_declaration(d) = hasmethod(copy, Tuple{typeof(d)}) ? copy(d) : d
+function _copy_declarations(ds::OrderedDict{Symbol,Any})
+    return OrderedDict{Symbol,Any}(k => _copy_declaration(d) for (k, d) in ds)
+end
 _copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
 
 """
@@ -198,7 +209,7 @@ function PreModel(ocp::Model)
     pre.extensions = copy(ocp.extensions)
     pre.dynamics = _copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
-    pre.constraints = copy(ocp.constraint_declarations)
+    pre.constraints = _copy_declarations(ocp.constraint_declarations)
     pre.time_dependence = time_dependence(ocp)
     pre.definition = ocp.definition
     return pre
@@ -272,7 +283,11 @@ has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
 # Arguments
 # ---------------------------------------------------------------------------------------
 
-"The arguments of path-shape callbacks, in order: `(time, state, control, variable)`, `nothing` for an absent one, then the extension arguments."
+"""
+The arguments of path-shape callbacks, in order: `(time, state, control, variable)`,
+`nothing` for an absent one, then the extension arguments. Not type-stable when extension
+arguments are declared (none in v0.1).
+"""
 arguments(ocp::Model) = (ocp.time, ocp.state, ocp.control, ocp.variable, values(ocp.extensions)...)
 
 "Name of the time."
@@ -435,8 +450,18 @@ $(TYPEDSIGNATURES)
 The block of kind `kind`; an empty block of dimension 0 when the kind is absent.
 """
 @inline function constraint_block(ocp::Model, kind::Symbol)
-    return haskey(ocp.constraints, kind) ? getfield(ocp.constraints, kind) :
-           empty_block(constraint_kind(Val(kind)))
+    return haskey(ocp.constraints, kind) ? getfield(ocp.constraints, kind) : _empty_block(Val(kind))
+end
+
+function _empty_block(::Val{k}) where {k}
+    hasmethod(constraint_kind, Tuple{Val{k}}) || throw(
+        IncorrectArgument(
+            "unknown constraint kind :$k";
+            suggestion="use one of the known kinds: " * join(":" .* string.(known_kinds()), ", "),
+            context="constraint_block",
+        ),
+    )
+    return empty_block(constraint_kind(Val(k)))
 end
 
 "Dimension of the constraints of kind `kind` (0 when absent)."
@@ -455,7 +480,7 @@ function constraint(ocp::Model, label::Symbol)
             context="constraint",
         ),
     )
-    return ocp.constraint_declarations[label]
+    return _copy_declaration(ocp.constraint_declarations[label])
 end
 
 "All constraint labels, in declaration order."
