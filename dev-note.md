@@ -1,0 +1,30 @@
+**OptimalControlModels.jl — development notes**
+
+Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
+
+## 2026-12-06
+
+### Phase 1: decisions made while writing the specification
+
+Taken without asking (small, reversible, recorded in `docs/src/spec.md` § Decisions):
+
+- **D3. `finalize` → `assemble`.** The kind-interface method that merges the declarations of a kind at build is named `assemble`, not `finalize`: `Base.finalize` exists, and a same-named unexported function would confuse readers and tools. Rejected: keep `finalize`. `PLAN.md` §3.5 updated.
+- **D4. Setter order.** A setter requires another one only when it needs a dimension to check its input (partial dynamics needs `state!`, box constraints need their argument, a free time needs `variable!`). The reference implementation (CTModels) also requires state and times before the objective and the constraints; this is not needed since `build` checks global consistency. Rejected: copying the reference order rules.
+- **D5. Default labels.** `Symbol(kind, "_", k)` with the smallest free `k`, deterministic, so that reopening and rebuilding gives the same labels. Rejected: `gensym`-like labels (the reference), which break the round trip.
+- **D6. Getters of an absent control or variable** return `0`, `""`, `String[]` instead of throwing, so a consumer reads every model the same way. Rejected: throwing a `PreconditionError`.
+- **Equality of models** compares declarations, functions by identity (`===`); derived objects (assembled dynamics, stacked constraints) are not compared, since they are rebuilt closures. Needed for `build(PreModel(ocp)) == ocp`.
+- **Generic rebuild** on built models: `rebuild(f, ocp)` (reopen, apply `f`, build), on top of `add_constraint`, `remove_constraint`, `update_constraint`. Rejected name: `edit` (clashes with `InteractiveUtils.edit`, loaded in the REPL).
+- **Abstract definitions:** `EmptyDefinition` (default) and `ExpressionDefinition` wrapping an `Expr`; `definition!(pre, ex::Expr)` wraps.
+- **CI** is self-contained (`julia-actions`), not the `control-toolbox/CTActions` reusable workflows used by OptimalControl.jl: those need the CT registry and organisation secrets (`SSH_KEY`), and a repo-secret setup is jb's call. Docs deploy to `gh-pages` with `GITHUB_TOKEN`; serving the site (GitHub Pages on a private repo) is a repository setting left to jb.
+- **Docs skeleton** copies `docs/src/.vitepress` (config, theme, MathJax plugin, Julia REPL transformer) and the `VersionPicker` and `SidebarDrawerToggle` components from OptimalControl.jl; the OptimalControl-specific parts (model inspector, example gallery, author badges, Literate, InterLinks, API-reference manager from CTBase) are left out.
+
+### Phase 1: questions to jb (answered)
+
+- **D1. Name of the submodule `OCM.Base` of PLAN.md §8.** A submodule named `Base` shadows Julia's `Base` inside the package. Options: 1. `OCM.Basics` (recommended); 2. `OCM.Common`; 3. keep `OCM.Base`. **Answer (jb, 2026-12-06 00:55): 1, `OCM.Basics`.** `PLAN.md` §8 updated.
+- **D2. `time_dependence!`.** Options: 1. required before `build`, as in the reference API, no silent default (recommended); 2. optional, default autonomous; 3. optional, default non-autonomous. **Answer (jb): 1, required.**
+
+### Session start, state of the repo
+
+- `main` holds `PLAN.md`, `CLAUDE.md`, `README.md`, `LICENSE` (commit d16a516); uncommitted edits to `PLAN.md` and `CLAUDE.md` introduce this file; they are committed in the phase-1 PR.
+- No package code, docs or CI yet. Phase 0 done (plan approved, repo created by jb). The repo is private.
+- Tooling: Julia 1.10.13 and 1.13.4 (juliaup), no system Node (DocumenterVitepress brings its own through `NodeJS_jll`).

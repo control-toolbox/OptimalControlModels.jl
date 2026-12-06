@@ -69,7 +69,7 @@ Each constraint kind is a type, reached from its symbol by `constraint_kind(::Va
 | `constraint_kind(::Val{s})` | maps the user symbol to the kind |
 | `declare(kind, pre; kw...)` | checks and normalises arguments (ranges, bounds, `codim_f`), returns a declaration |
 | `requires(kind)` | arguments that must be declared first (for example `:control` needs `control!`) |
-| `finalize(kind, decls, pre)` | at build: merges the declarations of one kind into one immutable block |
+| `assemble(kind, decls, pre)` | at build: merges the declarations of one kind into one immutable block |
 | `signature(kind)` | callback shape (path, endpoint, or a new one) |
 | `show_math(io, kind, block)` | display |
 
@@ -124,7 +124,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 
 | Submodule | Content |
 | --- | --- |
-| `OCM.Base` | aliases (`Dimension`, `ctNumber`, …), exceptions, traits and predicates |
+| `OCM.Basics` | aliases (`Dimension`, `ctNumber`, …), exceptions, traits and predicates |
 | `OCM.Arguments` | `AbstractArgument`, time, state, control, variable; argument layout |
 | `OCM.Times` | time-point registry, fixed and free times |
 | `OCM.Dynamics` | full and partial dynamics |
@@ -194,3 +194,6 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 7. Julia 1.10 (LTS) and later; `public` declared through `Compat.@compat`.
 8. Documentation in the OptimalControl.jl style (DocumenterVitepress).
 9. Everything discussed during development is logged in `dev-note.md`.
+10. The submodule of aliases, exceptions and traits is `OCM.Basics`, not `OCM.Base`, which would shadow Julia's `Base` (dev-note 2026-12-06, D1).
+11. `time_dependence!` is required before `build`, with no default (dev-note 2026-12-06, D2).
+12. The kind-interface method `finalize` is named `assemble`, to avoid `Base.finalize` (dev-note 2026-12-06, D3).

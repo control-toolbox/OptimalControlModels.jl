@@ -1,0 +1,453 @@
+# Specification
+
+This page is the specification of OptimalControlModels.jl (OCM). It fixes the problem
+class, the data model, the setters and their rules, the editing operations, the getters,
+the errors and the public API. The implementation follows it; any deviation is first
+recorded in the development notes (`dev-note.md`) and then here.
+
+OCM *describes* optimal control problems: a model holds the mathematics of a problem
+(functions, dimensions, bounds, times, names and labels) and nothing else. Nothing in
+the package refers to how a problem is solved.
+
+## Problem class
+
+A model describes the problem of minimising (or maximising) the Bolza cost
+
+```math
+g\bigl(x(t_0), x(t_f), v\bigr) + \int_{t_0}^{t_f} f^0\bigl(t, x(t), u(t), v\bigr)\,\mathrm{d}t
+```
+
+over the state ``x : [t_0, t_f] \to \mathbf{R}^n``, the control
+``u : [t_0, t_f] \to \mathbf{R}^m`` and the variable ``v \in \mathbf{R}^q``, subject to
+the dynamics
+
+```math
+x'(t) = f\bigl(t, x(t), u(t), v\bigr), \quad t \in [t_0, t_f],
+```
+
+the nonlinear path and boundary constraints
+
+```math
+c_l \le c\bigl(t, x(t), u(t), v\bigr) \le c_u, \qquad
+b_l \le b\bigl(x(t_0), x(t_f), v\bigr) \le b_u,
+```
+
+and box constraints on components of the state, of the control and of the variable,
+
+```math
+x_l \le x_{I}(t) \le x_u, \qquad u_l \le u_{J}(t) \le u_u, \qquad v_l \le v_{K} \le v_u,
+```
+
+where ``I``, ``J`` and ``K`` are sets of component indices. Each initial or final time
+is either fixed or free; a free time is a component of ``v``. The control and the
+variable are optional; the Mayer term ``g`` and the Lagrange integrand ``f^0`` are each
+optional, but at least one of them is present. Bounds may be infinite, and a constraint
+whose lower and upper bounds are equal is an equality.
+
+## Conventions
+
+### Arguments
+
+The problem is written with the following arguments.
+
+| Argument | Setter | Dimension | Default name | When absent | Trait |
+| --- | --- | --- | --- | --- | --- |
+| time ``t`` | `time!` | 1 | `"t"` | always present | `TimeDependence`: `Autonomous`, `NonAutonomous` |
+| state ``x`` | `state!` | ``n \ge 1`` | `"x"` | required | none |
+| control ``u`` | `control!` (optional) | ``m \ge 1`` | `"u"` | `nothing` | `ControlDependence`: `WithControl`, `ControlFree` |
+| variable ``v`` | `variable!` (optional) | ``q \ge 1`` | `"v"` | `nothing` | `VariableDependence`: `WithVariable`, `NoVariable` |
+| parameter ``\lambda`` (not in v0.1) | `parameter!` | ``r \ge 1`` | `"λ"` | slot absent | `ParameterDependence`: `WithParameter`, `NoParameter` |
+
+Each argument is an object of a subtype of `AbstractArgument`, with a name, component
+names and a dimension. Absence of the control or of the variable is declared by not
+calling its setter; there is no argument of dimension zero.
+
+### Callback shapes
+
+Every function stored in a model has one of two shapes.
+
+1. **Path shape**, `(t, x, u, v)`: the dynamics, the Lagrange integrand and the path
+   constraints.
+2. **Endpoint shape**, `(x0, xf, v)`: the Mayer cost and the boundary constraints.
+
+The base slots are always passed, in this order, whatever the problem: an absent control
+is passed as `u = nothing`, an absent variable as `v = nothing`, and the time `t` is
+passed to autonomous problems too. A callback of a control-free problem thus has the
+signature `(t, x, ::Nothing, v)`, and it may simply ignore its third argument.
+
+**Scalars and vectors.** An argument of dimension 1 is passed as a scalar (a `Real`),
+an argument of dimension greater than 1 as an `AbstractVector`. So a problem with
+``n = 1`` receives a scalar `x` (and scalars `x0`, `xf`), and a problem with ``q = 1``
+a scalar `v`. In-place buffers are always vectors, of any dimension, including 1.
+
+**In-place and out-of-place.** Functions with a vector value are in place; functions
+with a scalar value return it.
+
+| Function | Signature | Value |
+| --- | --- | --- |
+| dynamics ``f`` | `f!(dx, t, x, u, v)` | writes ``f(t, x, u, v)`` into `dx`, of length ``n`` |
+| partial dynamics on rows `rg` | `f!(dx, t, x, u, v)` | writes the rows `rg` of ``f`` into `dx`, of length `length(rg)` |
+| Lagrange integrand ``f^0`` | `f0(t, x, u, v)` | returns a scalar |
+| Mayer cost ``g`` | `g(x0, xf, v)` | returns a scalar |
+| path constraint ``c`` | `c!(val, t, x, u, v)` | writes into `val`, of length the dimension of the constraint |
+| boundary constraint ``b`` | `b!(val, x0, xf, v)` | writes into `val`, of length the dimension of the constraint |
+
+A callback returns `nothing` when it is in place; its return value is ignored. Buffers
+passed to a callback may be views.
+
+**Extension arguments.** Arguments added later (the parameter ``\lambda`` first) come
+after `v`, and only when declared: after `parameter!(pre, r)`, the shapes become
+`(t, x, u, v, λ)` and `(x0, xf, v, λ)`. Problems without them, and their callbacks, are
+unaffected, because the slot does not exist.
+
+### Names
+
+Names are given as `String` or `Symbol` and stored as `String`. The default component
+names of an argument of name `"x"` and dimension ``n`` are `["x"]` when ``n = 1`` and
+`["x₁", …, "xₙ"]` otherwise (subscript digits).
+
+The time name, the argument names and all component names of a problem are pairwise
+distinct, with one exception: the single component of an argument of dimension 1 may
+carry the name of the argument itself. The time names of the time-point registry
+(`t0` and `tf` by default, see below) follow the same rule. A setter checks a new name
+against the names already declared; `build` checks the whole set.
+
+### Numbers
+
+`Dimension` is an alias of `Int`, and `ctNumber` an alias of `Real`. Bounds are given as
+a number (for a constraint of dimension 1) or a vector of numbers, and stored as vectors
+of floating-point numbers (the `float` of their promoted element type). Infinite bounds
+are allowed; a missing lower bound means ``-\infty``, a missing upper bound ``+\infty``.
+
+## Pre-model and setters
+
+A problem is written on a `PreModel`, which is mutable, then frozen by `build` into a
+`Model`, which is immutable.
+
+```julia
+pre = PreModel()
+variable!(pre, 1)                               # v = tf
+time!(pre; t0=0, indf=1)                        # free final time
+state!(pre, 2, "x", ["q", "p"])
+control!(pre, 1)
+dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+objective!(pre, :min; mayer=(x0, xf, v) -> v)
+constraint!(pre, :boundary; f=(val, x0, xf, v) -> (val .= [x0; xf]; nothing),
+            lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+constraint!(pre, :control; lb=-1, ub=1, label=:u_box)
+time_dependence!(pre; autonomous=true)
+ocp = build(pre)
+```
+
+### Setters
+
+| Setter | Declares | Requires first |
+| --- | --- | --- |
+| `time!(pre; t0, tf, ind0, indf, time_name="t")` | initial and final times | `variable!` when `ind0` or `indf` is given |
+| `state!(pre, n, name="x", components)` | state | none |
+| `control!(pre, m, name="u", components)` | control | none |
+| `variable!(pre, q, name="v", components)` | variable | none |
+| `dynamics!(pre, f!)` | full dynamics | none |
+| `dynamics!(pre, rg, f!)`, `dynamics!(pre, i, f!)` | dynamics on rows `rg` (or `i:i`) | `state!` |
+| `objective!(pre, criterion=:min; mayer, lagrange)` | objective | none |
+| `constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` | one constraint | depends on the kind (below) |
+| `time_dependence!(pre; autonomous)` | time dependence | none |
+| `definition!(pre, d)` | abstract definition | none |
+
+The rules are the following.
+
+1. **Once only.** Each setter except `constraint!` and the partial forms of
+   `dynamics!` is called once on a fresh pre-model. A second call throws a
+   `PreconditionError`, unless it is given the keyword `replace=true`, which replaces
+   the previous declaration. This protects against accidental overwrites.
+2. **Times.** `time!` takes exactly one of `t0` (a fixed initial time) and `ind0` (the
+   index in ``v`` of a free initial time), and exactly one of `tf` and `indf`.
+   Indices lie in `1:q`, and `ind0 ≠ indf` when both times are free. When both times
+   are fixed, `t0 < tf`.
+3. **Dimensions.** `n`, `m` and `q` are at least 1; `components` has length equal to the
+   dimension.
+4. **Dynamics.** Full dynamics and partial dynamics exclude each other. The pieces of a
+   partial definition have nonempty ranges in `1:n` that do not overlap; at `build`
+   they must cover `1:n`. `dynamics!(pre, i, f!)` is `dynamics!(pre, i:i, f!)`: the
+   buffer is a vector of length 1. With `replace=true`, the full form replaces all
+   dynamics, and a partial form replaces the piece on exactly the same range.
+5. **Objective.** `criterion` is `:min` or `:max`. At least one of `mayer` and
+   `lagrange` is given; both give a Bolza cost.
+6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
+   default, so that an autonomous problem is never declared non-autonomous by omission,
+   or the converse ([D2](#decisions)).
+7. **Checks.** A setter checks only what it receives, against what is already declared:
+   for example `dynamics!(pre, 2:3, f!)` checks that `2:3` lies in `1:n` for the current
+   ``n``. Global consistency (dynamics covering `1:n` after a change of ``n``, free-time
+   indices after a change of ``q``, the ranges of box constraints, names) is checked by
+   `build` and by `validate`.
+
+The order of the setters is free, except for the requirements of the table above: a
+setter that needs a dimension to check its input requires the argument that carries it.
+
+### Constraints
+
+`constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` declares one constraint of kind
+`kind`, a `Symbol`. The kinds of v0.1 are the following.
+
+| Kind | Form | Keywords | Requires first |
+| --- | --- | --- | --- |
+| `:state` | box ``l \le x_{rg} \le u`` | `rg` (default `1:n`), `lb`, `ub` | `state!` |
+| `:control` | box ``l \le u_{rg} \le u`` | `rg` (default `1:m`), `lb`, `ub` | `control!` |
+| `:variable` | box ``l \le v_{rg} \le u`` | `rg` (default `1:q`), `lb`, `ub` | `variable!` |
+| `:path` | ``l \le c(t, x, u, v) \le u``, path shape | `f`, `lb`, `ub`, `codim_f` | none |
+| `:boundary` | ``l \le b(x_0, x_f, v) \le u``, endpoint shape | `f`, `lb`, `ub`, `codim_f` | none |
+
+1. **Bounds.** At least one of `lb` and `ub` is given; the other defaults to an
+   infinite bound. Both have the dimension of the constraint, and `lb ≤ ub`
+   componentwise. A constraint with `lb == ub` is an equality.
+2. **Box constraints.** `rg` is an integer or a range of integers inside the dimension
+   of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
+   are not accepted.
+3. **Nonlinear constraints.** `f` is required and `rg` is not accepted. The dimension of
+   the constraint is the length of the bounds; `codim_f`, when given, must be equal to
+   it.
+4. **Labels.** `label` is a `Symbol`, unique among the constraints of the pre-model. By
+   default, the label is `Symbol(kind, "_", k)` with the smallest integer `k ≥ 1` that
+   gives a free label (`:state_1`, `:path_2`, …).
+5. **Unknown kinds.** A kind with no registered implementation throws an
+   `IncorrectArgument` that lists the known kinds.
+6. **Merging of box constraints.** Several box constraints of the same kind may bound the
+   same component. At `build`, their bounds are intersected and a warning is issued;
+   every declaring label is kept, as an alias of the merged row. An empty intersection
+   (a lower bound above an upper bound) is an inconsistency of the model.
+
+### Abstract definition
+
+`definition!(pre, d)` stores an abstract definition `d::AbstractDefinition` (for
+instance an expression produced by a parser that targets the functional API).
+`definition!(pre, ex::Expr)` wraps `ex` in an `ExpressionDefinition`. OCM treats the
+definition as opaque: it stores, returns and displays it, and never interprets it. A
+pre-model without definition holds an `EmptyDefinition`.
+
+## Build and validation
+
+`build(pre)` returns a `Model`. It checks the global consistency of the pre-model and
+reports every problem at once, in a single `InconsistentModel` exception. The checks are:
+
+1. `time!`, `state!`, `dynamics!`, `objective!` and `time_dependence!` have been called;
+2. the pieces of a partial dynamics tile `1:n`;
+3. the free-time indices lie in `1:q`, and a variable is declared when a time is free;
+4. the ranges and bound dimensions of the box constraints fit the current dimensions;
+5. the requirements of each constraint kind hold;
+6. the merged box constraints are not empty;
+7. names are pairwise distinct (see [Names](#names)).
+
+`validate(pre)` runs the same checks without building and returns the vector of issues
+found (empty when the pre-model is consistent). Each issue has a `reason`, a `suggestion`
+and a `context`.
+
+A built model is type-stable: the trait values are type parameters of `Model`, so the
+predicates are resolved at compile time, and the constraints are stored as a
+`NamedTuple` of blocks keyed by kind, holding only the kinds present. The assembled
+functions (the dynamics from its pieces, the stacked nonlinear constraints of a kind) do
+not allocate when called.
+
+A model keeps the declarations it was built from, so that reopening it loses nothing
+(see below).
+
+## Editing models
+
+1. **Reopening.** `PreModel(ocp)` returns a pre-model holding the declarations of `ocp`,
+   and `build(PreModel(ocp)) == ocp`. Two models are equal when their declarations are
+   equal, functions being compared by identity (`===`).
+2. **Replacing.** On a pre-model, a setter called with `replace=true` replaces the
+   corresponding declaration. Changing a dimension is allowed; what depends on it is
+   checked again at `build`.
+3. **Constraints on a pre-model.** `constraint!` adds a constraint,
+   `remove_constraint!(pre, label)` removes one, and
+   `update_constraint!(pre, label; lb, ub, f, rg)` changes the given fields of one in
+   place, with the checks of `constraint!`. An unknown label throws a
+   `PreconditionError`.
+4. **Built models.** A `Model` is never mutated. `add_constraint(ocp, kind; kw...)`,
+   `remove_constraint(ocp, label)` and `update_constraint(ocp, label; kw...)` return a
+   new model (reopen, edit, build). More generally, `rebuild(f, ocp)` applies `f` to
+   `PreModel(ocp)` and builds the result:
+
+   ```julia
+   ocp2 = rebuild(ocp) do pre
+       dynamics!(pre, g!; replace=true)
+       remove_constraint!(pre, :u_box)
+   end
+   ```
+
+## Getters
+
+OCM owns its getters as generic functions; other packages add methods to them for their
+own objects rather than defining functions with the same names. Every getter below takes
+a `Model`.
+
+### Arguments
+
+| Getter | Value |
+| --- | --- |
+| `arguments(ocp)` | the argument layout: the declared arguments in callback order |
+| `time_name(ocp)` | the name of the time |
+| `state(ocp)`, `control(ocp)`, `variable(ocp)` | the argument objects (`nothing` when absent) |
+| `state_dimension`, `state_name`, `state_components` | ``n``, name, component names |
+| `control_dimension`, `control_name`, `control_components` | ``m``, name, component names; `0`, `""`, `String[]` when absent |
+| `variable_dimension`, `variable_name`, `variable_components` | ``q``, name, component names; `0`, `""`, `String[]` when absent |
+| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` |
+
+### Times
+
+The initial and final times are the first two entries of a registry of named time points,
+`times(ocp)`, so that interior time points can be added later and referred to by
+constraints or cost terms.
+
+| Getter | Value |
+| --- | --- |
+| `times(ocp)` | the time-point registry |
+| `initial_time(ocp)`, `final_time(ocp)` | the time when it is fixed (a `PreconditionError` when it is free) |
+| `initial_time(ocp, v)`, `final_time(ocp, v)` | the time for the variable value `v`, fixed or free |
+| `initial_time_name(ocp)`, `final_time_name(ocp)` | `"t0"`, `"tf"` by default |
+| `has_fixed_initial_time`, `has_free_initial_time`, `has_fixed_final_time`, `has_free_final_time` | predicates |
+| `initial_time_index(ocp)`, `final_time_index(ocp)` | the index in ``v`` of a free time (a `PreconditionError` when it is fixed) |
+
+### Dynamics
+
+| Getter | Value |
+| --- | --- |
+| `dynamics(ocp)` | the in-place function `f!(dx, t, x, u, v)` on `1:n`, assembled from the pieces of a partial definition |
+| `dynamics_parts(ocp)` | the pieces, as a vector of `rg => f!` pairs (`[1:n => f!]` for full dynamics) |
+
+### Objective
+
+| Getter | Value |
+| --- | --- |
+| `objective(ocp)` | the objective object |
+| `criterion(ocp)` | `:min` or `:max` |
+| `mayer(ocp)`, `lagrange(ocp)` | the functions (a `PreconditionError` when absent) |
+| `has_mayer_cost(ocp)`, `has_lagrange_cost(ocp)` | predicates |
+
+### Constraints
+
+A constraint block gathers the constraints of one kind. Every block has `lb`, `ub`,
+`dim`, `labels` (for each row, the labels that declare it) and a map from each label to
+its rows; a nonlinear block also has a stacked in-place function `f!` with the callback
+shape of its kind, and a box block the component `indices` of its rows, sorted.
+
+| Getter | Value |
+| --- | --- |
+| `constraints(ocp)` | the `NamedTuple` of blocks, keyed by kind |
+| `constraint_kinds(ocp)` | the kinds present |
+| `has_constraints(ocp, kind)` | whether a kind is present |
+| `constraint_block(ocp, kind)` | the block of a kind (an empty block of dimension 0 when absent) |
+| `dim_constraints(ocp, kind)` | its dimension (0 when absent) |
+| `constraint(ocp, label)` | the declaration of a label: kind, bounds, and `f` or `rg` |
+| `constraint_labels(ocp)` | all labels, in declaration order |
+
+On top of these, by kind: `path_constraints_nl`, `boundary_constraints_nl`,
+`state_constraints_box`, `control_constraints_box`, `variable_constraints_box` return the
+block of the kind, and `dim_path_constraints_nl`, `dim_boundary_constraints_nl`,
+`dim_state_constraints_box`, `dim_control_constraints_box`,
+`dim_variable_constraints_box` its dimension.
+
+### Traits and predicates
+
+| Getter | Value |
+| --- | --- |
+| `is_autonomous`, `is_nonautonomous` | time dependence |
+| `has_control`, `is_control_free` | control dependence |
+| `has_variable` | variable dependence |
+| `has_parameter` | parameter dependence (always `false` in v0.1) |
+
+The trait types themselves (`Autonomous`, `WithControl`, …) are public; the predicates
+also accept a model type, and are then compile-time constants.
+
+### Definition
+
+`definition(ocp)` returns the abstract definition, and `has_abstract_definition(ocp)`
+whether it is not an `EmptyDefinition`.
+
+## Display
+
+`show(io, MIME"text/plain"(), pre)` and `show(io, MIME"text/plain"(), ocp)` print the
+problem in mathematical form: arguments with their names and dimensions, times, objective,
+dynamics and constraints by kind with their labels, then the abstract definition when
+there is one. A pre-model also lists what is still missing for `build`. The compact form
+`show(io, ocp)` prints one line.
+
+## Errors
+
+OCM defines its own exceptions, all subtypes of the abstract type `OCMException`, each
+with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `context`
+(where it was detected).
+
+| Exception | Thrown when |
+| --- | --- |
+| `IncorrectArgument` | a setter or getter receives an invalid value (negative dimension, `lb > ub`, unknown kind, bad index, duplicate name) |
+| `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
+| `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
+
+## Public API
+
+`using OptimalControlModels` exports the whole user API: `PreModel`, `Model`,
+`AbstractModel`, the setters, `build`, `validate`, the editing operations, the getters,
+the traits and their predicates, and the exceptions. A package built on OCM can
+re-export these names.
+
+The extension interfaces are public but not exported: the developer API, declared with
+`Compat.@compat public` (a real `public` declaration from Julia 1.11 on, nothing on 1.10).
+It consists of the following families, each an abstract type whose concrete subtypes are
+registered under a symbol, so that core code never lists the members of a family.
+
+1. **Arguments**: `AbstractArgument`, and the argument layout.
+2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
+3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
+4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.
+5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition` and
+   `ExpressionDefinition`.
+
+### Constraint-kind interface
+
+| Method | Role |
+| --- | --- |
+| `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind |
+| `declare(kind, pre; kw...)` | checks and normalises the keywords, returns a declaration |
+| `requires(kind)` | the arguments that must be declared first |
+| `assemble(kind, decls, pre)` | at `build`, merges the declarations of the kind into one immutable block |
+| `signature(kind)` | the callback shape (path, endpoint, or a new one) |
+| `show_math(io, kind, block)` | the display of the block |
+
+The five kinds of v0.1 are ordinary implementations of this interface; a new kind
+(interior-point constraints, integral constraints, …) is a new type with these methods,
+and needs no change to existing code. The method called `finalize` in the plan is named
+`assemble`, to avoid any confusion with `Base.finalize` ([D3](#decisions)).
+
+## Not in v0.1
+
+The following are designed, so that adding them changes no existing code, but not
+implemented in the first release.
+
+1. **Parameter ``\lambda``.** An argument that is not optimised, declared by
+   `parameter!(pre, r)`, with the `ParameterDependence` trait. The shapes become
+   `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; `fix_parameter(ocp, λ̄)` returns the same
+   problem with ``\lambda`` fixed to ``\bar\lambda`` (callbacks closed over
+   ``\bar\lambda``), in the base shapes.
+2. **Interior time points**, fixed or free, added to the time-point registry, and the
+   constraints and cost terms that refer to them.
+3. **Integral constraints**, **mixed state–control box constraints**, **implicit
+   dynamics**: new constraint kinds and dynamics forms.
+
+## Decisions
+
+Decisions that make the plan more precise are logged in `dev-note.md`; those that shape
+this page are the following.
+
+1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (the plan's
+   `OCM.Base` would shadow Julia's `Base` inside the package).
+2. **D2.** `time_dependence!` is required before `build`, with no default.
+3. **D3.** The kind-interface method `finalize` of the plan is named `assemble`.
+4. **D4.** Setters impose an order only when they need a dimension to check their input;
+   the reference implementation is stricter (state and times before the objective and
+   the constraints).
+5. **D5.** The default constraint label is `Symbol(kind, "_", k)`, deterministic, so that
+   reopening and rebuilding a model gives the same labels.
+6. **D6.** Getters of an absent control or variable return `0`, `""` and `String[]`,
+   rather than throwing, so that a consumer can read every model the same way.
