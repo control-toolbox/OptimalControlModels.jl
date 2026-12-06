@@ -33,5 +33,5 @@ jobs:
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
-          # a pull request from a fork does not have the token
-          fail_ci_if_error: ${{ !github.event.pull_request.head.repo.fork }}
+          # pull requests from forks and from Dependabot do not have the token
+          fail_ci_if_error: ${{ !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]' }}
