@@ -209,6 +209,12 @@ end
 function Base.:(==)(a::NonlinearDeclaration, b::NonlinearDeclaration)
     return a.kind == b.kind && a.f === b.f && a.lb == b.lb && a.ub == b.ub
 end
+function Base.hash(d::BoxDeclaration, h::UInt)
+    return hash(d.ub, hash(d.lb, hash(d.rg, hash(d.kind, hash(:BoxDeclaration, h)))))
+end
+function Base.hash(d::NonlinearDeclaration, h::UInt)
+    return hash(d.ub, hash(d.lb, hash(objectid(d.f), hash(d.kind, hash(:NonlinearDeclaration, h)))))
+end
 
 function _vector(b, what, context)
     b isa Real && return [b]

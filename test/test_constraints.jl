@@ -194,3 +194,15 @@ end
     @test eltype(blk.lb) == BigFloat
     @test assemble_constraints(PreModel()) == NamedTuple()
 end
+
+@testset "hash consistent with ==" begin
+    pre1, pre2 = base_pre(), base_pre()
+    for pre in (pre1, pre2)
+        constraint!(pre, :state; rg=1, lb=0)
+        constraint!(pre, :path; f=c!, lb=0)
+    end
+    for l in (:state_1, :path_1)
+        @test pre1.constraints[l] == pre2.constraints[l]
+        @test hash(pre1.constraints[l]) == hash(pre2.constraints[l])
+    end
+end
