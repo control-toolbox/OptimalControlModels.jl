@@ -14,10 +14,10 @@ function block_callbacks(b::InteriorBlock)
             for l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))]
 end
 
-# a state and the variable, sampled as for the endpoint shape
+# a state, the variable and the extension arguments, sampled as for the endpoint shape
 function sample_arguments(::InteriorShape, ocp::Model)
-    x0, xf, v = sample_arguments(EndpointShape(), ocp)
-    return (xf, v)
+    x0, xf, v, e... = sample_arguments(EndpointShape(), ocp)
+    return (xf, v, e...)
 end
 
 end # module

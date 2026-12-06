@@ -4,6 +4,14 @@ include(joinpath(@__DIR__, "extensions", "InteriorPointConstraints.jl"))
 using .InteriorPointConstraints: InteriorPoint, InteriorBlock
 using OptimalControlModels.Constraints: known_kinds
 
+struct MuArgument <: OptimalControlModels.AbstractArgument
+    name::String
+    components::Vector{String}
+end
+Base.:(==)(a::MuArgument, b::MuArgument) = a.name == b.name && a.components == b.components
+Base.hash(a::MuArgument, h::UInt) = hash(a.components, hash(a.name, h))
+struct NoKindBlock <: OptimalControlModels.AbstractConstraintBlock end
+
 function interior_pre()
     pre = PreModel()
     variable!(pre, 2, "w", ["tf", "τ"])
@@ -24,6 +32,8 @@ end
     TK = OptimalControlModels.TestKit
     ocp = build(interior_pre())
     # without the hooks of the extension: reported as not checked, not silently passed
+    # (this testset must run before InteriorPointTestKit is loaded)
+    @assert !isdefined(@__MODULE__, :InteriorPointTestKit)
     issues = TK.check_conventions(ocp)
     @test length(issues) == 1
     @test occursin("constraints of kind :interior not checked", issues[1].reason)
@@ -37,6 +47,23 @@ end
     constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[3]; nothing), lb=0, label=:bad)
     issues = Base.invokelatest(TK.check_conventions, build(pre))
     @test length(issues) == 1 && occursin("interior constraint :bad threw", issues[1].reason)
+    # extension arguments reach the callbacks of the new shape
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    time_point!(pre, :t1; t=0.5)
+    state!(pre, 1)
+    argument!(pre, :mu, MuArgument("μ", ["μ"]))
+    dynamics!(pre, (dx, t, x, u, v, μ) -> (dx[1] = μ * x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v, μ) -> xf)
+    constraint!(pre, :interior; time=:t1, f=(val, xτ, v, μ) -> (val[1] = xτ - μ; nothing), lb=0)
+    time_dependence!(pre; autonomous=true)
+    @test isempty(Base.invokelatest(TK.check_conventions, build(pre)))
+    # a hook that throws is reported, the names of blocks without the default layout
+    issues = OptimalControlModels.Issue[]
+    @test TK._hook(issues, "h", () -> error("boom")) isa TK._Failed
+    @test occursin("h threw", only(issues).reason)
+    @test TK._block_name(NoKindBlock()) == "constraint block NoKindBlock"
+    @test TK._block_name(constraint_block(ocp, :interior)) == "constraints of kind :interior"
     # the built-in hooks
     @test TK.block_callbacks(state_constraints_box(ocp)) == []
     @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))

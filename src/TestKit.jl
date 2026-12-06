@@ -476,30 +476,64 @@ function check_conventions(ocp::Model)
             _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), path...)
         end
     end
-    for term in terms(objective(ocp))
-        what = _term_name(term)
-        fs = term_callback(term)
+    for (i, term) in enumerate(terms(objective(ocp)))
+        what = _term_name(term, i)
+        fs = _hook(issues, "term_callback of the $what", () -> term_callback(term))
+        fs isa _Failed && continue
         isnothing(fs) && (_not_checked(issues, what, :term_callback); continue)
         f, shape = fs
-        args = sample_arguments(shape, ocp)
-        isnothing(args) && (_not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments); continue)
+        args = _arguments(issues, what, shape, ocp)
+        isnothing(args) && continue
         _try(issues, what, () -> (f(args...) isa Real || push!(issues, Issue("$what does not return a real number"; context="check_conventions"))))
     end
     for block in values(constraints(ocp))
-        cbs = block_callbacks(block)
-        isnothing(cbs) && (_not_checked(issues, "constraints of kind :$(kind_symbol(block_kind(block)))", :block_callbacks); continue)
+        bname = _block_name(block)
+        cbs = _hook(issues, "block_callbacks of the $bname", () -> block_callbacks(block))
+        cbs isa _Failed && continue
+        isnothing(cbs) && (_not_checked(issues, bname, :block_callbacks); continue)
         for (what, f!, rows, shape) in cbs
-            args = sample_arguments(shape, ocp)
-            isnothing(args) && (_not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments); continue)
+            args = _arguments(issues, what, shape, ocp)
+            isnothing(args) && continue
             _try_inplace(issues, what, f!, rows, args...)
         end
     end
     return issues
 end
 
-_term_name(::MayerTerm) = "Mayer cost"
-_term_name(::LagrangeTerm) = "Lagrange cost"
-_term_name(t::AbstractObjectiveTerm) = "cost term $(nameof(typeof(t)))"
+# A hook of an extension that throws is reported, and the term or block is skipped.
+struct _Failed end
+const _FAILED = _Failed()
+function _hook(issues, what, f)
+    try
+        return f()
+    catch e
+        push!(issues, Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"))
+        return _FAILED
+    end
+end
+
+# The sample arguments of a shape, or `nothing` (with an issue) when they are unknown or
+# their hook throws.
+function _arguments(issues, what, shape, ocp)
+    args = _hook(issues, "sample_arguments for the $what", () -> sample_arguments(shape, ocp))
+    args isa _Failed && return nothing
+    isnothing(args) && _not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments)
+    return args
+end
+
+_term_name(::MayerTerm, i) = "Mayer cost"
+_term_name(::LagrangeTerm, i) = "Lagrange cost"
+_term_name(t::AbstractObjectiveTerm, i) = "cost term $i ($(nameof(typeof(t))))"
+
+# The kind symbol when the block has the default layout, the type name otherwise.
+function _block_name(block)
+    s = try
+        ":" * string(kind_symbol(block_kind(block)))
+    catch
+        nothing
+    end
+    return isnothing(s) ? "constraint block $(nameof(typeof(block)))" : "constraints of kind $s"
+end
 
 """
 $(TYPEDSIGNATURES)

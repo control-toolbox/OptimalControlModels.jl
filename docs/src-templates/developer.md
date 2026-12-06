@@ -100,8 +100,8 @@ function block_callbacks(b::InteriorBlock)
 end
 
 function sample_arguments(::InteriorShape, ocp::Model)
-    x0, xf, v = sample_arguments(EndpointShape(), ocp)
-    return (xf, v)
+    x0, xf, v, e... = sample_arguments(EndpointShape(), ocp)
+    return (xf, v, e...)
 end
 ```
 
