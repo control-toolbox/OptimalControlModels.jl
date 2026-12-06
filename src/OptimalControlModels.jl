@@ -14,4 +14,31 @@ using DocStringExtensions
 using LinearAlgebra: LinearAlgebra
 using OrderedCollections: OrderedDict
 
+include("Basics.jl")
+include("Arguments.jl")
+include("Times.jl")
+
+using .Basics
+using .Arguments
+using .Times
+
+# User API
+export Dimension, ctNumber
+export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, Issue
+export TimeDependence, Autonomous, NonAutonomous
+export ControlDependence, WithControl, ControlFree
+export VariableDependence, WithVariable, NoVariable
+export ParameterDependence, WithParameter, NoParameter
+export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
+    has_parameter
+export name, dimension, components
+
+# Developer API: public, not exported
+@compat public Basics, Arguments, Times
+@compat public AbstractArgument, TimeArgument, StateArgument, ControlArgument,
+    VariableArgument, ArgumentLayout, path_slots, endpoint_slots, default_components,
+    check_names, argument_names
+@compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
+    is_free, time_index, initial_point, final_point, interior_points
+
 end # module

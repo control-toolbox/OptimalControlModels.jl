@@ -8,3 +8,4 @@ docs/node_modules/
 docs/package-lock.json
 docs/src/public/
 .DS_Store
+docs/src/api.md

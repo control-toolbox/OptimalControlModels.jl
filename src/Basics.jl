@@ -1,0 +1,261 @@
+"""
+Aliases, exceptions, traits and their predicates, and the generic functions that other
+submodules extend.
+"""
+module Basics
+
+using DocStringExtensions
+using Compat: @compat
+
+export Dimension, ctNumber
+export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, Issue
+export TimeDependence, Autonomous, NonAutonomous
+export ControlDependence, WithControl, ControlFree
+export VariableDependence, WithVariable, NoVariable
+export ParameterDependence, WithParameter, NoParameter
+export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
+    has_parameter
+export name, dimension, components
+
+# ---------------------------------------------------------------------------------------
+# Aliases
+# ---------------------------------------------------------------------------------------
+
+"""
+Dimension of an argument or of a constraint: an alias of `Int`.
+"""
+const Dimension = Int
+
+"""
+Scalar number accepted by setters (times, bounds): an alias of `Real`.
+"""
+const ctNumber = Real
+
+# ---------------------------------------------------------------------------------------
+# Exceptions
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+Abstract type of the exceptions thrown by OptimalControlModels. Every subtype has the
+fields `reason` (what is wrong), `suggestion` (how to fix it) and `context` (where it
+was detected).
+"""
+abstract type OCMException <: Exception end
+
+"""
+$(TYPEDEF)
+
+A setter or a getter received an invalid value.
+
+$(TYPEDFIELDS)
+"""
+struct IncorrectArgument <: OCMException
+    "what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+end
+function IncorrectArgument(reason::AbstractString; suggestion="", context="")
+    return IncorrectArgument(string(reason), string(suggestion), string(context))
+end
+
+"""
+$(TYPEDEF)
+
+A call came at the wrong moment: a second call of a setter without `replace=true`, a
+requirement not declared, an unknown label, and so on.
+
+$(TYPEDFIELDS)
+"""
+struct PreconditionError <: OCMException
+    "what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+end
+function PreconditionError(reason::AbstractString; suggestion="", context="")
+    return PreconditionError(string(reason), string(suggestion), string(context))
+end
+
+"""
+$(TYPEDEF)
+
+One problem found by `build` or `validate`.
+
+$(TYPEDFIELDS)
+"""
+struct Issue
+    "what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+end
+function Issue(reason::AbstractString; suggestion="", context="")
+    return Issue(string(reason), string(suggestion), string(context))
+end
+
+"""
+$(TYPEDEF)
+
+`build` found the pre-model inconsistent; `issues` holds every problem found.
+
+$(TYPEDFIELDS)
+"""
+struct InconsistentModel <: OCMException
+    "summary of what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+    "every problem found"
+    issues::Vector{Issue}
+end
+function InconsistentModel(issues::Vector{Issue}; context="build")
+    k = length(issues)
+    reason = k == 1 ? "1 inconsistency found" : "$k inconsistencies found"
+    return InconsistentModel(
+        reason, "fix every issue listed below", string(context), issues
+    )
+end
+
+function _show_fields(io::IO, e)
+    isempty(e.suggestion) || print(io, "\n  suggestion: ", e.suggestion)
+    isempty(e.context) || print(io, "\n  context: ", e.context)
+    return nothing
+end
+
+function Base.showerror(io::IO, e::Union{IncorrectArgument,PreconditionError})
+    print(io, nameof(typeof(e)), ": ", e.reason)
+    return _show_fields(io, e)
+end
+
+function Base.show(io::IO, ::MIME"text/plain", i::Issue)
+    print(io, i.reason)
+    isempty(i.suggestion) || print(io, " (", i.suggestion, ")")
+    isempty(i.context) || print(io, " [", i.context, "]")
+    return nothing
+end
+
+function Base.showerror(io::IO, e::InconsistentModel)
+    print(io, "InconsistentModel: ", e.reason)
+    for (k, i) in enumerate(e.issues)
+        print(io, "\n  ", k, ". ")
+        show(io, MIME"text/plain"(), i)
+    end
+    isempty(e.context) || print(io, "\n  context: ", e.context)
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# Traits
+# ---------------------------------------------------------------------------------------
+
+"Time dependence of a problem: `Autonomous` or `NonAutonomous`."
+abstract type TimeDependence end
+"The functions of the problem do not depend on the time explicitly."
+struct Autonomous <: TimeDependence end
+"The functions of the problem may depend on the time explicitly."
+struct NonAutonomous <: TimeDependence end
+
+"Control dependence of a problem: `WithControl` or `ControlFree`."
+abstract type ControlDependence end
+"The problem has a control."
+struct WithControl <: ControlDependence end
+"The problem has no control."
+struct ControlFree <: ControlDependence end
+
+"Variable dependence of a problem: `WithVariable` or `NoVariable`."
+abstract type VariableDependence end
+"The problem has an optimisation variable."
+struct WithVariable <: VariableDependence end
+"The problem has no optimisation variable."
+struct NoVariable <: VariableDependence end
+
+"Parameter dependence of a problem: `WithParameter` or `NoParameter` (not in v0.1)."
+abstract type ParameterDependence end
+"The problem has a parameter (not in v0.1)."
+struct WithParameter <: ParameterDependence end
+"The problem has no parameter."
+struct NoParameter <: ParameterDependence end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem is autonomous. Methods on trait values here; on models in `Models`.
+"""
+is_autonomous(::Autonomous) = true
+is_autonomous(::NonAutonomous) = false
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem is non-autonomous.
+"""
+is_nonautonomous(x) = !is_autonomous(x)
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem has a control.
+"""
+has_control(::WithControl) = true
+has_control(::ControlFree) = false
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem has no control.
+"""
+is_control_free(x) = !has_control(x)
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem has an optimisation variable.
+"""
+has_variable(::WithVariable) = true
+has_variable(::NoVariable) = false
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the problem has a parameter (always `false` in v0.1).
+"""
+has_parameter(::WithParameter) = true
+has_parameter(::NoParameter) = false
+
+# ---------------------------------------------------------------------------------------
+# Generic functions owned by OCM, extended by the other submodules
+# ---------------------------------------------------------------------------------------
+
+"""
+    name(a)
+
+Name of `a` (an argument, a time point), as a `String`.
+"""
+function name end
+
+"""
+    dimension(a)
+
+Dimension of `a` (an argument, a constraint block).
+"""
+function dimension end
+
+"""
+    components(a)
+
+Component names of the argument `a`, as a `Vector{String}`.
+"""
+function components end
+
+end # module

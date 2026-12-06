@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (after PR #1)
+
+- **PR #1 merged** (jb's go, 01:10). Phase 1 exit criterion (spec reviewed by jb) met.
+- **GitHub Pages (jb):** the repo is made public after the first beta; until then the docs are previewed locally. Recipe (tested on compute73) in the header of `docs/make.jl`: `makedocs`, then `DocumenterVitepress.run_vitepress_command("docs/build", "preview")` (port 4173) or `dev_docs` (port 5173), with an SSH tunnel from the laptop.
+
 ## 2026-12-06
 
 ### Phase 1: decisions made while writing the specification

@@ -1,7 +1,11 @@
-# Build the documentation:
+# Build the documentation (makedocs, then the VitePress build into docs/build/1):
 #   julia --project=docs docs/make.jl
-# Serve the built site:
-#   npx serve docs/build/1 --listen 5173
+# Preview the built site at http://localhost:4173/ (no system Node needed):
+#   julia --project=docs -e 'using DocumenterVitepress; DocumenterVitepress.run_vitepress_command("docs/build", "preview")'
+# Live reload while editing pages, at http://localhost:5173/ (rerun makedocs for docstrings):
+#   julia --project=docs -e 'using DocumenterVitepress; DocumenterVitepress.dev_docs("docs/build")'
+# On a cluster node, tunnel the port from the laptop:
+#   ssh -J <login-node> -L 4173:localhost:4173 <node>
 push!(LOAD_PATH, joinpath(@__DIR__, ".."))
 
 using Documenter
@@ -13,6 +17,24 @@ DocMeta.setdocmeta!(
 )
 
 repo_url = "github.com/control-toolbox/OptimalControlModels.jl"
+
+# API reference: one section per submodule, generated so that a new submodule is covered
+# without editing the page (docs/src/api.md is git-ignored).
+const OCM = OptimalControlModels
+submodules = [
+    getfield(OCM, s) for s in names(OCM; all=true) if
+    isdefined(OCM, s) && getfield(OCM, s) isa Module && getfield(OCM, s) !== OCM &&
+    parentmodule(getfield(OCM, s)) === OCM
+]
+sort!(submodules; by=m -> findfirst(==(nameof(m)), names(OCM; all=true)))
+open(joinpath(@__DIR__, "src", "api.md"), "w") do io
+    println(io, "# API reference\n")
+    println(io, "```@docs\nOptimalControlModels\n```\n")
+    for m in submodules
+        println(io, "## ", nameof(m), "\n")
+        println(io, "```@autodocs\nModules = [OptimalControlModels.", nameof(m), "]\n```\n")
+    end
+end
 
 # Where the site is deployed, decided once, so that DocumenterVitepress builds for the
 # base that `deploydocs` will use. A pull request deploys a preview only when
@@ -34,7 +56,7 @@ makedocs(;
     draft=draft,
     remotes=nothing,
     sitename="OptimalControlModels.jl",
-    modules=[OptimalControlModels],
+    modules=[OptimalControlModels; submodules],
     format=DocumenterVitepress.MarkdownVitepress(;
         repo=repo_url,
         devbranch="main",
