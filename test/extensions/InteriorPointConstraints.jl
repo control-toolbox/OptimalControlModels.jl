@@ -8,10 +8,12 @@
 module InteriorPointConstraints
 
 using OptimalControlModels
-using OptimalControlModels: Constraints, Times, Basics, Issue
+using OptimalControlModels: Constraints, Display, Times, Basics, Issue
 import OptimalControlModels.Constraints:
-    constraint_kind, kind_symbol, requires, signature, declare, declaration_keywords,
-    kind_issues, assemble, empty_block, show_math
+    constraint_kind, kind_symbol, requires, signature, accepted_keywords, declare,
+    declaration_keywords, kind_issues, assemble, empty_block
+import OptimalControlModels.Display: show_math
+using OptimalControlModels.Display: DisplayNames, argument_name
 using OptimalControlModels.Constraints:
     AbstractConstraintKind, AbstractShape, AbstractConstraintDeclaration,
     AbstractConstraintBlock
@@ -24,10 +26,12 @@ struct InteriorShape <: AbstractShape end         # (xτ, v)
 
 constraint_kind(::Val{:interior}) = InteriorPoint()
 kind_symbol(::InteriorPoint) = :interior
-requires(::InteriorPoint) = (:time, :state)
+requires(::InteriorPoint) = (:time, :state)   # checked by constraint!, build, validate
+accepted_keywords(::InteriorPoint) = (:time, :f, :lb, :ub)   # others rejected by core
 signature(::InteriorPoint) = InteriorShape()
 
-# 2. The declaration: a time point, a function and bounds.
+# 2. The declaration: a time point, a function and bounds. `==`, `hash` and `copy` are
+# generic (field by field), and `declaration_kind` reads the field `kind`.
 struct InteriorDeclaration{F,T<:Real} <: AbstractConstraintDeclaration
     kind::InteriorPoint
     time::String
@@ -35,10 +39,6 @@ struct InteriorDeclaration{F,T<:Real} <: AbstractConstraintDeclaration
     lb::Vector{T}
     ub::Vector{T}
 end
-Base.:(==)(a::InteriorDeclaration, b::InteriorDeclaration) =
-    a.time == b.time && a.f === b.f && a.lb == b.lb && a.ub == b.ub
-Base.hash(d::InteriorDeclaration, h::UInt) =
-    hash(d.ub, hash(d.lb, hash(objectid(d.f), hash(d.time, hash(:InteriorDeclaration, h)))))
 
 function declare(kind::InteriorPoint, pre::PreModel; time=nothing, f=nothing, lb=nothing, ub=nothing)
     ctx = "constraint!(pre, :interior)"
@@ -51,7 +51,8 @@ end
 
 declaration_keywords(d::InteriorDeclaration) = (time=d.time, f=d.f, lb=d.lb, ub=d.ub)
 
-# 3. Consistency at build: the time point must exist.
+# 3. Consistency at build: the time point must exist (the requirements are checked by
+# core before).
 function kind_issues(kind::InteriorPoint, decls::AbstractVector{<:Pair}, pre::PreModel)
     issues = Issue[]
     reg = pre.times
@@ -94,12 +95,12 @@ end
 empty_block(kind::InteriorPoint) = InteriorBlock(kind, Float64[], Float64[],
     Vector{Symbol}[], Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}(), Dict{Symbol,Any}())
 
-# 5. Display.
-function show_math(io::IO, ::InteriorPoint, block::InteriorBlock)
-    nm = get(io, :ocm_names, (x="x", v="v"))
+# 5. Display, with the names of the problem.
+function show_math(io::IO, ::InteriorPoint, block::InteriorBlock, nm::DisplayNames)
+    x, v = argument_name(nm, :state), argument_name(nm, :variable)
     for l in sort!(collect(keys(block.rows)); by=l -> first(block.rows[l]))
         r = block.rows[l]
-        print(io, "\n      :", l, "  ", block.lb[r], " ≤ h(", nm.x, "(", block.times[l], "), ", nm.v, ") ≤ ", block.ub[r])
+        print(io, "\n      :", l, "  ", block.lb[r], " ≤ h(", x, "(", block.times[l], "), ", v, ") ≤ ", block.ub[r])
     end
     return nothing
 end

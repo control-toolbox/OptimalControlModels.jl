@@ -45,6 +45,6 @@ end
     state!(pre, 2)
     constraint!(pre, :state; rg=2, lb=0, ub=1)
     blk = OptimalControlModels.Constraints.assemble_constraints(pre).state
-    text = sprint(OptimalControlModels.Constraints.show_math, blk.kind, blk)
+    text = sprint(OptimalControlModels.Display.show_math, blk.kind, blk)
     @test occursin("0.0 ≤ x[2](t) ≤ 1.0", text)
 end

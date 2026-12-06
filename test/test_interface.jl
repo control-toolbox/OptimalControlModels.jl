@@ -1,0 +1,265 @@
+# The kind interface and the display hooks: defaults, fallbacks and core checks, with
+# minimal kinds defined here (review findings 1, 2, 5, 6, 23, 26).
+module MinimalKinds
+
+using OptimalControlModels
+using OptimalControlModels: Constraints, Issue
+import OptimalControlModels.Constraints:
+    constraint_kind, kind_symbol, signature, accepted_keywords, declare,
+    declaration_keywords, assemble, empty_block, block_kind
+using OptimalControlModels.Constraints:
+    AbstractConstraintKind, AbstractNonlinearKind, AbstractConstraintDeclaration,
+    AbstractConstraintBlock, AbstractShape
+
+# A nonlinear kind reusing everything of AbstractNonlinearKind: 3 methods.
+struct Mixed <: AbstractNonlinearKind end
+constraint_kind(::Val{:mixed_test}) = Mixed()
+kind_symbol(::Mixed) = :mixed_test
+signature(::Mixed) = Constraints.PathShape()
+
+# A nonlinear kind with a new shape (printed with the fallback `…`).
+struct Odd <: AbstractNonlinearKind end
+struct OddShape <: AbstractShape end
+constraint_kind(::Val{:odd_test}) = Odd()
+kind_symbol(::Odd) = :odd_test
+signature(::Odd) = OddShape()
+
+# A new kind with the 6 required methods only (plus accepted_keywords); its block has
+# no field `kind` and no `show_math`.
+struct Bare <: AbstractConstraintKind end
+struct BareDeclaration{T} <: AbstractConstraintDeclaration
+    kind::Bare
+    lb::Vector{T}
+    ub::Vector{T}
+end
+struct BareBlock <: AbstractConstraintBlock
+    lb::Vector{Float64}
+end
+constraint_kind(::Val{:bare_test}) = Bare()
+kind_symbol(::Bare) = :bare_test
+accepted_keywords(::Bare) = (:lb, :ub)
+function declare(kind::Bare, pre::PreModel; lb=nothing, ub=nothing)
+    l, u = Constraints.check_bounds(lb, ub, "bare")
+    return BareDeclaration(kind, l, u)
+end
+declaration_keywords(d::BareDeclaration) = (lb=d.lb, ub=d.ub)
+assemble(::Bare, decls::AbstractVector{<:Pair}, pre::PreModel) =
+    BareBlock(reduce(vcat, (last(p).lb for p in decls); init=Float64[]))
+empty_block(::Bare) = BareBlock(Float64[])
+block_kind(::BareBlock) = Bare()
+
+# A kind with nothing but its symbol: missing methods are named in the errors.
+struct Empty <: AbstractConstraintKind end
+struct Nameless <: AbstractNonlinearKind end   # no kind_symbol, no signature
+constraint_kind(::Val{:nameless_test}) = Nameless()
+
+# A declaration whose constructor is not the default one: the generic copy cannot work.
+struct Derived <: AbstractConstraintDeclaration
+    kind::Bare
+    lb::Vector{Float64}
+    n::Int
+    Derived(kind, lb) = new(kind, lb, length(lb))
+end
+
+# A parametric kind: one family under one symbol, no clash.
+struct Weighted{W} <: AbstractNonlinearKind end
+kind_symbol(::Weighted) = :weighted_test
+signature(::Weighted) = Constraints.PathShape()
+
+# Display hooks written with an untyped `names`, as documented: no ambiguity.
+import OptimalControlModels.Display: show_math, term_text, dynamics_text
+show_math(io::IO, ::Bare, b::BareBlock, names) = print(io, "\n      bare ", length(b.lb))
+struct MyTerm <: OptimalControlModels.AbstractObjectiveTerm end
+term_text(::MyTerm, names) = "my"
+constraint_kind(::Val{:empty_test}) = Empty()
+kind_symbol(::Empty) = :empty_test
+
+# A kind registered under a symbol that is not its own.
+struct Liar <: AbstractNonlinearKind end
+constraint_kind(::Val{:liar_test}) = Liar()
+kind_symbol(::Liar) = :path
+
+# Two kind types with the same symbol (two packages registering :twin_test).
+struct TwinA <: AbstractNonlinearKind end
+struct TwinB <: AbstractNonlinearKind end
+kind_symbol(::TwinA) = :twin_test
+kind_symbol(::TwinB) = :twin_test
+signature(::TwinA) = Constraints.PathShape()
+signature(::TwinB) = Constraints.PathShape()
+
+# A dynamics form and a definition core does not know.
+struct OtherForm <: OptimalControlModels.AbstractDynamics end
+struct OtherDefinition <: OptimalControlModels.AbstractDefinition end
+
+end # module
+
+using .MinimalKinds
+using .MinimalKinds: OtherForm, OtherDefinition
+using OptimalControlModels.Constraints: accepted_keywords, block_kind, declare, empty_block
+using OptimalControlModels.Display: show_math, DisplayNames, default_names, argument_name,
+    component_names, path_arguments, endpoint_arguments, shape_arguments, dynamics_text,
+    definition_text, term_text
+
+function base_pre(; control=true, variable=false)
+    pre = PreModel()
+    variable && variable!(pre, 1, "w")
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2, "x", ["r", "s"])
+    control && control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
+    time_dependence!(pre; autonomous=true)
+    return pre
+end
+c1!(val, t, x, u, v) = (val[1] = x[1]; nothing)
+
+@testset "finding 1: keywords checked by core" begin
+    @test accepted_keywords(OCM.StateBox()) == (:rg, :lb, :ub)
+    @test accepted_keywords(OCM.PathConstraint()) == (:f, :lb, :ub, :codim_f)
+    pre = base_pre()
+    e = try constraint!(pre, :state; rg=1, lb=0, f=c1!) catch e e end
+    @test e isa IncorrectArgument && occursin("f not accepted by a constraint of kind :state", e.reason)
+    @test occursin("rg, lb, ub", e.suggestion)
+    @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=0, codim_f=1)
+    @test_throws IncorrectArgument constraint!(pre, :path; f=c1!, lb=0, rg=1)
+    e = try constraint!(pre, :path; f=c1!, lb=0, foo=1, bar=2) catch e e end
+    @test e isa IncorrectArgument && occursin("keywords foo, bar", e.reason)
+    # an extension kind: the same error, never a MethodError
+    @test_throws IncorrectArgument constraint!(pre, :bare_test; lb=0, rg=1)
+    constraint!(pre, :bare_test; lb=0, label=:b)
+    @test_throws IncorrectArgument update_constraint!(pre, :b; codim_f=1)
+    e = try update_constraint!(pre, :b; label=:c) catch e e end
+    @test e isa IncorrectArgument && startswith(e.suggestion, "use one of")
+    update_constraint!(pre, :b; ub=2)
+    @test pre.constraints[:b].ub == [2.0]
+    # codim_f of a nonlinear kind still passes update_constraint!
+    constraint!(pre, :path; f=c1!, lb=0, label=:p)
+    update_constraint!(pre, :p; lb=[0, 0], codim_f=2)
+    @test_throws IncorrectArgument update_constraint!(pre, :p; codim_f=3)
+end
+
+@testset "finding 2: generic ==, hash, copy of declarations" begin
+    d = MinimalKinds.BareDeclaration(MinimalKinds.Bare(), [0.0], [1.0])
+    d2 = copy(d)
+    @test d2 == d && hash(d2) == hash(d) && d2.lb !== d.lb
+    @test d != MinimalKinds.BareDeclaration(MinimalKinds.Bare(), [-0.0], [1.0])
+    @test hash(d) != hash(MinimalKinds.BareDeclaration(MinimalKinds.Bare(), [-0.0], [1.0]))
+    # different type constructors are never equal
+    b = OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0], [1.0])
+    @test b != d && copy(b) == b
+    n1 = OCM.NonlinearDeclaration(OCM.PathConstraint(), c1!, [0.0], [1.0])
+    @test n1 == OCM.NonlinearDeclaration(OCM.PathConstraint(), c1!, [0.0], [1.0])
+    @test n1 != OCM.NonlinearDeclaration(OCM.PathConstraint(), (v, a...) -> nothing, [0.0], [1.0])
+    # same values in another element type: equal, same hash
+    @test b == OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0])
+    @test hash(b) == hash(OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0]))
+    e = try copy(MinimalKinds.Derived(MinimalKinds.Bare(), [0.0])) catch e e end
+    @test e isa IncorrectArgument && occursin("Base.copy", e.suggestion)
+    # a model shares no declaration with what is read from it (scenario A of the review)
+    pre = base_pre()
+    constraint!(pre, :bare_test; lb=0, label=:b)
+    ocp = build(pre)
+    constraint(ocp, :b).lb[1] = -5.0
+    @test constraint(ocp, :b).lb == [0.0]
+    pre.constraints[:b].lb[1] = -7.0
+    @test constraint(ocp, :b).lb == [0.0]
+    @test build(PreModel(ocp)) == ocp && hash(build(PreModel(ocp))) == hash(ocp)
+    # -0.0 and 0.0 (scenario B): == and hash agree
+    a = build(base_pre()); pa = PreModel(a); constraint!(pa, :bare_test; lb=0.0)
+    pb = PreModel(a); constraint!(pb, :bare_test; lb=-0.0)
+    A, B = build(pa), build(pb)
+    @test (A == B) == (hash(A) == hash(B))
+end
+
+@testset "finding 6: defaults and missing methods" begin
+    @test OCM.requires(MinimalKinds.Bare()) == ()
+    @test OCM.kind_issues(MinimalKinds.Bare(), Pair{Symbol,Any}[], PreModel()) == Issue[]
+    # a kind reusing AbstractNonlinearKind: 3 methods are enough
+    pre = base_pre()
+    constraint!(pre, :mixed_test; f=c1!, lb=0, ub=1, label=:m)
+    ocp = build(pre)
+    @test dim_constraints(ocp, :mixed_test) == 1
+    @test dim_constraints(build(base_pre()), :mixed_test) == 0
+    @test build(PreModel(ocp)) == ocp
+    # a kind with nothing: each missing method is named
+    for (f, call) in (
+        (:accepted_keywords, () -> constraint!(base_pre(), :empty_test)),
+        (:empty_block, () -> constraint_block(build(base_pre()), :empty_test)),
+        (:declare, () -> declare(MinimalKinds.Empty(), PreModel())),
+        (:assemble, () -> OCM.assemble(MinimalKinds.Empty(), Pair{Symbol,Any}[], PreModel())),
+        (:kind_symbol, () -> constraint!(base_pre(), :nameless_test; f=c1!, lb=0)),
+        (:signature, () -> OCM.signature(MinimalKinds.Nameless())),
+    )
+        e = try call() catch e e end
+        @test e isa IncorrectArgument && occursin("no method $f", e.reason)
+    end
+    # requirements checked by core at build for every kind (the box below loses its control)
+    pre = base_pre()
+    constraint!(pre, :control; lb=0, label=:u_box)
+    constraint!(pre, :mixed_test; f=c1!, lb=0)
+    pre.control = nothing
+    is = validate(pre)
+    @test count(i -> occursin("need the control", i.reason), is) == 1
+end
+
+@testset "finding 5: display hooks" begin
+    pre = base_pre(; variable=true)
+    constraint!(pre, :bare_test; lb=0, label=:b)
+    constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
+    ocp = build(pre)
+    @test block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
+    text = sprint(show, MIME"text/plain"(), ocp)
+    @test occursin("bare_test (1 row)\n      bare 1", text)
+    @test term_text(MinimalKinds.MyTerm(), default_names()) == "my"
+    # the fallback when the kind has no show_math
+    @test sprint(show_math, MinimalKinds.Empty(), MinimalKinds.BareBlock([0.0]), default_names()) == "\n      BareBlock"
+    @test occursin(":o  0.0 ≤ odd_test(…)", text)
+    # the names object
+    nm = OCM.Display._names(ocp)
+    @test nm isa DisplayNames
+    @test argument_name(nm, :state) == "x" && argument_name(nm, :time) == "t"
+    @test argument_name(nm, :initial_time) == "t0" && argument_name(nm, :nope) == "nope"
+    @test component_names(nm, :state) == ["r", "s"] && component_names(nm, :nope) == String[]
+    @test path_arguments(nm) == "t, x(t), u(t), w"
+    @test endpoint_arguments(nm) == "x(t0), x(tf), w"
+    @test shape_arguments(OCM.PathShape(), nm) == path_arguments(nm)
+    @test shape_arguments(MinimalKinds.OddShape(), nm) == "…"
+    nm0 = OCM.Display._names(build(base_pre(; control=false)))
+    @test path_arguments(nm0) == "t, x(t)"
+    @test path_arguments(default_names()) == "t, x(t), u(t), v"
+    @test term_text(OCM.MayerTerm((x0, xf, v) -> 0), nm0) == "g(x(t0), x(tf))"
+    @test term_text(:other, nm0) == "Symbol"
+    # show_math: four arguments, and three with the default names
+    @test sprint(show_math, OCM.StateBox(), OCM.empty_block(OCM.StateBox()), nm) == ""
+end
+
+@testset "finding 23: dispatch on forms, definitions, shapes" begin
+    pre = base_pre()
+    pre.dynamics = OtherForm()
+    e = try dynamics!(pre, 1, (dx, t, x, u, v) -> nothing) catch e e end
+    @test e isa PreconditionError && occursin("OtherForm", e.reason)
+    dynamics!(pre, 1, (dx, t, x, u, v) -> nothing; replace=true)
+    @test pre.dynamics isa OCM.PartialDynamics
+    nm = default_names()
+    @test dynamics_text(OtherForm(), nm, 2) == "OtherForm"
+    @test dynamics_text(pre.dynamics, nm, 2) == "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
+    @test definition_text(OCM.EmptyDefinition()) === nothing
+    @test startswith(definition_text(OCM.ExpressionDefinition(:(a + b))), "expression\n      a + b")
+    @test definition_text(OtherDefinition()) == "OtherDefinition"
+end
+
+@testset "finding 26: kind symbols are global names" begin
+    pre = base_pre()
+    e = try constraint!(pre, :liar_test; f=c1!, lb=0) catch e e end
+    @test e isa IncorrectArgument && occursin("has the symbol :path", e.reason)
+    # declarations of one symbol with two kind types: an issue, not a silent merge
+    pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.TwinA(), c1!, [0.0], [1.0])
+    pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.TwinB(), c1!, [0.0], [1.0])
+    is = validate(pre)
+    @test length(is) == 1 && occursin("different kind types", is[1].reason)
+    # one parametric family under one symbol is not a clash
+    pre = base_pre()
+    pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{1}(), c1!, [0.0], [1.0])
+    pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{2}(), c1!, [0.0], [1.0])
+    @test isempty(validate(pre))
+end

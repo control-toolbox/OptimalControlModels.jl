@@ -203,11 +203,10 @@ end
 _copy(d::AbstractDynamics) = d
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
-# that a model shares no mutable state with a pre-model. A declaration type without a
-# `copy` method (from an extension) is shared.
-_copy_declaration(d) = hasmethod(copy, Tuple{typeof(d)}) ? copy(d) : d
+# that a model shares no mutable state with a pre-model (`copy` of a declaration has a
+# generic method, field by field).
 function _copy_declarations(ds::OrderedDict{Symbol,Any})
-    return OrderedDict{Symbol,Any}(k => _copy_declaration(d) for (k, d) in ds)
+    return OrderedDict{Symbol,Any}(k => copy(d) for (k, d) in ds)
 end
 _copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
 
@@ -501,7 +500,7 @@ function constraint(ocp::Model, label::Symbol)
             context="constraint",
         ),
     )
-    return _copy_declaration(ocp.constraint_declarations[label])
+    return copy(ocp.constraint_declarations[label])
 end
 
 "All constraint labels, in declaration order."

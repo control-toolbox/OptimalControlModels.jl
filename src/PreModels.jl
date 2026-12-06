@@ -412,6 +412,21 @@ function dynamics!(pre::PreModel, f!; replace::Bool=false)
     return nothing
 end
 
+# The partial dynamics to add a piece to, by dispatch on the form already declared: a
+# partial form is extended; any other form is discarded with `replace=true` only.
+_partial(::Nothing, replace, setter) = PartialDynamics()
+_partial(d::PartialDynamics, replace, setter) = d
+function _partial(d::AbstractDynamics, replace, setter)
+    replace || throw(
+        PreconditionError(
+            "dynamics of form $(nameof(typeof(d))) is already declared";
+            suggestion="call with replace=true to discard it and start a partial definition",
+            context=setter,
+        ),
+    )
+    return PartialDynamics()
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -428,19 +443,8 @@ function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}
     (first(r) ≥ 1 && last(r) ≤ n) || throw(
         IncorrectArgument("rows $r are outside 1:$n"; context=setter)
     )
-    if pre.dynamics isa FullDynamics
-        replace || throw(
-            PreconditionError(
-                "full dynamics is already declared";
-                suggestion="call with replace=true to discard it and start a partial definition",
-                context=setter,
-            ),
-        )
-        pre.dynamics = PartialDynamics()
-    elseif isnothing(pre.dynamics)
-        pre.dynamics = PartialDynamics()
-    end
-    parts = pre.dynamics.parts
+    pre.dynamics = _partial(pre.dynamics, replace, setter)
+    parts = (pre.dynamics::PartialDynamics).parts
     if replace
         # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
         # overlapping r are dropped, so that a partial definition can always be repaired

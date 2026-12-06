@@ -23,7 +23,8 @@ b!(val, x0, xf, v) = (val[1] = x0[1]; val[2] = xf[1]; nothing)
     @test constraint_kind(:variable) === VariableBox()
     @test constraint_kind(:path) === PathConstraint()
     @test constraint_kind(:boundary) === BoundaryConstraint()
-    @test known_kinds() == [:boundary, :control, :path, :state, :variable]
+    # the five kinds of v0.1 (kinds of the test extensions may be loaded too)
+    @test [:boundary, :control, :path, :state, :variable] ⊆ known_kinds()
     err = try
         constraint_kind(:mixed)
     catch e
@@ -31,7 +32,7 @@ b!(val, x0, xf, v) = (val[1] = x0[1]; val[2] = xf[1]; nothing)
     end
     @test err isa IncorrectArgument
     @test occursin(":path", err.suggestion)
-    for s in known_kinds()
+    for s in (:boundary, :control, :path, :state, :variable)
         @test kind_symbol(constraint_kind(s)) == s
     end
     @test requires(StateBox()) == (:state,)

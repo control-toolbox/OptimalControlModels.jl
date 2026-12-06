@@ -2,6 +2,15 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (P2: the kind interface; review findings 1, 2, 5, 6, 23, 26)
+
+- **Keywords checked by core.** New interface method `accepted_keywords(kind)`; `constraint!` and `update_constraint!` reject other keywords with one `IncorrectArgument`, so `declare` receives only accepted ones (built-in `declare` methods lose `kw...` and their `f`/`rg`/`codim_f` rejections; `_no_other_keywords` and the `codim_f` special case of `Editing` are gone).
+- **Generic `==`, `hash`, `copy` of declarations**, field by field (`isequal`, same type constructor; `copy` rebuilds with the default constructor, array fields copied). Core always calls `copy`. Two declarations with the same values in different element types are equal (as before for the built-in kinds). Rejected: keep per-type methods and document them as required (every extension would have to write them; the example got it wrong).
+- **Defaults**: `requires = ()`, `kind_issues = Issue[]`; core checks requirements for every kind before `kind_issues` (the box `kind_issues` no longer does). `accepted_keywords`, `declare`, `declaration_keywords`, `assemble`, `empty_block` throw an `IncorrectArgument` naming the method when missing.
+- **Display hooks in `Display`** (`show_math` moved from `Constraints`), with an explicit public names object `DisplayNames` (accessors `argument_name`, `component_names`, `path_arguments`, `endpoint_arguments`, `shape_arguments`) instead of IOContext keys; `show_math(io, kind, block, names)`, `term_text(term, names)`; new hooks `dynamics_text(d, names, n)`, `definition_text(d)`; fallbacks print the type name. `block_kind(block)` defaults to the field `kind`.
+- **Rule 3**: partial `dynamics!` dispatches on the declared form (`PreconditionError` for an unknown form without `replace=true`); shapes printed by dispatch.
+- **Kind symbols are global**: `constraint!` checks `kind_symbol(constraint_kind(s)) === s`; `validate` reports declarations of one symbol made with two kind types.
+
 ## 2026-12-06 (Fable review before v0.1.0: decisions, and the public API)
 
 - **Review outcome.** 31 findings (report kept outside the repo, `~/OCM-reviews/fable-v010-report.md`): 14 that change the public API or the written interface of extensions, so to fix before registering; 17 that can come later. Core behaviour confirmed right (setters, `validate` gathering everything, box merging, round trip, `hash`, inference of the getters). Fixed in one PR per coherent group, each with its code review.

@@ -23,14 +23,25 @@ The kind below is defined outside the package; no file of OptimalControlModels i
 It implements the methods of the [kind interface](spec.md#constraint-kind-interface):
 
 1. `constraint_kind(::Val{:interior})`, `kind_symbol`, `requires`, `signature`: the
-   symbol, the requirements and the callback shape `h!(val, xτ, v)`, a new shape;
-2. a declaration type, and `declare` (with the helper `check_bounds` for the bounds) and
-   `declaration_keywords`, used by `update_constraint!`;
-3. `kind_issues`, the inconsistencies found by `build` and `validate` (here: a time point
-   that does not exist);
+   symbol, the requirements and the callback shape `h!(val, xτ, v)`, a new shape. The
+   symbol is a global name, shared by every package loaded: choose it with care;
+2. `accepted_keywords`, the keywords of `constraint!` for this kind (core rejects the
+   others, so `declare` only receives these), a declaration type, and `declare` (with
+   the helper `check_bounds` for the bounds) and `declaration_keywords`, used by
+   `update_constraint!`. Equality, hash and copy of the declaration are generic, field by
+   field; a declaration type whose constructor is not the default one adds `copy`;
+3. `kind_issues`, the inconsistencies found by `build` and `validate` once the
+   requirements are met (here: a time point that does not exist);
 4. a block type, `assemble` and `empty_block`: unlike the path constraints, the
    functions are not stacked, since each label is evaluated at its own time point;
-5. `show_math`, for the display.
+5. `show_math(io, kind, block, names)` (in `OptimalControlModels.Display`), for the
+   display, with the names of the problem read from `names` by `argument_name`.
+
+`requires`, `kind_issues` and `show_math` have defaults (no requirement, no issue, the
+name of the block type); a required method that is missing is reported by an
+`IncorrectArgument` that names it. A type added by an extension to another family (an
+argument, a cost term, a dynamics form) should also define `==` and `hash`, so that the
+round trip `build(PreModel(ocp)) == ocp` holds.
 
 ```julia
 <!-- INTERIOR_POINT_CODE -->
