@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (merges of phases 3 to 10)
+
+- PRs #3 to #10 merged into `main` (02:12 to 02:27), after code review, green CI (tests on 1.10 and the current release, JET, docs) and 15 minutes without an answer to the merge go. `main` CI green after the merges.
+- **Stacked PRs: retarget before deleting.** Deleting the merged base branch of a stacked PR closes that PR on GitHub instead of retargeting it (it happened to #4; fixed by restoring the base branch at the same commit, reopening and retargeting). Rule kept for later stacks: retarget the next PR to `main` first, then delete the merged branch.
+- Next: Fable reviews (end of phase 4, prompt sent; end of phase 9, prompt ready), then v0.1.0 registration on jb's explicit go.
+
 ## 2026-12-06 (phase 10 and its code review, PR #10)
 
 - **Interface gaps found by writing the interior-point extension**, filled in core in a first commit: `time_point!` (the registry of PLAN §3.2 had no setter), `time_point`, `time_points`; `declaration_keywords` (see PR #6 review); `check_bounds` made public for the `declare` methods of extensions. PLAN §11 gets a note; spec § Times and § Setters updated, § Not in v0.1 item 2 narrowed to constraints and costs at interior points in the package itself.
