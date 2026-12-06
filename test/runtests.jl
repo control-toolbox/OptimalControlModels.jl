@@ -1,5 +1,7 @@
 using OptimalControlModels
 using OptimalControlModels: Basics, Arguments, Times
+# public, not exported
+using OptimalControlModels: Issue, AbstractModel, Model, name, dimension, components, arguments
 using Test
 using Logging
 using Aqua
@@ -23,6 +25,7 @@ end
     @testset "Editing" include("test_editing.jl")
     @testset "Display" include("test_display.jl")
     @testset "TestKit" include("test_testkit.jl")
+    @testset "API" include("test_api.jl")
     @testset "Extension" include("test_extension.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)

@@ -8,7 +8,7 @@
 module InteriorPointConstraints
 
 using OptimalControlModels
-using OptimalControlModels: Constraints, Times, Basics
+using OptimalControlModels: Constraints, Times, Basics, Issue
 import OptimalControlModels.Constraints:
     constraint_kind, kind_symbol, requires, signature, declare, declaration_keywords,
     kind_issues, assemble, empty_block, show_math

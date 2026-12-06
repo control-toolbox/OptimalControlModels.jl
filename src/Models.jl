@@ -17,6 +17,7 @@ import ..Objective: criterion
 using ..PreModels
 import ..PreModels: PreModel
 using ..Constraints
+using ..Constraints: assemble_constraints, constraints_issues
 
 export AbstractModel, Model, build, validate
 export arguments, time_name, state, control, variable
@@ -54,6 +55,9 @@ are the model's own and must not be mutated; `constraint(ocp, label)` and the co
 getters return copies. The traits are type parameters (`TD` time dependence, `CD` control
 dependence, `VD` variable dependence, `PD` parameter dependence), so the predicates are
 resolved at compile time. Read it with the getters; reopen it with `PreModel(ocp)`.
+
+The type parameters are not part of the API: their number and order may change in any
+release. Dispatch on the trait values (`time_dependence(ocp)`, …) or use the predicates.
 
 $(TYPEDFIELDS)
 """

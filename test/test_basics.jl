@@ -1,8 +1,3 @@
-@testset "aliases" begin
-    @test Dimension === Int
-    @test ctNumber === Real
-end
-
 @testset "exceptions" begin
     e = IncorrectArgument("bad"; suggestion="fix", context="here")
     @test e isa OCMException
