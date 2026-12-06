@@ -125,7 +125,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 
 | Submodule | Content |
 | --- | --- |
-| `OCM.Basics` | exceptions, traits and predicates |
+| `OCM.Basics` | exceptions, traits and predicates, the generic functions `name`, `dimension`, `components` |
 | `OCM.Arguments` | `AbstractArgument`, time, state, control, variable |
 | `OCM.Times` | time-point registry, fixed and free times |
 | `OCM.Dynamics` | full and partial dynamics |

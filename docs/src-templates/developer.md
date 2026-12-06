@@ -92,6 +92,6 @@ An argument kind is a subtype of `OptimalControlModels.Arguments.AbstractArgumen
 when declared, so models without them are unaffected. The steps are: the argument type and
 its setter `parameter!`, after which callbacks take `(t, x, u, v, λ)` and
 `(x0, xf, v, λ)`; the trait
-`ParameterDependence`, already a type parameter of `Model` (`has_parameter`); and
+`ParameterDependence`, read with `parameter_dependence(ocp)` and `has_parameter`; and
 `fix_parameter(ocp, λ̄)`, which returns the same problem with the callbacks closed over
 ``\bar\lambda``.
