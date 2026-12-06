@@ -22,5 +22,5 @@ jb wants the plan run end to end without waiting on him.
 - One branch and one PR per phase (or per coherent part of a phase), merged into `main`.
 - CI: GitHub Actions running the tests on Julia 1.10 (LTS) and the current release; docs build with DocumenterVitepress in the OptimalControl.jl style.
 - Tests on the cluster run as batch jobs, as in jb's preferences.
-- Milestones for an independent Fable review (proposed to jb as a package with its own prompt): end of phase 4 (constraint kinds) and end of phase 9 (before registration).
+- Independent Fable review (proposed to jb as a package with its own prompt): a single one before registration of v0.1.0, covering the whole package (it replaced the two milestone reviews of phases 4 and 9, see `dev-note.md`, 2026-12-06).
 - Keep the handoff file up to date at every phase boundary.
