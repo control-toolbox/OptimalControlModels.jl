@@ -249,11 +249,11 @@ function components end
     map_functions(w, x)
 
 `x` with each of its callbacks `f` replaced by `w(f)`, everything else unchanged: a new
-object for the objects that hold callbacks (dynamics, objective and its terms, constraint
-declarations), `x` itself for those that hold none (box declarations). A transformation
-of all the callbacks of a problem, such as closing them over a fixed parameter, is
-written with it without listing the families of the package: `map_functions!(w, pre)`
-on a pre-model, `map_functions(w, ocp)` on a built model.
+object that shares no mutable state with `x`. The package's dynamics forms, objective
+terms and constraint declarations have methods (a box declaration, which holds no
+callback, is copied). A transformation of all the callbacks of a problem, such as
+closing them over a fixed parameter, is written with it without listing these families:
+`map_functions!(w, pre)` on a pre-model, `map_functions(w, ocp)` on a built model.
 
 An extension that defines a dynamics form, an objective term or a constraint
 declaration holding callbacks adds its method; the fallbacks of the abstract types throw

@@ -122,16 +122,17 @@ $(TYPEDSIGNATURES)
 
 Replace each callback `f` of the pre-model (dynamics, objective terms, constraint
 declarations) by `w(f)`, with `map_functions` on each of them. The arguments, the time
-points and the abstract definition are kept: reset the definition with `definition!`
+points and the abstract definition are kept. If a callback family has no method, the
+`IncorrectArgument` is thrown before any change: reset the definition with `definition!`
 when the new callbacks no longer match it.
 """
 function map_functions!(w, pre::PreModel)
+    # all mapped first, then assigned: a family without a method leaves `pre` unchanged
     d, o = pre.dynamics, pre.objective   # read once: Union fields
-    isnothing(d) || (pre.dynamics = map_functions(w, d))
-    isnothing(o) || (pre.objective = map_functions(w, o))
-    for (label, d) in pre.constraints
-        pre.constraints[label] = map_functions(w, d)   # same key: position kept
-    end
+    new_d = isnothing(d) ? d : map_functions(w, d)
+    new_o = isnothing(o) ? o : map_functions(w, o)
+    new_c = typeof(pre.constraints)(label => map_functions(w, c) for (label, c) in pre.constraints)
+    pre.dynamics, pre.objective, pre.constraints = new_d, new_o, new_c
     return nothing
 end
 

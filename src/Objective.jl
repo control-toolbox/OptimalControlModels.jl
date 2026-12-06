@@ -14,7 +14,8 @@ import ..Basics: map_functions
 $(TYPEDEF)
 
 Abstract type of the terms of a cost. New terms (a cost at an interior time, for
-example) are new subtypes.
+example) are new subtypes; each implements `map_functions` (the term itself when it holds
+no callback).
 """
 abstract type AbstractObjectiveTerm end
 
@@ -61,7 +62,7 @@ map_functions(w, t::MayerTerm) = MayerTerm(w(t.g))
 map_functions(w, t::LagrangeTerm) = LagrangeTerm(w(t.f0))
 function map_functions(w, t::AbstractObjectiveTerm)
     throw(IncorrectArgument("map_functions has no method for the objective term $(typeof(t))";
-        suggestion="define map_functions(w, t::$(nameof(typeof(t))))",
+        suggestion="define map_functions(w, t::$(nameof(typeof(t)))), returning t itself if it holds no callback",
         context="map_functions"))
 end
 function map_functions(w, o::ObjectiveFunction)

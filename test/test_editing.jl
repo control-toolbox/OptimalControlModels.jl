@@ -148,4 +148,19 @@ struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration 
     @test_throws IncorrectArgument map_functions(Tagged, UnknownDeclaration())
     @test_throws IncorrectArgument map_functions(Tagged,
         OptimalControlModels.ObjectiveFunction(:min, (UnknownTerm(),)))
+    # all or nothing: a declaration without a method leaves the pre-model unchanged
+    pre = problem(:free_times).pre
+    dyn, labels = pre.dynamics, constraint_labels(pre)
+    pre.constraints[:unknown] = UnknownDeclaration()
+    @test_throws IncorrectArgument map_functions!(Tagged, pre)
+    @test pre.dynamics === dyn
+    @test !any(constraint(pre, l) isa NonlinearDeclaration && constraint(pre, l).f isa Tagged
+               for l in labels)
+    # no shared bounds with the declarations read before
+    pre = problem(:free_times).pre
+    old = [constraint(pre, l) for l in constraint_labels(pre)]
+    map_functions!(Tagged, pre)
+    for (l, d) in zip(constraint_labels(pre), old)
+        @test constraint(pre, l).lb !== d.lb && constraint(pre, l).lb == d.lb
+    end
 end

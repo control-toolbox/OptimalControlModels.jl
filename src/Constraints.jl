@@ -6,7 +6,8 @@ merging of box constraints.
 A kind is a type reached from its symbol by `constraint_kind(::Val{s})`. It implements
 the kind interface (`kind_symbol`, `accepted_keywords`, `declare`, `declaration_keywords`,
 `assemble`, `empty_block`, and optionally `requires`, `kind_issues`, `signature`;
-`show_math` in `Display`); core code never lists the kinds.
+`show_math` in `Display`); its declaration type implements `map_functions`. Core code
+never lists the kinds.
 """
 module Constraints
 
@@ -195,7 +196,10 @@ signature(::BoundaryConstraint) = EndpointShape()
 # Declarations
 # ---------------------------------------------------------------------------------------
 
-"Abstract type of the declaration of one constraint."
+"""
+Abstract type of the declaration of one constraint. A declaration type implements
+`map_functions` (a copy of the declaration when it holds no callback).
+"""
 abstract type AbstractConstraintDeclaration end
 
 """
@@ -239,11 +243,11 @@ end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
 
-map_functions(w, d::BoxDeclaration) = d
-map_functions(w, d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, w(d.f), d.lb, d.ub)
+map_functions(w, d::BoxDeclaration) = copy(d)
+map_functions(w, d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, w(d.f), copy(d.lb), copy(d.ub))
 function map_functions(w, d::AbstractConstraintDeclaration)
     throw(IncorrectArgument("map_functions has no method for the declaration $(typeof(d))";
-        suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
+        suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning copy(d) if it holds no callback",
         context="map_functions"))
 end
 

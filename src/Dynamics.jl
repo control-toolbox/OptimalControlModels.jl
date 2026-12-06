@@ -51,7 +51,7 @@ end
 $(TYPEDEF)
 
 Abstract type of the dynamics forms. A form implements `dynamics_parts`,
-`assemble_dynamics` and `dynamics_issues`; new forms (implicit dynamics, for example)
+`assemble_dynamics`, `dynamics_issues` and `map_functions`; new forms (implicit dynamics, for example)
 are new subtypes.
 """
 abstract type AbstractDynamics end
@@ -88,7 +88,7 @@ function map_functions(w, d::PartialDynamics)
 end
 function map_functions(w, d::AbstractDynamics)
     throw(IncorrectArgument("map_functions has no method for the dynamics form $(typeof(d))";
-        suggestion="define map_functions(w, d::$(nameof(typeof(d))))",
+        suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
         context="map_functions"))
 end
 
