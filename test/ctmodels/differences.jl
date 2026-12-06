@@ -92,3 +92,19 @@ end
     constraint!(pre, :state; rg=2, lb=big"0.1")
     @test eltype(lower_bounds(state_constraints_box(build(pre)))) == BigFloat
 end
+
+@testset "length of the variable given for a free time" begin
+    pre = PreModel()
+    variable!(pre, 2)
+    time!(pre; t0=0, indf=1)
+    state!(pre, 1)
+    dynamics!(pre, (r, t, x, u, v) -> (r[1] = x))
+    objective!(pre; mayer=(x0, xf, v) -> v[1])
+    time_dependence!(pre; autonomous=true)
+    ocp = build(pre)
+    @test final_time(ocp, [1.0, 2.0]) === 1.0
+    for v in ([1.0], [1.0, 2.0, 3.0], 1.0)
+        @test_throws IncorrectArgument final_time(ocp, v)
+    end
+    @test initial_time(ocp, [1.0]) === 0.0     # fixed: the variable is not read
+end
