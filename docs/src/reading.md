@@ -28,7 +28,7 @@ ocp = build(pre)
 
 ## Calling the callbacks
 
-Callbacks follow the conventions of the [specification](spec.md#callback-shapes):
+Callbacks follow the conventions of the [specification](spec.md#Callback-shapes):
 an argument of dimension 1 is a scalar, a larger one a vector, an absent one `nothing`.
 Here the state and the variable are scalars and the control is a vector:
 
