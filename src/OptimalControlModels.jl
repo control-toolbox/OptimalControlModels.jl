@@ -17,10 +17,16 @@ using OrderedCollections: OrderedDict
 include("Basics.jl")
 include("Arguments.jl")
 include("Times.jl")
+include("Dynamics.jl")
+include("Objective.jl")
+include("PreModels.jl")
 
 using .Basics
 using .Arguments
 using .Times
+using .Dynamics
+using .Objective
+using .PreModels
 
 # User API
 export Dimension, ctNumber
@@ -32,6 +38,9 @@ export ParameterDependence, WithParameter, NoParameter
 export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
     has_parameter
 export name, dimension, components
+export PreModel
+export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
+    definition!
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
@@ -40,5 +49,9 @@ export name, dimension, components
     check_names, argument_names
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
     is_free, time_index, initial_point, final_point, interior_points
+@compat public Dynamics, Objective, PreModels
+@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
+@compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
+@compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 
 end # module

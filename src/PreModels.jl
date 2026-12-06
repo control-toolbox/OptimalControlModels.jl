@@ -1,0 +1,463 @@
+"""
+The pre-model: a mutable description of a problem, written with setters and edited at
+any time, then frozen by `build`.
+"""
+module PreModels
+
+using DocStringExtensions
+using OrderedCollections: OrderedDict
+using ..Basics
+using ..Arguments
+using ..Times
+using ..Dynamics
+using ..Objective
+
+export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
+export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
+    definition!
+export is_declared, declared_names
+
+# ---------------------------------------------------------------------------------------
+# Definitions
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+Abstract type of an abstract definition of a problem (for instance an expression
+produced by a parser that targets the functional API). OCM stores it and never
+interprets it.
+"""
+abstract type AbstractDefinition end
+
+"No abstract definition."
+struct EmptyDefinition <: AbstractDefinition end
+
+"""
+$(TYPEDEF)
+
+An abstract definition given as a Julia expression.
+
+$(TYPEDFIELDS)
+"""
+struct ExpressionDefinition <: AbstractDefinition
+    "the expression"
+    expr::Expr
+end
+Base.:(==)(a::ExpressionDefinition, b::ExpressionDefinition) = a.expr == b.expr
+
+# ---------------------------------------------------------------------------------------
+# PreModel
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+Mutable description of an optimal control problem, written with the setters (`time!`,
+`state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`,
+`time_dependence!`, `definition!`) and frozen into a `Model` by `build`.
+
+$(TYPEDFIELDS)
+"""
+mutable struct PreModel
+    "time points (initial and final times)"
+    times::Union{Nothing,TimeRegistry}
+    "time argument"
+    time::Union{Nothing,TimeArgument}
+    "state"
+    state::Union{Nothing,StateArgument}
+    "control"
+    control::Union{Nothing,ControlArgument}
+    "variable"
+    variable::Union{Nothing,VariableArgument}
+    "extension arguments (after `v` in callbacks), by kind"
+    extensions::OrderedDict{Symbol,AbstractArgument}
+    "dynamics"
+    dynamics::Union{Nothing,AbstractDynamics}
+    "objective"
+    objective::Union{Nothing,ObjectiveFunction}
+    "constraint declarations, by label, in declaration order"
+    constraints::OrderedDict{Symbol,Any}
+    "time dependence"
+    time_dependence::Union{Nothing,TimeDependence}
+    "abstract definition"
+    definition::AbstractDefinition
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+A fresh, empty pre-model.
+"""
+function PreModel()
+    return PreModel(
+        nothing,
+        nothing,
+        nothing,
+        nothing,
+        nothing,
+        OrderedDict{Symbol,AbstractArgument}(),
+        nothing,
+        nothing,
+        OrderedDict{Symbol,Any}(),
+        nothing,
+        EmptyDefinition(),
+    )
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the part `what` of the pre-model is declared: `:time`, `:state`, `:control`,
+`:variable`, `:dynamics`, `:objective`, `:time_dependence`, `:definition`, or the kind
+symbol of an extension argument.
+"""
+function is_declared(pre::PreModel, what::Symbol)
+    what === :time && return !isnothing(pre.times)
+    what === :definition && return !(pre.definition isa EmptyDefinition)
+    what in (:state, :control, :variable, :dynamics, :objective, :time_dependence) &&
+        return !isnothing(getfield(pre, what))
+    return haskey(pre.extensions, what)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Names declared in the pre-model, as `name => origin` pairs, leaving out the declaration
+`except` (`:time`, `:state`, …), which is being replaced.
+"""
+function declared_names(pre::PreModel; except::Symbol=:none)
+    names = Pair{String,String}[]
+    if except !== :time && !isnothing(pre.time)
+        push!(names, name(pre.time) => "time")
+    end
+    for what in (:state, :control, :variable)
+        a = getfield(pre, what)
+        (what === except || isnothing(a)) && continue
+        for nm in argument_names(a)
+            push!(names, nm => string(what))
+        end
+    end
+    for (k, a) in pre.extensions
+        k === except && continue
+        for nm in argument_names(a)
+            push!(names, nm => string(k))
+        end
+    end
+    return names
+end
+
+# ---------------------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------------------
+
+function _check_once(pre::PreModel, what::Symbol, replace::Bool, setter::String)
+    if is_declared(pre, what) && !replace
+        throw(
+            PreconditionError(
+                "$what is already declared";
+                suggestion="call $setter with replace=true to replace it",
+                context=setter,
+            ),
+        )
+    end
+    return nothing
+end
+
+function _require(pre::PreModel, what::Symbol, setter::String, why::String)
+    if !is_declared(pre, what)
+        throw(
+            PreconditionError(
+                "$what must be declared before this call ($why)";
+                suggestion="call $(what)! first",
+                context=setter,
+            ),
+        )
+    end
+    return nothing
+end
+
+function _check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, setter::String)
+    # duplicates inside the new declaration
+    issues = check_names([nm => string(what) for nm in new])
+    isempty(issues) || throw(
+        IncorrectArgument(
+            first(issues).reason;
+            suggestion="give distinct names to the components",
+            context=setter,
+        ),
+    )
+    # clashes with what is already declared
+    taken = Dict(declared_names(pre; except=what))
+    for nm in new
+        if haskey(taken, nm)
+            throw(
+                IncorrectArgument(
+                    "name \"$nm\" is already used by the $(taken[nm])";
+                    suggestion="choose another name",
+                    context=setter,
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
+function _check_dimension(n, what::String, setter::String)
+    n isa Integer || throw(
+        IncorrectArgument("the dimension of the $what must be an integer"; context=setter)
+    )
+    n ≥ 1 || throw(
+        IncorrectArgument(
+            "the dimension of the $what must be at least 1, got $n";
+            suggestion="omit the $what instead of giving it dimension 0",
+            context=setter,
+        ),
+    )
+    return nothing
+end
+
+function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
+    _check_once(pre, what, replace, setter)
+    _check_dimension(n, string(what), setter)
+    nm = string(nm)
+    comps = isnothing(comps) ? default_components(nm, n) : string.(collect(comps))
+    length(comps) == n || throw(
+        IncorrectArgument(
+            "$(length(comps)) component names given for a $what of dimension $n";
+            suggestion="give one name per component",
+            context=setter,
+        ),
+    )
+    a = T(nm, comps)
+    _check_new_names(pre, argument_names(a), what, setter)
+    setfield!(pre, what, a)
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# Setters
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the state, of dimension `n ≥ 1`, name `name` and component names `components`
+(default `[name]` when `n == 1`, `[name₁, …, nameₙ]` otherwise).
+"""
+function state!(
+    pre::PreModel, n::Integer, name::Union{String,Symbol}="x", components=nothing;
+    replace::Bool=false,
+)
+    return _argument(StateArgument, pre, :state, n, name, components, replace, "state!")
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the control, of dimension `m ≥ 1`. A problem without control does not call
+this setter.
+"""
+function control!(
+    pre::PreModel, m::Integer, name::Union{String,Symbol}="u", components=nothing;
+    replace::Bool=false,
+)
+    return _argument(ControlArgument, pre, :control, m, name, components, replace, "control!")
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the variable (optimised, constant in time), of dimension `q ≥ 1`. A problem
+without variable does not call this setter.
+"""
+function variable!(
+    pre::PreModel, q::Integer, name::Union{String,Symbol}="v", components=nothing;
+    replace::Bool=false,
+)
+    return _argument(
+        VariableArgument, pre, :variable, q, name, components, replace, "variable!"
+    )
+end
+
+function _time_point(pre, nm, value, index, which, setter)
+    if isnothing(value) == isnothing(index)
+        throw(
+            IncorrectArgument(
+                "give exactly one of t$which (fixed) and ind$which (free)";
+                context=setter,
+            ),
+        )
+    end
+    if !isnothing(value)
+        value isa Real || throw(IncorrectArgument("t$which must be a real number"; context=setter))
+        isfinite(value) || throw(IncorrectArgument("t$which must be finite"; context=setter))
+        return FixedTime(nm, float(value))
+    end
+    _require(pre, :variable, setter, "a free time is a component of the variable")
+    q = dimension(pre.variable)
+    index isa Integer && 1 ≤ index ≤ q || throw(
+        IncorrectArgument(
+            "ind$which = $index is not an index of the variable, of dimension $q";
+            context=setter,
+        ),
+    )
+    return FreeTime(nm, Int(index))
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the initial and final times. Give exactly one of `t0` (fixed initial time) and
+`ind0` (index in the variable of a free initial time), and exactly one of `tf` and
+`indf`. A free time requires the variable to be declared first.
+"""
+function time!(
+    pre::PreModel;
+    t0=nothing,
+    tf=nothing,
+    ind0=nothing,
+    indf=nothing,
+    time_name::Union{String,Symbol}="t",
+    replace::Bool=false,
+)
+    setter = "time!"
+    _check_once(pre, :time, replace, setter)
+    p0 = _time_point(pre, "t0", t0, ind0, "0", setter)
+    pf = _time_point(pre, "tf", tf, indf, "f", setter)
+    if p0 isa FixedTime && pf isa FixedTime && !(p0.value < pf.value)
+        throw(IncorrectArgument("t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter))
+    end
+    if p0 isa FreeTime && pf isa FreeTime && p0.index == pf.index
+        throw(IncorrectArgument("ind0 and indf must differ"; context=setter))
+    end
+    tn = string(time_name)
+    _check_new_names(pre, [tn], :time, setter)
+    pre.times = TimeRegistry(p0, pf)
+    pre.time = TimeArgument(tn)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the full dynamics: `f!(dx, t, x, u, v)` writes ``f(t, x, u, v)`` into `dx`.
+"""
+function dynamics!(pre::PreModel, f!; replace::Bool=false)
+    _check_once(pre, :dynamics, replace, "dynamics!")
+    pre.dynamics = FullDynamics(f!)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the dynamics on the rows `rg` (a unit range, or an integer `i` for `i:i`):
+`f!(dx, t, x, u, v)` writes these rows into `dx`, of length `length(rg)`. The pieces must
+not overlap, and must cover `1:n` at build. Requires the state.
+"""
+function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false)
+    setter = "dynamics!"
+    _require(pre, :state, setter, "the rows are checked against its dimension")
+    r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
+    n = dimension(pre.state)
+    isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
+    (first(r) ≥ 1 && last(r) ≤ n) || throw(
+        IncorrectArgument("rows $r are outside 1:$n"; context=setter)
+    )
+    if pre.dynamics isa FullDynamics
+        replace || throw(
+            PreconditionError(
+                "full dynamics is already declared";
+                suggestion="call with replace=true to discard it and start a partial definition",
+                context=setter,
+            ),
+        )
+        pre.dynamics = PartialDynamics()
+    elseif isnothing(pre.dynamics)
+        pre.dynamics = PartialDynamics()
+    end
+    parts = pre.dynamics.parts
+    k = findfirst(p -> first(p) == r, parts)
+    if !isnothing(k)
+        replace || throw(
+            PreconditionError(
+                "dynamics on rows $r is already declared";
+                suggestion="call with replace=true to replace it",
+                context=setter,
+            ),
+        )
+        parts[k] = r => f!
+        return nothing
+    end
+    for (s, _) in parts
+        isempty(intersect(s, r)) || throw(
+            IncorrectArgument(
+                "rows $r overlap rows $s, already declared";
+                suggestion="declare disjoint pieces",
+                context=setter,
+            ),
+        )
+    end
+    push!(parts, r => f!)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the objective: `criterion` is `:min` or `:max`; `mayer` is `g(x0, xf, v)` and
+`lagrange` is `f0(t, x, u, v)`, both with a scalar value. At least one is given; both
+give a Bolza cost.
+"""
+function objective!(
+    pre::PreModel, criterion::Symbol=:min; mayer=nothing, lagrange=nothing,
+    replace::Bool=false,
+)
+    setter = "objective!"
+    _check_once(pre, :objective, replace, setter)
+    criterion in (:min, :max) || throw(
+        IncorrectArgument("criterion must be :min or :max, got :$criterion"; context=setter)
+    )
+    isnothing(mayer) && isnothing(lagrange) && throw(
+        IncorrectArgument(
+            "no cost given";
+            suggestion="give mayer, lagrange, or both",
+            context=setter,
+        ),
+    )
+    ts = (
+        (isnothing(mayer) ? () : (MayerTerm(mayer),))...,
+        (isnothing(lagrange) ? () : (LagrangeTerm(lagrange),))...,
+    )
+    pre.objective = ObjectiveFunction(criterion, ts)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare whether the problem is autonomous. Required before `build`, with no default.
+"""
+function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
+    _check_once(pre, :time_dependence, replace, "time_dependence!")
+    pre.time_dependence = autonomous ? Autonomous() : NonAutonomous()
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Store an abstract definition of the problem. An `Expr` is wrapped in an
+`ExpressionDefinition`.
+"""
+function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
+    _check_once(pre, :definition, replace, "definition!")
+    pre.definition = d
+    return nothing
+end
+function definition!(pre::PreModel, ex::Expr; replace::Bool=false)
+    return definition!(pre, ExpressionDefinition(ex); replace=replace)
+end
+
+end # module

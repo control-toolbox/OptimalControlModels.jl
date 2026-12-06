@@ -5,10 +5,17 @@ using Aqua
 
 const OCM = OptimalControlModels
 
+# allocations of a call, measured after a warm-up call, in a function (not global scope)
+function allocs(f, args...)
+    f(args...)
+    return @allocated f(args...)
+end
+
 @testset "OptimalControlModels" begin
     @testset "Basics" include("test_basics.jl")
     @testset "Arguments" include("test_arguments.jl")
     @testset "Times" include("test_times.jl")
+    @testset "Setters" include("test_setters.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end

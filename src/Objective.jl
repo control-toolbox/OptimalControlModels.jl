@@ -1,0 +1,85 @@
+"""
+Objective: a criterion and a set of terms (Mayer, Lagrange; new terms later).
+"""
+module Objective
+
+using DocStringExtensions
+using ..Basics
+
+export AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction
+export criterion, terms, find_term, has_term
+
+"""
+$(TYPEDEF)
+
+Abstract type of the terms of a cost. New terms (a cost at an interior time, for
+example) are new subtypes.
+"""
+abstract type AbstractObjectiveTerm end
+
+"""
+$(TYPEDEF)
+
+Mayer term ``g(x_0, x_f, v)``, endpoint shape, scalar value.
+
+$(TYPEDFIELDS)
+"""
+struct MayerTerm{F} <: AbstractObjectiveTerm
+    "function `g(x0, xf, v)`"
+    g::F
+end
+
+"""
+$(TYPEDEF)
+
+Lagrange term ``\\int f^0(t, x, u, v)\\,\\mathrm{d}t``, path shape, scalar value.
+
+$(TYPEDFIELDS)
+"""
+struct LagrangeTerm{F} <: AbstractObjectiveTerm
+    "integrand `f0(t, x, u, v)`"
+    f0::F
+end
+
+"""
+$(TYPEDEF)
+
+Objective of a problem: the criterion (`:min` or `:max`) and the terms of the cost, a
+tuple so that finding a term is type-stable.
+
+$(TYPEDFIELDS)
+"""
+struct ObjectiveFunction{T<:Tuple}
+    "`:min` or `:max`"
+    criterion::Symbol
+    "terms of the cost"
+    terms::T
+end
+
+"Criterion of the objective, `:min` or `:max`."
+criterion(o::ObjectiveFunction) = o.criterion
+"Terms of the objective."
+terms(o::ObjectiveFunction) = o.terms
+
+@inline _find(::Type, ::Tuple{}) = nothing
+@inline _find(::Type{T}, t::Tuple) where {T} = first(t) isa T ? first(t) : _find(T, Base.tail(t))
+
+"""
+$(TYPEDSIGNATURES)
+
+The first term of type `T` of the objective, or `nothing`.
+"""
+find_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm} = _find(T, o.terms)
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the objective has a term of type `T`.
+"""
+has_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm} = !isnothing(find_term(o, T))
+
+Base.:(==)(a::MayerTerm, b::MayerTerm) = a.g === b.g
+Base.:(==)(a::LagrangeTerm, b::LagrangeTerm) = a.f0 === b.f0
+Base.:(==)(a::ObjectiveFunction, b::ObjectiveFunction) = a.criterion == b.criterion && a.terms == b.terms
+
+end # module
