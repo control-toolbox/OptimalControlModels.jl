@@ -11,7 +11,7 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 ## 2026-12-06 (warning on merged boxes after an edit)
 
-- **Bug fixed (found by the review of #27).** `rebuild` and the editing functions on models report only the merges of boxes that the model did not have. A merge was identified by its kind and labels, so two labels already merged on one component were merged on another one without a warning. It is now identified by its kind, component and labels.
+- **Bug fixed (found by the review of #27).** `rebuild` and the editing functions on models report only the merges of boxes that the model did not have. A merge was identified by its kind and labels, so two labels already merged on one component were merged on another one without a warning. It is now identified by its kind, component and labels; a merge that loses a label is not a new one.
 
 ## 2026-12-06 (README, coverage, code style)
 

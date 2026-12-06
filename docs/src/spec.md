@@ -226,7 +226,7 @@ setter that needs a dimension to check its input requires the argument that carr
 6. **Merging of box constraints.** Several box constraints of the same kind may bound the
    same component. At `build`, their bounds are intersected and a warning is issued
    (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,
-   do not warn again); every declaring label is kept, as an alias of the merged row.
+   warn only of the merges that the model did not have); every declaring label is kept, as an alias of the merged row.
    `rows(block, label)` follows the order of the declaration of the label. An empty
    intersection (a lower bound above an upper bound) is an inconsistency of the model.
 
