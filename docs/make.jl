@@ -18,6 +18,24 @@ DocMeta.setdocmeta!(
 
 repo_url = "github.com/control-toolbox/OptimalControlModels.jl"
 
+# API reference: one section per submodule, generated so that a new submodule is covered
+# without editing the page (docs/src/api.md is git-ignored).
+const OCM = OptimalControlModels
+submodules = [
+    getfield(OCM, s) for s in names(OCM; all=true) if
+    isdefined(OCM, s) && getfield(OCM, s) isa Module && getfield(OCM, s) !== OCM &&
+    parentmodule(getfield(OCM, s)) === OCM
+]
+sort!(submodules; by=m -> findfirst(==(nameof(m)), names(OCM; all=true)))
+open(joinpath(@__DIR__, "src", "api.md"), "w") do io
+    println(io, "# API reference\n")
+    println(io, "```@docs\nOptimalControlModels\n```\n")
+    for m in submodules
+        println(io, "## ", nameof(m), "\n")
+        println(io, "```@autodocs\nModules = [OptimalControlModels.", nameof(m), "]\n```\n")
+    end
+end
+
 # Where the site is deployed, decided once, so that DocumenterVitepress builds for the
 # base that `deploydocs` will use. A pull request deploys a preview only when
 # DOCUMENTER_PUSH_PREVIEW is set to "true".
@@ -38,7 +56,7 @@ makedocs(;
     draft=draft,
     remotes=nothing,
     sitename="OptimalControlModels.jl",
-    modules=[OptimalControlModels],
+    modules=[OptimalControlModels; submodules],
     format=DocumenterVitepress.MarkdownVitepress(;
         repo=repo_url,
         devbranch="main",
