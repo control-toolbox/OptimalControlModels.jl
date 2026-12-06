@@ -27,15 +27,16 @@ struct Stacked{R<:Tuple,F<:Tuple}
     fs::F
 end
 
-# `Vararg{Any,N}` forces specialisation on the arguments, which a plain `args...` only
-# passed through would not get, and which the absence of allocation needs.
-@inline _call_pieces(::Tuple{}, ::Tuple{}, buf, args::Vararg{Any,N}) where {N} = nothing
-@inline function _call_pieces(ranges::Tuple, fs::Tuple, buf, args::Vararg{Any,N}) where {N}
-    first(fs)(view(buf, first(ranges)), args...)
-    return _call_pieces(Base.tail(ranges), Base.tail(fs), buf, args...)
+# The calls are unrolled: a recursion on `Base.tail` stops being inlined beyond 32
+# pieces, and then allocates and compiles slowly. `Vararg{Any,K}` forces specialisation
+# on the arguments, which a plain `args...` only passed through would not get.
+@generated function (s::Stacked{R,F})(buf, args::Vararg{Any,K}) where {R,F,K}
+    calls = [:(s.fs[$k](view(buf, s.ranges[$k]), args...)) for k in 1:fieldcount(F)]
+    return quote
+        $(calls...)
+        return nothing
+    end
 end
-
-(s::Stacked)(buf, args::Vararg{Any,N}) where {N} = _call_pieces(s.ranges, s.fs, buf, args...)
 
 """
 $(TYPEDEF)

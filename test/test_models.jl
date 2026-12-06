@@ -170,3 +170,26 @@ end
     @test constraint(ocp, :v_box).ub == [0.1]
     @test build_quiet(PreModel(ocp)) == ocp
 end
+
+@testset "review v0.1.0: allocations of the block getters and of Stacked" begin
+    ocp = build_quiet(problem(:double_integrator_energy).pre)
+    @test !has_constraints(ocp, :path)
+    getblk(ocp) = path_constraints_nl(ocp)
+    getdim(ocp) = dim_constraints(ocp, :path)
+    getdimbox(ocp) = dim_state_constraints_box(ocp)
+    @test @inferred(getdim(ocp)) == 0
+    @test @inferred(getdimbox(ocp)) == 0
+    @test allocs(getblk, ocp) == 0
+    @test allocs(getdim, ocp) == 0
+    @test allocs(getdimbox, ocp) == 0
+    @test path_constraints_nl(ocp) === path_constraints_nl(ocp)
+    @test_throws IncorrectArgument dim_constraints(ocp, :mixed)
+    # Stacked beyond 32 pieces: unrolled, no allocation
+    N = 40
+    fs = Tuple((v, t, x) -> (v[1] = k * x; nothing) for k in 1:N)
+    S = OptimalControlModels.Dynamics.Stacked(Tuple(k:k for k in 1:N), fs)
+    buf = zeros(N)
+    S(buf, 0.0, 2.0)
+    @test buf == 2.0 .* (1:N)
+    @test allocs(S, buf, 0.0, 2.0) == 0
+end

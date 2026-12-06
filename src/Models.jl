@@ -467,19 +467,15 @@ The block of kind `kind`; an empty block of dimension 0 when the kind is absent.
     return haskey(ocp.constraints, kind) ? getfield(ocp.constraints, kind) : _empty_block(Val(kind))
 end
 
-function _empty_block(::Val{k}) where {k}
-    hasmethod(constraint_kind, Tuple{Val{k}}) || throw(
-        IncorrectArgument(
-            "unknown constraint kind :$k";
-            suggestion="use one of the known kinds: " * join(":" .* string.(known_kinds()), ", "),
-            context="constraint_block",
-        ),
-    )
-    return empty_block(constraint_kind(Val(k)))
-end
+# `constraint_kind` throws for an unknown symbol; with a constant symbol it folds.
+@inline _empty_block(v::Val) = empty_block(constraint_kind(v))
 
 "Dimension of the constraints of kind `kind` (0 when absent)."
-dim_constraints(ocp::Model, kind::Symbol) = dimension(constraint_block(ocp, kind))
+@inline function dim_constraints(ocp::Model, kind::Symbol)
+    haskey(ocp.constraints, kind) && return dimension(getfield(ocp.constraints, kind))
+    constraint_kind(Val(kind))   # an unknown kind throws
+    return 0
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -512,7 +508,7 @@ for (f, k) in (
         "The block of `:$($(QuoteNode(k)))` constraints (empty when absent)."
         $f(ocp::Model) = constraint_block(ocp, $(QuoteNode(k)))
         "The dimension of the `:$($(QuoteNode(k)))` constraints (0 when absent)."
-        $dimf(ocp::Model) = dimension($f(ocp))
+        $dimf(ocp::Model) = dim_constraints(ocp, $(QuoteNode(k)))
     end
 end
 

@@ -95,16 +95,20 @@ function known_kinds()
     return sort!(ks)
 end
 
-function constraint_kind(s::Symbol)
-    hasmethod(constraint_kind, Tuple{Val{s}}) || throw(
+# Unknown symbols: the fallback throws (more specific methods win). Its parameter is a
+# type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
+# symbol, where `hasmethod` cost a run-time call.
+function constraint_kind(::Val{s}) where {s}
+    throw(
         IncorrectArgument(
             "unknown constraint kind :$s";
             suggestion="use one of the known kinds: " * join(":" .* string.(known_kinds()), ", "),
-            context="constraint!",
+            context="constraint kind",
         ),
     )
-    return constraint_kind(Val(s))
 end
+
+constraint_kind(s::Symbol) = constraint_kind(Val(s))
 
 """
     kind_symbol(kind)
@@ -480,14 +484,27 @@ dimension(b::AbstractConstraintBlock) = length(b.lb)
 The block of a kind with no constraint, of dimension 0.
 """
 function empty_block end
-function empty_block(kind::AbstractBoxKind)
-    return BoxBlock(kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}())
+empty_block(kind::AbstractBoxKind) = _empty_box(kind)
+empty_block(kind::AbstractNonlinearKind) = _empty_nonlinear(kind)
+
+# One block per singleton kind, built once: getters of an absent kind then return a
+# constant (blocks are read-only by contract) instead of allocating at each call.
+@generated function _empty_box(kind::K) where {K<:AbstractBoxKind}
+    isdefined(K, :instance) || return :(_new_empty_box(kind))
+    return QuoteNode(_new_empty_box(K.instance))
 end
-function empty_block(kind::AbstractNonlinearKind)
+_new_empty_box(kind) = BoxBlock(kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}())
+
+@generated function _empty_nonlinear(kind::K) where {K<:AbstractNonlinearKind}
+    isdefined(K, :instance) || return :(_new_empty_nonlinear(kind))
+    return QuoteNode(_new_empty_nonlinear(K.instance))
+end
+function _new_empty_nonlinear(kind)
     return NonlinearBlock(
         kind, Stacked((), ()), Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
     )
 end
+
 
 _eltype(decls) = isempty(decls) ? Float64 : promote_type((eltype(last(d).lb) for d in decls)...)
 
