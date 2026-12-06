@@ -1,6 +1,11 @@
 using OptimalControlModels.Arguments:
-    AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument,
-    default_components, check_names,
+    AbstractArgument,
+    TimeArgument,
+    StateArgument,
+    ControlArgument,
+    VariableArgument,
+    default_components,
+    check_names,
     argument_names
 
 @testset "default components" begin
@@ -16,7 +21,7 @@ end
     @test t isa AbstractArgument
     @test name(t) == "t" && dimension(t) == 1 && components(t) == ("t",)
     x = StateArgument("x", ["q", "p"])
-    @test name(x) == "x" && dimension(x) == 2 && components(x) == ("q", "p",)
+    @test name(x) == "x" && dimension(x) == 2 && components(x) == ("q", "p")
     @test x == StateArgument("x", ["q", "p"])
     @test x != StateArgument("y", ["q", "p"])
     u = ControlArgument("u", ["u"])

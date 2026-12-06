@@ -9,10 +9,12 @@ function tl_pre()
     time_point!(pre, "τ"; ind=2)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
     constraint!(pre, :state; rg=2:-1:1, lb=[30, 20], label=:c)
-    constraint!(pre, :path; f=(val, t, x, u, v) -> (val[1] = u; nothing), lb=-1, ub=1, label=:p)
+    constraint!(
+        pre, :path; f=(val, t, x, u, v) -> (val[1]=u; nothing), lb=-1, ub=1, label=:p
+    )
     time_dependence!(pre; autonomous=true)
     return pre
 end
@@ -47,9 +49,22 @@ end
     nd(o) = (state_dimension(o), control_dimension(o), variable_dimension(o))
     @test @inferred(nd(ocp)) == (2, 1, 2)
     # the consumer of the review: scalar when the dimension is 1, built type-stably
-    arg(X, d::Int) = d == 0 ? nothing : d == 1 ? X[1] : X
+    arg(X, d::Int) =
+        if d == 0
+            nothing
+        elseif d == 1
+            X[1]
+        else
+            X
+        end
     function rhs!(dx, o, t, X, U, V)
-        dynamics(o)(dx, t, arg(X, state_dimension(o)), arg(U, control_dimension(o)), arg(V, variable_dimension(o)))
+        dynamics(o)(
+            dx,
+            t,
+            arg(X, state_dimension(o)),
+            arg(U, control_dimension(o)),
+            arg(V, variable_dimension(o)),
+        )
         return nothing
     end
     dx, X, U, V = zeros(2), [1.0, 2.0], [3.0], [1.0, 0.5]
@@ -77,11 +92,14 @@ end
     ocp = build(tl_pre())
     @test_throws MethodError push!(components(state(ocp)), "z")
     @test state_dimension(ocp) == 2
-    sc = state_components(ocp); push!(sc, "z")
+    sc = state_components(ocp)
+    push!(sc, "z")
     @test state_components(ocp) == ["x₁", "x₂"]
     ex = :(a + b)
-    pre = tl_pre(); definition!(pre, ex)
-    ocp = build(pre); h = hash(ocp)
+    pre = tl_pre()
+    definition!(pre, ex)
+    ocp = build(pre)
+    h = hash(ocp)
     push!(ex.args, :c)
     @test hash(ocp) == h && definition(ocp).expr == :(a + b)
 end
@@ -89,20 +107,30 @@ end
 @testset "review of PR #17" begin
     # definitions given as objects are copied too, and getters hand out copies
     ex = :(a + b)
-    pre = tl_pre(); definition!(pre, OCM.ExpressionDefinition(ex))
-    ocp = build(pre); h = hash(ocp)
-    push!(ex.args, :c); push!(definition(ocp).expr.args, :z)
+    pre = tl_pre()
+    definition!(pre, OCM.ExpressionDefinition(ex))
+    ocp = build(pre)
+    h = hash(ocp)
+    push!(ex.args, :c)
+    push!(definition(ocp).expr.args, :z)
     @test hash(ocp) == h && definition(ocp).expr == :(a + b)
     # the registry checks its points
-    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("s0", 0.0), OCM.FixedTime("tf", 1.0))
-    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (m=0.5,))
-    @test_throws IncorrectArgument OCM.TimeRegistry(OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (a=OCM.FixedTime("b", 0.5),))
+    @test_throws IncorrectArgument OCM.TimeRegistry(
+        OCM.FixedTime("s0", 0.0), OCM.FixedTime("tf", 1.0)
+    )
+    @test_throws IncorrectArgument OCM.TimeRegistry(
+        OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (m=0.5,)
+    )
+    @test_throws IncorrectArgument OCM.TimeRegistry(
+        OCM.FixedTime("t0", 0.0), OCM.FixedTime("tf", 1.0), (a=OCM.FixedTime("b", 0.5),)
+    )
     # time! with replace checks the interior points kept
     pre = tl_pre()
     @test_throws IncorrectArgument time!(pre; t0=0, indf=2, replace=true)       # τ uses index 2
-    pre = PreModel(); time!(pre; t0=0, tf=1); time_point!(pre, :m; t=0.5)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    time_point!(pre, :m; t=0.5)
     @test_throws IncorrectArgument time!(pre; t0=0, tf=0.2, replace=true)
     time!(pre; t0=0, tf=2, replace=true)
     @test time_point(pre, :m) == OCM.FixedTime("m", 0.5)
 end
-

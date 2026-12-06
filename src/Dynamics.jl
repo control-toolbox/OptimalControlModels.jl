@@ -28,7 +28,8 @@ struct Stacked{R<:Tuple,F<:Tuple}
     function Stacked(ranges::R, fs::F) where {R<:Tuple,F<:Tuple}
         length(ranges) == length(fs) || throw(
             IncorrectArgument(
-                "$(length(ranges)) ranges for $(length(fs)) functions"; context="Stacked"
+                "$(length(ranges)) ranges for $(length(fs)) functions";
+                context="Stacked",
             ),
         )
         return new{R,F}(ranges, fs)
@@ -114,7 +115,14 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
     covered = zeros(Int, n)
     for (rg, _) in d.parts
         if isempty(rg)
-            push!(issues, Issue("dynamics piece on the empty range $rg"; suggestion="remove it", context="dynamics"))
+            push!(
+                issues,
+                Issue(
+                    "dynamics piece on the empty range $rg";
+                    suggestion="remove it",
+                    context="dynamics",
+                ),
+            )
             continue
         end
         if first(rg) < 1 || last(rg) > n

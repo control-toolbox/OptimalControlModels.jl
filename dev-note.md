@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (README, coverage, code style)
+
+- **README on the model of OptimalControl.jl (jb, 2026-12-06).** Same table of badges and sections. Left out until there is something behind them: the stable documentation, the package evaluation and the downloads (added with the registration of v0.1.0), the citation (no DOI).
+- **Coverage and code style in CI, standalone.** `Coverage.yml` sends the coverage to Codecov; the job "Code style (Blue)" of `CI.yml` fails when the code is not formatted. Rejected: the shared workflows of CTActions, as for CompatHelper (the package stays independent); their formatter opens a pull request every day instead of checking each one.
+- **The whole code is formatted once**, in a commit of its own, with JuliaFormatter 2.14.12. `.JuliaFormatter.toml` gave the Blue style from the start, without a check.
+
 ## 2026-12-06 (coverage of CTModels)
 
 - **Request (jb, 2026-12-06).** Check that OCM covers the API, types and contracts of CTModels, say what is lost, and port its functional tests as an additional coverage (for instance the name validation).

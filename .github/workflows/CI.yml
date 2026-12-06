@@ -53,6 +53,26 @@ jobs:
       - name: JET
         run: julia -e 'using Pkg; Pkg.activate(temp=true); Pkg.develop(path=pwd()); Pkg.add("JET"); include("test/jet.jl")'
 
+  format:
+    name: Code style (Blue)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      # The style is in .JuliaFormatter.toml. The version is fixed: another one can format
+      # differently. To format: the same command, without the last line.
+      - name: JuliaFormatter
+        run: |
+          julia -e 'using Pkg; Pkg.activate(temp=true); Pkg.add(name="JuliaFormatter", version="2.14.12"); using JuliaFormatter; format(".")'
+          git diff --exit-code
+
   downgrade:
     name: Downgrade - Julia 1.10
     runs-on: ubuntu-latest
