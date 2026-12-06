@@ -379,6 +379,11 @@ function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}
         pre.dynamics = PartialDynamics()
     end
     parts = pre.dynamics.parts
+    if replace
+        # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
+        # overlapping r are dropped, so that a partial definition can always be repaired
+        filter!(p -> first(p) == r || (last(first(p)) ≤ n && isempty(intersect(first(p), r))), parts)
+    end
     k = findfirst(p -> first(p) == r, parts)
     if !isnothing(k)
         replace || throw(

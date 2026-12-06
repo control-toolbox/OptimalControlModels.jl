@@ -50,8 +50,11 @@ export time!, state!, control!, variable!, dynamics!, objective!, time_dependenc
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
     is_free, time_index, initial_point, final_point, interior_points
 @compat public Dynamics, Objective, PreModels
-@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
-@compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
+@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked, dynamics_parts,
+    assemble_dynamics, dynamics_issues
+@compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction, find_term,
+    has_term, terms
+@compat public is_declared, declared_names
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 
 end # module

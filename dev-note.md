@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (code review of PR #3, phase 3)
+
+- **Partial dynamics with `replace=true`** drops the full dynamics, the pieces that overlap the new range and the pieces outside `1:n`. Reason: after a state dimension shrinks, the stale pieces could otherwise not be removed (no remove operation, and `dynamics!` refused the overlap). Rejected: a separate `remove_dynamics!` setter (one more setter for a rare case). Spec rule 4 of § Setters updated.
+- Extension functions of the dynamics forms and cost terms (`dynamics_parts`, `assemble_dynamics`, `dynamics_issues`, `find_term`, `has_term`, `terms`, …) declared `public`, as PLAN §6 asks.
+
 ## 2026-12-06 (after PR #1)
 
 - **PR #1 merged** (jb's go, 01:10). Phase 1 exit criterion (spec reviewed by jb) met.
