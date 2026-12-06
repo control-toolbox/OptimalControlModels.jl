@@ -1,0 +1,37 @@
+Optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = tf (free)
+  state      x(t) ∈ R³, components r, v, m
+  control    u(t) ∈ R
+  variable   tf ∈ R
+  objective  maximise g(x(t0), x(tf), tf)
+  dynamics   dx/dt = f(t, x(t), u(t), tf)
+  constraints
+    boundary (4 rows)
+      :endpoints  b(x(t0), x(tf), tf)[1:4] = [1.0, 0.0, 1.0, 0.6]
+    state (3 rows)
+      :r_min  1.0 ≤ r(t)
+      :v_box  0.0 ≤ v(t) ≤ 0.1
+      :m_box  0.6 ≤ m(t) ≤ 1.0
+    control (1 row)
+      :u_box  0.0 ≤ u(t) ≤ 1.0
+    variable (1 row)
+      :tf_min  0.01 ≤ tf
+
+Model(n = 3, m = 1, q = 1, 6 constraints)
+
+Pre-model of an optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = tf (free)
+  state      x(t) ∈ R³, components r, v, m
+  control    u(t) ∈ R
+  variable   tf ∈ R
+  objective  maximise g(x(t0), x(tf), tf)
+  dynamics   dx/dt = f(t, x(t), u(t), tf)
+  constraints
+    :endpoints  boundary, nonlinear, · = [1.0, 0.0, 1.0, 0.6]
+    :r_min      state, components 1:1, 1.0 ≤ ·
+    :v_box      state, components 2:2, 0.0 ≤ · ≤ 0.1
+    :m_box      state, components 3:3, 0.6 ≤ · ≤ 1.0
+    :u_box      control, all components, 0.0 ≤ · ≤ 1.0
+    :tf_min     variable, all components, 0.01 ≤ ·
+
+PreModel(6 constraints)

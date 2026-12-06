@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (code review of PR #7, phase 7)
+
+- **Display goes through dispatched methods**, as PLAN §2.2 asks (core code never lists the members of a family): `term_text(term, …)` for cost terms, `declaration_text(d)` for declarations in a pre-model, `declaration_kind(d)`; extension arguments appear in the displayed callback signatures and in box constraints on them.
+- A label of a nonlinear block with several rows shows its rows in the stacked function, `c(…)[2:3]` (it showed `[2]`, read as a component). Partial dynamics in a pre-model show the rows still missing. Bounds print with `string` (no `1.0f0`).
+
 ## 2026-12-06 (code review of PR #6, phase 6)
 
 - **Editing operations in their own submodule `OCM.Editing`** (after `Models`, since the operations on built models need `build`). Rejected: `PreModels` as in PLAN §8. `update_constraint!` also takes `rg` (boxes) and `codim_f`. `PLAN.md` §4 and §8 updated.

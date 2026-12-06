@@ -23,6 +23,7 @@ include("PreModels.jl")
 include("Constraints.jl")
 include("Models.jl")
 include("Editing.jl")
+include("Display.jl")
 include("TestKit.jl")
 
 using .Basics
@@ -34,6 +35,8 @@ using .PreModels
 using .Constraints
 using .Models
 using .Editing
+using .Display
+using .Display: term_text, declaration_text
 
 # User API
 export Dimension, ctNumber
@@ -82,7 +85,8 @@ export definition, has_abstract_definition
     has_term, terms
 @compat public is_declared, declared_names
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
-@compat public Constraints, Models, Editing, TestKit
+@compat public Constraints, Models, Editing, Display, TestKit
+@compat public term_text, declaration_text
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,

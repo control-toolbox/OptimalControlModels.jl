@@ -1,0 +1,22 @@
+Optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R³, components x₁, x₂, x₃
+  control    u(t) ∈ R², components u₁, u₂
+  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
+  dynamics   dx/dt = f(t, x(t), u(t)), given on rows 1:2, 3
+  constraints
+    boundary (6 rows)
+      :boundary_1  b(x(t0), x(tf))[1:6] = [0.0, 0.0, 0.0, 1.0, 0.0, 1.0]
+
+Model(n = 3, m = 2, q = 0, 1 constraint)
+
+Pre-model of an optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R³, components x₁, x₂, x₃
+  control    u(t) ∈ R², components u₁, u₂
+  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
+  dynamics   dx/dt = f(t, x(t), u(t)), given on rows 1:2, 3
+  constraints
+    :boundary_1  boundary, nonlinear, · = [0.0, 0.0, 0.0, 1.0, 0.0, 1.0]
+
+PreModel(1 constraint)

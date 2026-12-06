@@ -1,0 +1,25 @@
+Optimal control problem (autonomous, control-free)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R
+  variable   a ∈ R
+  objective  minimise g(x(t0), x(tf), a)
+  dynamics   dx/dt = f(t, x(t), a)
+  constraints
+    boundary (1 row)
+      :boundary_1  b(x(t0), x(tf), a) = 1.0
+    variable (1 row)
+      :variable_1  -5.0 ≤ a ≤ 5.0
+
+Model(n = 1, m = 0, q = 1, 2 constraints)
+
+Pre-model of an optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R
+  variable   a ∈ R
+  objective  minimise g(x(t0), x(tf), a)
+  dynamics   dx/dt = f(t, x(t), a)
+  constraints
+    :boundary_1  boundary, nonlinear, · = 1.0
+    :variable_1  variable, all components, -5.0 ≤ · ≤ 5.0
+
+PreModel(2 constraints)

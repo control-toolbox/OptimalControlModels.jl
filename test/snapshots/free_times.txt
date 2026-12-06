@@ -1,0 +1,27 @@
+Optimal control problem (autonomous)
+  time       s ∈ [t0, tf], t0 = t0 (free), tf = tf (free)
+  state      y(s) ∈ R
+  control    c(s) ∈ R
+  variable   w ∈ R², components t0, tf
+  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(s, y(s), c(s), w) ds
+  dynamics   dy/ds = f(s, y(s), c(s), w)
+  constraints
+    boundary (2 rows)
+      :boundary_1  b(y(t0), y(tf), w)[1:2] = [0.0, 1.0]
+    variable (1 row)
+      :variable_1  0.1 ≤ tf ≤ 10.0
+
+Model(n = 1, m = 1, q = 2, 2 constraints)
+
+Pre-model of an optimal control problem (autonomous)
+  time       s ∈ [t0, tf], t0 = t0 (free), tf = tf (free)
+  state      y(s) ∈ R
+  control    c(s) ∈ R
+  variable   w ∈ R², components t0, tf
+  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(s, y(s), c(s), w) ds
+  dynamics   dy/ds = f(s, y(s), c(s), w)
+  constraints
+    :boundary_1  boundary, nonlinear, · = [0.0, 1.0]
+    :variable_1  variable, components 2:2, 0.1 ≤ · ≤ 10.0
+
+PreModel(2 constraints)
