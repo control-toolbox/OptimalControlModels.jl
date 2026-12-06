@@ -348,9 +348,9 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
     _require(pre, :time, setter, "time points are in the registry of time!")
     reg = pre.times::TimeRegistry
     nm = string(name)
-    interior = copy(interior_points(reg))
-    k = findfirst(p -> Times.name(p) == nm, interior)
-    isnothing(k) && throw(
+    interior = interior_points(reg)
+    s = Symbol(nm)
+    haskey(reg.interior, s) || throw(
         PreconditionError(
             "no interior time point \"$nm\"";
             suggestion=isempty(interior) ? "no interior time point is declared" :
@@ -358,8 +358,7 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
             context=setter,
         ),
     )
-    deleteat!(interior, k)
-    pre.times = TimeRegistry(initial_point(reg), final_point(reg), interior)
+    pre.times = Times._without_point(reg, s)
     return nothing
 end
 
@@ -373,7 +372,7 @@ function Base.copy(pre::PreModel)
     reg = pre.times
     d = pre.dynamics
     return PreModel(
-        isnothing(reg) ? nothing : TimeRegistry(initial_point(reg), final_point(reg), copy(interior_points(reg))),
+        reg,   # immutable
         pre.time,
         pre.state,
         pre.control,
@@ -482,8 +481,7 @@ function time!(
     tn = string(time_name)
     _check_new_names(pre, [tn], :time, setter)
     reg = pre.times
-    interior = reg isa TimeRegistry ? copy(interior_points(reg)) : AbstractTimePoint[]
-    pre.times = TimeRegistry(p0, pf, interior)
+    pre.times = TimeRegistry(p0, pf, reg isa TimeRegistry ? reg.interior : NamedTuple())
     pre.time = TimeArgument(tn)
     return nothing
 end
@@ -504,9 +502,7 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
     nm in (Times.name(initial_point(reg)), Times.name(final_point(reg))) && throw(
         IncorrectArgument("\"$nm\" is the name of the initial or final time"; suggestion="use time! to change it", context=setter)
     )
-    interior = copy(interior_points(reg))
-    k = findfirst(p -> Times.name(p) == nm, interior)
-    if !isnothing(k) && !replace
+    if haskey(reg.interior, Symbol(nm)) && !replace
         throw(PreconditionError("time point \"$nm\" is already declared"; suggestion="call with replace=true to redefine it", context=setter))
     end
     isnothing(t) == isnothing(ind) && throw(IncorrectArgument("give exactly one of t (fixed) and ind (free)"; context=setter))
@@ -529,8 +525,7 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
         end
         FreeTime(nm, Int(ind))
     end
-    isnothing(k) ? push!(interior, p) : (interior[k] = p)
-    pre.times = TimeRegistry(initial_point(reg), final_point(reg), interior)
+    pre.times = Times._with_point(reg, p)
     return nothing
 end
 
@@ -684,7 +679,7 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Store an abstract definition of the problem. An `Expr` is wrapped in an
+Store an abstract definition of the problem. An `Expr` is copied and wrapped in an
 `ExpressionDefinition`.
 """
 function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
@@ -693,7 +688,8 @@ function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
     return nothing
 end
 function definition!(pre::PreModel, ex::Expr; replace::Bool=false)
-    return definition!(pre, ExpressionDefinition(ex); replace=replace)
+    # a copy: the caller's expression may change afterwards, the model must not
+    return definition!(pre, ExpressionDefinition(deepcopy(ex)); replace=replace)
 end
 
 end # module

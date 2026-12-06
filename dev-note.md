@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (P4: type-level data; findings 10, 11, 12, 19)
+
+- **Interior time points (finding 10).** `TimeRegistry{P0,PF,I<:NamedTuple}`, interior points keyed by name; `interior_points` and `time_points` return tuples; `find_point(reg, s)` and `time_point(ocp, :τ)` are inferred for a constant symbol (the names `t0`, `tf` are reserved, so they are matched as literals). The setters rebuild the registry (`merge` keeps the position on replace, `structdiff` removes).
+- **Dimensions in types (finding 11, D-B).** `StateArgument{N}`, `ControlArgument{M}`, `VariableArgument{Q}`, components `NTuple{N,String}`; `dimension` is a constant, and `Model` has the state type as a parameter. The consumer of the review (scalar argument when the dimension is 1) allocates nothing on 1.10 and 1.13. `components(a)` is now a tuple; the `*_components(ocp)` getters still return a fresh `Vector{String}`.
+- **Block accessors (finding 12, D-D).** `lower_bounds`, `upper_bounds`, `row_labels`, `rows(b, label)`, `component_indices`, `block_function`, exported; `dimension(b) = length(lower_bounds(b))`. Defaults read the fields, so an extension block either has them or adds methods. Returned vectors are the block's own (no copy on a hot path), documented read-only.
+- **Shared mutable state (finding 19).** Components immutable (tuples); `definition!(pre, ::Expr)` stores a deep copy.
+
 ## 2026-12-06 (P3: reading and writing a pre-model, extension arguments; findings 3, 4, 27, 9)
 
 - **D-A undone (jb, 2026-12-06).** jb's answer to the review: names shared with other modellers (JuMP's `Model`, `name`, …) are not a concern: OCM starts from a blank page, does not track other modellers, and qualified names always resolve. Finding 9 is not a finding. `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components`, `arguments` are exported again, as in PLAN §6 originally. Rejected: keep them public only.

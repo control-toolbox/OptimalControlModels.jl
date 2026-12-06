@@ -40,7 +40,7 @@ struct DisplayNames
 end
 
 _nm(a, default) = isnothing(a) ? default : name(a)
-_cs(a) = isnothing(a) ? String[] : components(a)
+_cs(a) = isnothing(a) ? String[] : collect(String, components(a))
 
 function _names(time, times, state, control, variable, extensions=nothing)
     ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] :
@@ -55,7 +55,7 @@ function _names(time, times, state, control, variable, extensions=nothing)
         :variable => _nm(variable, "v"),
     )
     comps = Dict{Symbol,Vector{String}}(
-        (k => components(a) for (k, a) in ext)...,
+        (k => collect(String, components(a)) for (k, a) in ext)...,
         :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
     )
     timed = Dict{Symbol,Bool}(

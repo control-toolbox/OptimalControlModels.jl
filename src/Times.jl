@@ -1,6 +1,6 @@
 """
-Time points of a problem: the initial and final times, fixed or free, in a registry of
-named time points, open to interior times later.
+Time points of a problem: the initial and final times, fixed or free, and interior time
+points, in an immutable registry of named time points.
 """
 module Times
 
@@ -10,7 +10,7 @@ import ..Basics: name
 
 export AbstractTimePoint, FixedTime, FreeTime, TimeRegistry
 export time_value, is_fixed, is_free, time_index, initial_point, final_point,
-    interior_points
+    interior_points, find_point
 
 """
 $(TYPEDEF)
@@ -116,22 +116,42 @@ parameters, so that their getters are type-stable.
 
 $(TYPEDFIELDS)
 """
-struct TimeRegistry{P0<:AbstractTimePoint,PF<:AbstractTimePoint}
+struct TimeRegistry{P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
     "initial time"
     initial::P0
     "final time"
     final::PF
-    "interior time points, by name"
-    interior::Vector{AbstractTimePoint}
+    "interior time points, a `NamedTuple` keyed by name, in order of declaration"
+    interior::I
 end
-TimeRegistry(p0, pf) = TimeRegistry(p0, pf, AbstractTimePoint[])
+TimeRegistry(p0, pf) = TimeRegistry(p0, pf, NamedTuple())
 
 "Initial time point."
 initial_point(r::TimeRegistry) = r.initial
 "Final time point."
 final_point(r::TimeRegistry) = r.final
-"Interior time points."
-interior_points(r::TimeRegistry) = r.interior
+"Interior time points, a tuple in order of declaration."
+interior_points(r::TimeRegistry) = values(r.interior)
+
+"""
+$(TYPEDSIGNATURES)
+
+The time point named `s` (`:t0`, `:tf`, or an interior point), or `nothing`. With a
+constant symbol, the result is inferred (the points are type parameters).
+"""
+@inline function find_point(r::TimeRegistry, s::Symbol)
+    s === :t0 && return r.initial      # the names of the initial and final points are
+    s === :tf && return r.final        # fixed (time! reserves them)
+    return haskey(r.interior, s) ? getfield(r.interior, s) : nothing
+end
+
+# A registry with the interior point `p` added, or replacing the point of the same name
+# at its position.
+_with_point(r::TimeRegistry, p::AbstractTimePoint) =
+    TimeRegistry(r.initial, r.final, merge(r.interior, NamedTuple{(Symbol(name(p)),)}((p,))))
+# A registry without the interior point `s`.
+_without_point(r::TimeRegistry, s::Symbol) =
+    TimeRegistry(r.initial, r.final, Base.structdiff(r.interior, NamedTuple{(s,)}))
 
 Base.:(==)(a::FixedTime, b::FixedTime) = a.name == b.name && isequal(a.value, b.value)
 Base.:(==)(a::FreeTime, b::FreeTime) = a.name == b.name && a.index == b.index

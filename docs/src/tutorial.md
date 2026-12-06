@@ -93,7 +93,7 @@ ocp = build(pre)
 
 ```@example tour
 blk = state_constraints_box(ocp)
-blk.lb, blk.labels
+lower_bounds(blk), row_labels(blk)
 ```
 
 ```@example tour
