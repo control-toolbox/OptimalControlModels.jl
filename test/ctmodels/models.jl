@@ -232,6 +232,7 @@ end
     ocp = build(pre)
     t, x, u, v = 0.0, [0.25, 2.0], 0.5, [0.3, 0.7]
     @test (@inferred constraint_function(ocp, :p)(t, x, u, v)) === 0.75
+    @test (@inferred constraint_rows(ocp, :p))[1] === :path
     @test constraint_function(ocp, :bc)([1.0, 0.0], [3.0, 0.0], v) == [1.0, 3.0]
     @test constraint_function(ocp, :x)(t, x, u, v) == [2.0, 0.25]
     @test constraint_function(ocp, :u)(t, x, u, v) === 0.5

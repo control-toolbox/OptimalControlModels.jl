@@ -673,7 +673,9 @@ the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
 """
 function constraint_rows(ocp::Model, label::Symbol)
     b, r = _block_rows(ocp, label, "constraint_rows")
-    return (kind_symbol(block_kind(b)), b isa BoxBlock ? component_indices(b)[r] : copy(r))
+    kind = kind_symbol(block_kind(b))::Symbol
+    # a copy, of a type known to the compiler whatever the type of the block
+    return (kind, Vector{Int}(b isa BoxBlock ? component_indices(b)[r] : r)::Vector{Int})
 end
 
 """

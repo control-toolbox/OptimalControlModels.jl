@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (recap of the coverage of CTModels)
+
+- **Request (jb, 2026-12-06).** A full and honest recap in `legacy.md` of what is covered, with the count of everything, the reason of each test that does not pass, and what is new and better. jb also confirmed three differences: keywords equal to `nothing`, `variable!(pre, 0)`, and the rejected bounds, empty constraints, `ind0 == indf` and infinite times.
+- **Replay of the tests of CTModels.** Its 26 test files on the description of problems run unmodified on OCM, through a layer that translates names and forms: 873 assertions of 1312 pass, and each of the 439 others has its reason (`legacy.md`, §1). The scripts are in `test/ctmodels/replay`, so that the count can be made again; they are run by hand, and CTModels stays out of the dependencies, tests included.
+- **Found by the replay, and fixed.** The parts of a problem (arguments, times, objective, assembled functions) were displayed with the types of all their fields; they have a display on one line. The result of `constraint_rows` was not inferred.
+
 ## 2026-12-06 (features of CTModels restored; legacy.md)
 
 - **Decision of jb (2026-12-06).** A feature of CTModels is restored when it is better with it, never for legacy reasons alone; every difference in the description of problems is listed with its reason in `legacy.md`, which will also serve for CTParser.
