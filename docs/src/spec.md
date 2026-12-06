@@ -432,7 +432,7 @@ The five kinds of v0.1 are ordinary implementations of this interface; a new kin
 and needs no change to existing code. The method called `finalize` in the plan is named
 `assemble`, to avoid any confusion with `Base.finalize` ([D3](#decisions)).
 
-## Not in v0.1 {#not-in-v01}
+## [Not in v0.1](@id not-in-v01)
 
 The following are designed, so that adding them changes no existing code, but not
 implemented in the first release.

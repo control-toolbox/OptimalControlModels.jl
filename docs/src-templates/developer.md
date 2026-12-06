@@ -85,7 +85,7 @@ the name of the time point and a function `φ(xτ, v)`; a consumer reads it with
 
 ## Adding an argument kind: the parameter λ
 
-The parameter is designed but not implemented in v0.1 ([specification](spec.md#not-in-v01)).
+The parameter is designed but not implemented in v0.1 ([specification](@ref not-in-v01)).
 An argument kind is a subtype of `OptimalControlModels.Arguments.AbstractArgument`
 (`name`, `components`, `dimension`). Extension arguments are stored, in order, in
 `pre.extensions`, keyed by their kind symbol; they come after `v` in every callback, only
