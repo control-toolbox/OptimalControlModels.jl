@@ -13,7 +13,7 @@ module Constraints
 using DocStringExtensions
 using OrderedCollections: OrderedDict
 using ..Basics
-import ..Basics: dimension
+import ..Basics: dimension, map_functions
 using ..Arguments
 using ..Dynamics: Stacked
 using ..PreModels
@@ -238,6 +238,14 @@ struct NonlinearDeclaration{K<:AbstractNonlinearKind,F,T<:Real} <:
 end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
+
+map_functions(w, d::BoxDeclaration) = d
+map_functions(w, d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, w(d.f), d.lb, d.ub)
+function map_functions(w, d::AbstractConstraintDeclaration)
+    throw(IncorrectArgument("map_functions has no method for the declaration $(typeof(d))";
+        suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
+        context="map_functions"))
+end
 
 # Generic equality, hash and copy of declarations, field by field, so that a declaration
 # type of an extension gets them right without writing them. Fields are compared with

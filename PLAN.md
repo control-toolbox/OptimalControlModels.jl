@@ -46,7 +46,7 @@ Each argument is a subtype of `AbstractArgument`, with a name, component names a
 
 **Callback signatures.** Two shapes cover every callback: *path* `(t, x, u, v)` for the dynamics, the Lagrange integrand and path constraints; *endpoint* `(x0, xf, v)` for the Mayer cost and boundary constraints. The base slots (t, x, u, v) are always passed, absent ones as `nothing`.
 
-**Parameter λ (designed now, implemented later).** Extension arguments come after `v`, and only when declared: after `parameter!(pre, r)`, callbacks become `(t, x, u, v, λ)` and `(x0, xf, v, λ)`. Models without λ, and their callbacks, are unaffected because the slot does not exist. The getter `arguments(ocp)` returns the declared arguments in callback order, and `fix_parameter(ocp, λ̄)` returns the same problem with λ fixed to λ̄ (callbacks closed over λ̄), so a tool that ignores parameters can still treat a parametric model, for instance along a homotopy in λ.
+**Parameter λ (designed now, implemented later).** Extension arguments come after `v`, and only when declared: after `parameter!(pre, r)`, callbacks become `(t, x, u, v, λ)` and `(x0, xf, v, λ)`. Models without λ, and their callbacks, are unaffected because the slot does not exist. The getter `arguments(ocp)` returns the declared arguments in callback order, and `fix_parameter(ocp, λ̄)` returns the same problem with λ fixed to λ̄ (callbacks closed over λ̄, through the hook `map_functions`, see `dev-note.md`, 2026-12-06, finding 28), so a tool that ignores parameters can still treat a parametric model, for instance along a homotopy in λ.
 
 ### 3.2 Times
 

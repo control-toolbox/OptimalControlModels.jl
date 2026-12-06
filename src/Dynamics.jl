@@ -9,6 +9,7 @@ using ..Basics
 
 export AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 export dynamics_parts, assemble_dynamics, dynamics_issues
+import ..Basics: map_functions
 
 """
 $(TYPEDEF)
@@ -80,6 +81,16 @@ struct PartialDynamics <: AbstractDynamics
     parts::Vector{Pair{UnitRange{Int},Any}}
 end
 PartialDynamics() = PartialDynamics(Pair{UnitRange{Int},Any}[])
+
+map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
+function map_functions(w, d::PartialDynamics)
+    return PartialDynamics(Pair{UnitRange{Int},Any}[rg => w(f) for (rg, f) in d.parts])
+end
+function map_functions(w, d::AbstractDynamics)
+    throw(IncorrectArgument("map_functions has no method for the dynamics form $(typeof(d))";
+        suggestion="define map_functions(w, d::$(nameof(typeof(d))))",
+        context="map_functions"))
+end
 
 """
 $(TYPEDSIGNATURES)

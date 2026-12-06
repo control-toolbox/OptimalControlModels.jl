@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (after v0.1.0: finding 28, a hook on all callbacks)
+
+- **Decision (jb, 2026-12-06).** Findings 24, 25 and 28 of the Fable review are done after v0.1.0, on separate branches from `main`, merged only once v0.1.0 is registered; 28 first.
+- **`map_functions` (finding 28).** One generic `map_functions(w, x)` (in `Basics`, public): `x` with each callback `f` replaced by `w(f)`. Methods for `FullDynamics`, `PartialDynamics`, `MayerTerm`, `LagrangeTerm`, `ObjectiveFunction`, `NonlinearDeclaration`, and `BoxDeclaration` (itself: no callback); an extension adds its own (the interior-point example does). `map_functions!(w, pre)` maps the dynamics, the objective and every declaration in place (positions kept); `map_functions(w, ocp)` is `rebuild` of it. `fix_parameter` will be `rebuild` with `map_functions!` and the removal of the parameter. The fallbacks of `AbstractDynamics`, `AbstractObjectiveTerm` and `AbstractConstraintDeclaration` throw an `IncorrectArgument` naming the method to define. Rejected: a silent identity fallback (the finding is precisely that callbacks of other families are left untouched), and a fallback reading a field `f` (it assumes a layout the interface does not impose). The abstract definition is kept; the caller resets it with `definition!` when it no longer matches.
+
 ## 2026-12-06 (P7: docs, spec and release infrastructure; findings 29, 30, 31.2-31.5, 14)
 
 - **Spec (finding 29).** Once-only rule covers `time_point!` and `argument!` (once per name or key); `t0`, `tf` are fixed names; the list of build checks completed (interior times, shared free-time index, kind symbol clash, issues of extension kinds) and states that callbacks are not called; families are new subtypes with methods (only constraint kinds are registered under a symbol); `box_argument` in the interface table. Items 5-11 were fixed with the earlier groups.
