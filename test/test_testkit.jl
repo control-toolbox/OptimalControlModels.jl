@@ -25,7 +25,26 @@ end
     objective!(pre; mayer=(x0, xf, v) -> [xf])
     time_dependence!(pre; autonomous=true)
     issues = check_conventions(build(pre))
-    @test length(issues) == 3   # dynamics, its piece, Mayer
+    @test length(issues) == 2   # dynamics, Mayer
     @test any(occursin("Mayer cost does not return", i.reason) for i in issues)
     @test check_round_trip(build(pre))
+    # rows left unwritten; a buffer typed as Vector
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; nothing))
+    objective!(pre; mayer=(x0, xf, v) -> xf[1])
+    time_dependence!(pre; autonomous=true)
+    issues = check_conventions(build(pre))
+    @test length(issues) == 1 && occursin("unwritten", issues[1].reason)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    dynamics!(pre, 1, (dx::Vector{Float64}, t, x, u, v) -> (dx[1] = x[2]; nothing))
+    dynamics!(pre, 2, (dx, t, x, u, v) -> (dx[1] = 0; nothing))
+    objective!(pre; mayer=(x0, xf, v) -> xf[1])
+    time_dependence!(pre; autonomous=true)
+    ocp = build(pre)
+    @test !isempty(check_conventions(ocp))
+    @test length(check_getters(ocp, (build=1,))) == 1
 end

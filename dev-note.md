@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (code review of PR #8, phase 8)
+
+- `check_conventions` passes NaN-filled buffers as views (as `Stacked` does) and reports rows left unwritten; separate sample values for the initial and final states; a full dynamics is not checked twice.
+- The checkers return issues instead of throwing (`build` or the round trip failing); `check_getters` compares with `isequal`, reports the error message, and only calls exported functions that are not builders or editing operations (plus `n_dynamics_parts`).
+- **`Logging` (standard library) becomes a dependency** of the package, for `TestKit` to silence build warnings with the public API (it used `Base.CoreLogging`).
+
 ## 2026-12-06 (code review of PR #7, phase 7)
 
 - **Display goes through dispatched methods**, as PLAN §2.2 asks (core code never lists the members of a family): `term_text(term, …)` for cost terms, `declaration_text(d)` for declarations in a pre-model, `declaration_kind(d)`; extension arguments appear in the displayed callback signatures and in box constraints on them.
