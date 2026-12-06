@@ -59,7 +59,7 @@ end
 
 Callbacks are never called by `build`: a dynamics written for a state of dimension 2
 still builds after the state becomes of dimension 3, and leaves the third row of its
-buffer unwritten. `TestKit.check_conventions` calls every function of a model once, at a
+buffer unwritten; the boundary function, written for two components, now fails on three. `TestKit.check_conventions` calls every function of a model once, at a
 sample point, and reports such problems.
 
 ```@example edit

@@ -44,8 +44,11 @@ criterion(ocp), mayer(ocp)(1.0, 2.0, 1.5), lagrange(ocp)(0.5, 2.0, [0.3, 0.1], 1
 ```
 
 The dimensions are type parameters of the arguments, so `state_dimension(ocp)` and the
-other dimension getters are compile-time constants: code that builds the arguments of a
-callback from flat vectors, a scalar when the dimension is 1, is type-stable as written.
+other dimension getters are compile-time constants. Code that builds the arguments of a
+callback from flat vectors, a scalar when the dimension is 1, is type-stable inside a
+function that takes the model as an argument (and so is specialised on its type), where
+the dimensions are constants; at top level, as below, or with a dimension stored as a
+runtime value, it is not.
 
 ```@example read
 arg(X, d) = d == 0 ? nothing : d == 1 ? X[1] : X
