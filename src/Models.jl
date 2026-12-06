@@ -505,14 +505,24 @@ or free.
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
 final_time(ocp::Model, v) = (p=final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
 
-# The value of the variable: a scalar only when q = 1 (spec § Callback conventions). It is
-# read, so checked, only for a free time.
+# The value of the variable: of length q, a scalar only when q = 1 (spec § Callback
+# conventions). It is read, so checked, only for a free time.
 @inline _check_v(ocp::Model, p, v) = v
 @inline function _check_v(ocp::Model, ::FreeTime, v::Real)
     variable_dimension(ocp) ≤ 1 || throw(
         IncorrectArgument(
             "scalar value given for a variable of dimension $(variable_dimension(ocp))";
             suggestion="pass the vector of the variable",
+            context="initial_time, final_time",
+        ),
+    )
+    return v
+end
+@inline function _check_v(ocp::Model, ::FreeTime, v::AbstractVector)
+    length(v) == variable_dimension(ocp) || throw(
+        IncorrectArgument(
+            "vector of length $(length(v)) given for a variable of dimension $(variable_dimension(ocp))";
+            suggestion="pass the whole variable",
             context="initial_time, final_time",
         ),
     )

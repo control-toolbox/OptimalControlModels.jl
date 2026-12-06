@@ -9,7 +9,7 @@ The rule: OCM does what is clean and safe for OCM. A feature of CTModels is kept
 **In short.** OCM has every feature of CTModels that describes a problem, except the calls that it rejects on purpose (§3) and what belongs to other packages (§6). No feature is missing without a reason given here. This was checked in three ways.
 
 1. **Names.** CTModels exports 123 names in the modules that describe problems. 71 are in OCM with the same name and role, 35 have another name or are a combination of names, 17 are absent: 8 about solutions, 6 aliases or internal types, 2 Hamiltonians, 1 about solving. The list is in `test/ctmodels/names.jl`.
-2. **Ported tests.** The functional tests of CTModels on the description of problems are ported to the conventions of OCM, in `test/ctmodels`, and extended: 1604 assertions, which all pass, at each run of the test suite. The validation of names was also compared on 71824 pairs of calls: same answers, with the same types of exceptions.
+2. **Ported tests.** The functional tests of CTModels on the description of problems are ported to the conventions of OCM, in `test/ctmodels`, and extended: 1609 assertions, which all pass, at each run of the test suite. The validation of names was also compared on 71824 pairs of calls: same answers, with the same types of exceptions.
 3. **Replay.** The test files of CTModels themselves, unmodified, run on OCM through a layer that translates names and forms (`test/ctmodels/replay`). Of the 73 test files of CTModels, 45 are about solutions, initial guesses, plots, serialisation or the package itself, and 2 about Hamiltonians and ExaModels (§6). The other 26 have 1312 assertions:
 
 | | Assertions |

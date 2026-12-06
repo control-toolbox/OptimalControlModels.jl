@@ -17,13 +17,13 @@ const REASONS = [
     :premodel => "a pre-model is not a model",
 ]
 
-# (file, lines) => reason; the first match holds. Line 1079 is in the standard library (the
-# body of @test_warn and @test_nowarn).
+# (file, lines) => reason; the first match holds. Line 0 is for the assertions
+# made by the macros @test_warn and @test_nowarn.
 const RULES = [
     ("building/test_building_exceptions.jl", [76, 126, 165]) => :order,
     ("building/test_building_exceptions.jl", 1:999) => :text,
     ("building/test_constraints.jl", [72, 79, 86, 96]) => :exception,
-    ("building/test_constraints.jl", [324, 347, 374, 1079]) => :text,
+    ("building/test_constraints.jl", [324, 347, 374, 0]) => :text,
     ("building/test_constraints.jl", 450:532) => :internal,
     ("building/test_control_zero.jl", [28]) => :absent,
     ("building/test_control_zero.jl", [172, 459]) => :text,
@@ -38,7 +38,7 @@ const RULES = [
     ("building/test_dynamics.jl", [176, 185]) => :exception,
     ("building/test_dynamics.jl", [209, 219, 250, 269, 279]) => :order,
     ("building/test_dynamics.jl", 323:348) => :internal,
-    ("building/test_name_conflicts_integration.jl", [1079]) => :infinite,
+    ("building/test_name_conflicts_integration.jl", [0]) => :infinite,
     ("building/test_objective.jl", [94, 111, 132]) => :order,
     ("building/test_times.jl", [183, 186]) => :incomplete,
     ("components/test_components.jl", [46, 47]) => :definition,
@@ -83,6 +83,10 @@ function reason(file, line)
     return error("no reason for $file:$line")
 end
 
+# the reference must be complete: a file that does not load would leave the count
+for l in eachline(ARGS[1])
+    split(l, '\t')[4] == "pass" || error("not passed with CTModels itself: $l")
+end
 const CT, OCM = passes(ARGS[1]), passes(ARGS[2])
 lost = Dict(r => 0 for (r, _) in REASONS)
 files = Dict{String,Vector{Int}}()     # assertions, passed

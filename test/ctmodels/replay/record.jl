@@ -14,14 +14,21 @@ struct Rec <: Test.AbstractTestSet
     description::String
 end
 Rec(d::AbstractString; kw...) = Rec(String(d))
-line(r) = r.source === nothing ? 0 : r.source.line
+# the line in the test file, 0 for an assertion made by a macro of Test (@test_nowarn)
+function line(r)
+    s = r.source
+    return isnothing(s) || !endswith(string(s.file), FILE[]) ? 0 : s.line
+end
+function Test.record(ts::Rec, r::Test.Broken)
+    return (push!(LOG, (FILE[], ts.description, 0, "broken", "")); r)
+end
 function Test.record(ts::Rec, r::Test.LogTestFailure)
     push!(
         LOG,
         (
             FILE[],
             ts.description,
-            r.source.line,
+            line(r),
             "fail",
             "LOG " * replace(
                 first(
@@ -41,10 +48,8 @@ function Test.record(ts::Rec, r::Test.Result)
         "pass"
     elseif r isa Test.Fail
         "fail"
-    elseif r isa Test.Error
-        (r.test_type === :nontest_error ? "abort" : "error")
     else
-        "broken"
+        (r.test_type === :nontest_error ? "abort" : "error")
     end
     detail = if r isa Test.Pass
         ""

@@ -340,14 +340,12 @@ function declaration_text(d::BoxDeclaration)
 end
 declaration_text(d::NonlinearDeclaration) = "nonlinear, " * _bounds_text(d.lb, d.ub, "·")
 
-function _objective_text(o, nm)
-    parts = String[term_text(term, nm) for term in terms(o)]
-    return (criterion(o) === :min ? "minimise " : "maximise ") * join(parts, " + ")
-end
+_criterion_text(o) = criterion(o) === :min ? "minimise" : "maximise"
 
 function _objective_line(io, o, nm)
     isnothing(o) && return nothing
-    print(io, "\n  ", rpad("objective", 11), _objective_text(o, nm))
+    parts = String[term_text(term, nm) for term in terms(o)]
+    print(io, "\n  ", rpad("objective", 11), _criterion_text(o), " ", join(parts, " + "))
     return nothing
 end
 
@@ -535,7 +533,8 @@ function Base.show(io::IO, a::AbstractArgument)
 end
 
 _point_text(p::AbstractTimePoint) = name(p)
-_point_text(p::Union{FixedTime,FreeTime}) = "$(name(p)) = $(_time_text(p, nothing))"
+_point_text(p::FixedTime) = "$(name(p)) = $(p.value)"     # all the digits of its type
+_point_text(p::FreeTime) = "$(name(p)) = $(_time_text(p, nothing))"
 function Base.show(io::IO, p::Union{FixedTime,FreeTime})
     print(io, nameof(typeof(p)), "(", _point_text(p), ")")
     return nothing
@@ -547,7 +546,16 @@ function Base.show(io::IO, ts::TimeRegistry)
 end
 
 function Base.show(io::IO, o::ObjectiveFunction)
-    print(io, "ObjectiveFunction(", _objective_text(o, default_names()), ")")
+    # an objective does not know the arguments of its problem: the types of its terms only
+    parts = [string(nameof(typeof(term))) for term in terms(o)]
+    print(io, "ObjectiveFunction(", _criterion_text(o), " ", join(parts, " + "), ")")
+    return nothing
+end
+Base.show(io::IO, term::Union{MayerTerm,LagrangeTerm}) = print(io, nameof(typeof(term)))
+
+Base.show(io::IO, ::FullDynamics) = print(io, "FullDynamics")
+function Base.show(io::IO, d::PartialDynamics)
+    print(io, "PartialDynamics(rows ", join(map(_rows_text ∘ first, d.parts), ", "), ")")
     return nothing
 end
 
