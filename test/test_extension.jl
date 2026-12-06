@@ -111,3 +111,17 @@ end
     is = validate(pre)
     @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
 end
+
+@testset "check_supported: keywords (review of PR #24)" begin
+    ocp = build(interior_pre())
+    R = OptimalControlModels.REFERENCE_KINDS
+    @test check_supported(ocp; kinds=(R..., :interior)) === nothing
+    @test check_supported(ocp; kinds=(String.(R)..., "interior")) === nothing
+    @test check_supported(ocp; kinds=[R..., :interior]) === nothing
+    @test length(unsupported_members(ocp; kinds=:interior)) == 0
+    @test isempty(unsupported_members(ocp; kinds=:interior, terms=OptimalControlModels.MayerTerm))
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=1)
+    @test_throws IncorrectArgument unsupported_members(ocp; terms=(:mayer,))
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=(1, 2))
+    @test_throws MethodError check_supported(ocp; kind=(:path,))
+end

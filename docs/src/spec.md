@@ -407,7 +407,7 @@ it:
 
 | Function | Value |
 | --- | --- |
-| `unsupported_members(ocp; kinds, terms, dynamics, arguments)` | the members of `ocp` outside what the consumer handles, as issues: constraint kinds (symbols), cost term types, dynamics form types, extension argument keys; the defaults are the reference API |
+| `unsupported_members(ocp; kinds, terms, dynamics, arguments)` | the members of `ocp` outside what the consumer handles, as issues: constraint kinds (symbols or strings), cost term types, dynamics form types, extension argument keys, each one member or a collection; each keyword replaces its default, the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`, `REFERENCE_DYNAMICS`, public; splat one to add to it) |
 | `check_supported(ocp; kinds, terms, dynamics, arguments)` | the same, throwing an `IncorrectArgument` that lists them; `nothing` when the consumer handles the whole model |
 
 ### Traits and predicates

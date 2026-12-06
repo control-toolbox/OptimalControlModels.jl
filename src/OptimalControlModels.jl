@@ -77,6 +77,7 @@ export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
+@compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 @compat public AbstractArgument, TimeArgument, StateArgument, ControlArgument,
     VariableArgument, default_components, check_names, argument_names, is_time_dependent
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
