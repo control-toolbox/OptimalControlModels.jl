@@ -59,6 +59,8 @@ export dim_path_constraints_nl,
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
 export constraint_rows, constraint_bounds, constraint_function, has_default_label
 export definition, has_abstract_definition, expression
+export unsupported_members, check_supported
+export REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 
 """
 $(TYPEDEF)
@@ -616,6 +618,125 @@ constraints(ocp::Model) = ocp.constraints
 constraint_kinds(ocp::Model) = keys(ocp.constraints)
 "Whether constraints of kind `kind` are present."
 has_constraints(ocp::Model, kind::Symbol) = haskey(ocp.constraints, kind)
+
+"Constraint kinds of the reference API, as symbols."
+const REFERENCE_KINDS = (:state, :control, :variable, :path, :boundary)
+"Cost terms of the reference API, as types."
+const REFERENCE_TERMS = (MayerTerm, LagrangeTerm)
+"Dynamics forms of the reference API, as types."
+const REFERENCE_DYNAMICS = (FullDynamics, PartialDynamics)
+
+# A keyword of unsupported_members as a tuple: one member or a collection of members;
+# kinds and arguments are symbols (strings accepted), terms and dynamics are types.
+function _members(x, key::Symbol, ctx)
+    tup = if x isa Union{Symbol,AbstractString,Type}
+        (x,)
+    elseif x isa Union{Tuple,AbstractVector,AbstractSet}
+        Tuple(x)
+    else
+        throw(
+            IncorrectArgument(
+                "$key must be a member or a collection of members, got $(repr(x))";
+                context=ctx,
+            ),
+        )
+    end
+    if key in (:kinds, :arguments)
+        all(y -> y isa Union{Symbol,AbstractString}, tup) || throw(
+            IncorrectArgument(
+                "$key must be symbols or strings, got $(repr(x))"; context=ctx
+            ),
+        )
+        return map(Symbol, tup)
+    end
+    all(y -> y isa Type, tup) ||
+        throw(IncorrectArgument("$key must be types, got $(repr(x))"; context=ctx))
+    return tup
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The members of `ocp` that a consumer handling only `kinds` (constraint kinds, symbols),
+`terms` (cost term types), `dynamics` (dynamics form types) and `arguments` (keys of
+extension arguments) does not know, as a vector of issues; empty when the consumer
+handles the whole model. Each keyword is one member or a collection of members, and
+replaces its default: the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`,
+`REFERENCE_DYNAMICS`, no extension argument). To add to it, splat the default:
+`kinds=(OptimalControlModels.REFERENCE_KINDS..., :interior)`.
+
+The reference getters (`dim_path_constraints_nl`, `mayer`, `lagrange`, `dynamics`, …)
+only see the reference families: a model whose constraints are all of an extension kind
+has `dim_*` equal to 0. A consumer therefore checks a model before reading it, with
+`check_supported`, which throws, or with this function.
+"""
+function unsupported_members(
+    ocp::Model;
+    kinds=REFERENCE_KINDS,
+    terms=REFERENCE_TERMS,
+    dynamics=REFERENCE_DYNAMICS,
+    arguments=(),
+)
+    ctx = "unsupported_members"
+    kinds, terms = _members(kinds, :kinds, ctx), _members(terms, :terms, ctx)
+    dynamics, arguments = _members(dynamics, :dynamics, ctx),
+    _members(arguments, :arguments, ctx)
+    issues = Issue[]
+    for k in constraint_kinds(ocp)
+        k in kinds ||
+            push!(issues, Issue("constraints of kind :$k are not supported"; context=ctx))
+    end
+    for t in Objective.terms(objective(ocp))
+        any(T -> t isa T, terms) || push!(
+            issues,
+            Issue("cost term $(nameof(typeof(t))) is not supported"; context=ctx),
+        )
+    end
+    d = dynamics_declaration(ocp)
+    any(T -> d isa T, dynamics) || push!(
+        issues,
+        Issue("dynamics form $(nameof(typeof(d))) is not supported"; context=ctx),
+    )
+    for k in keys(extension_arguments(ocp))
+        k in arguments ||
+            push!(issues, Issue("extension argument :$k is not supported"; context=ctx))
+    end
+    return issues
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Throw an `IncorrectArgument` listing the members of `ocp` that a consumer handling only
+`kinds`, `terms`, `dynamics` and `arguments` does not know (see `unsupported_members`,
+same keywords and defaults: each replaces the reference API for its family); return
+`nothing` when it handles the whole model.
+
+```julia
+check_supported(ocp)                                                 # reference API only
+check_supported(ocp; kinds=(OptimalControlModels.REFERENCE_KINDS..., :interior))
+```
+"""
+function check_supported(
+    ocp::Model;
+    kinds=REFERENCE_KINDS,
+    terms=REFERENCE_TERMS,
+    dynamics=REFERENCE_DYNAMICS,
+    arguments=(),
+)
+    issues = unsupported_members(
+        ocp; kinds=kinds, terms=terms, dynamics=dynamics, arguments=arguments
+    )
+    isempty(issues) && return nothing
+    return throw(
+        IncorrectArgument(
+            "the model has members this consumer does not handle: " *
+            join((i.reason for i in issues), "; ");
+            suggestion="handle them, or refuse the model",
+            context="check_supported",
+        ),
+    )
+end
 
 """
 $(TYPEDSIGNATURES)

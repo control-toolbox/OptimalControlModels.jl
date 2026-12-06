@@ -21,6 +21,7 @@ function OptimalControlModels.dimension(a::BadSampleArgument)
     return BAD_SAMPLE[] ? error("no dimension") : length(a.components)
 end
 struct NoHookTerm <: OptimalControlModels.AbstractObjectiveTerm end
+problem_pre(s) = OptimalControlModels.TestKit.problem(s).pre
 
 function interior_pre()
     pre = PreModel()
@@ -51,6 +52,31 @@ function interior_pre()
     )
     time_dependence!(pre; autonomous=true)
     return pre
+end
+
+@testset "check_supported: a consumer of the reference API (finding 25)" begin
+    ocp = build(interior_pre())
+    @test dim_constraints(ocp, :interior) == 3 && dim_boundary_constraints_nl(ocp) == 0
+    issues = unsupported_members(ocp)
+    @test length(issues) == 1 && occursin("kind :interior", issues[1].reason)
+    err = try
+        check_supported(ocp)
+        nothing
+    catch e
+        e
+    end
+    @test err isa IncorrectArgument && occursin(":interior", err.reason)
+    @test check_supported(ocp; kinds=(:interior, :path)) === nothing
+    @test isempty(unsupported_members(build(problem_pre(:goddard))))
+    # a consumer that handles fewer members than the reference API
+    ocp2 = build(problem_pre(:double_integrator_time))
+    @test length(unsupported_members(ocp2; terms=(OptimalControlModels.LagrangeTerm,))) == 1
+    @test length(
+        unsupported_members(
+            build(problem_pre(:partial_dynamics));
+            dynamics=(OptimalControlModels.FullDynamics,),
+        ),
+    ) == 1
 end
 
 @testset "check_conventions: extension kinds and arguments (finding 24)" begin
@@ -201,6 +227,22 @@ end
     variable!(pre, 1, "w"; replace=true)
     is = validate(pre)
     @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
+end
+
+@testset "check_supported: keywords (review of PR #24)" begin
+    ocp = build(interior_pre())
+    R = OptimalControlModels.REFERENCE_KINDS
+    @test check_supported(ocp; kinds=(R..., :interior)) === nothing
+    @test check_supported(ocp; kinds=(String.(R)..., "interior")) === nothing
+    @test check_supported(ocp; kinds=[R..., :interior]) === nothing
+    @test length(unsupported_members(ocp; kinds=:interior)) == 0
+    @test isempty(
+        unsupported_members(ocp; kinds=:interior, terms=OptimalControlModels.MayerTerm)
+    )
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=1)
+    @test_throws IncorrectArgument unsupported_members(ocp; terms=(:mayer,))
+    @test_throws IncorrectArgument unsupported_members(ocp; kinds=(1, 2))
+    @test_throws MethodError check_supported(ocp; kind=(:path,))
 end
 
 @testset "reading an extension constraint by its label" begin

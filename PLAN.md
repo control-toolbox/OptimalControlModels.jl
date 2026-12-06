@@ -108,6 +108,7 @@ Getters are grouped by object, so that any consumer can read every part of a pro
 6. **Constraints, by kind:** `path_constraints_nl`, `boundary_constraints_nl`, `state_constraints_box`, `control_constraints_box`, `variable_constraints_box` and their `dim_*`, written on top of the generic getters.
 7. **Traits and predicates:** as in §3.1.
 8. **Definition:** `definition`, `has_abstract_definition`, `expression` (same entry of `dev-note.md`; also `state_dimension`, `control_dimension`, `variable_dimension` of a pre-model).
+9. **Consumer contract:** `unsupported_members(ocp; kinds, terms, dynamics, arguments)` and `check_supported` (throws), so that a consumer refuses the members it does not handle, which the reference getters do not see (`dev-note.md`, 2026-12-06, finding 25).
 
 OCM owns its getters as generic functions (`state`, `control`, `variable`, `times`, `name`, `dimension`, `components`, `criterion`, `objective`, `dynamics`, …). Other packages add methods to them for their own objects instead of defining functions with the same names.
 

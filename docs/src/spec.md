@@ -409,6 +409,21 @@ block of the kind, and `dim_path_constraints_nl`, `dim_boundary_constraints_nl`,
 `dim_state_constraints_box`, `dim_control_constraints_box`,
 `dim_variable_constraints_box` its dimension.
 
+### Consumer contract
+
+The reference getters see only the reference families: the five constraint kinds above,
+the Mayer and Lagrange terms (`mayer`, `lagrange`), the full and partial dynamics
+(`dynamics`), and the base arguments. A model may hold more (an extension constraint
+kind, cost term, dynamics form or argument), and the reference getters then say nothing
+of it: a model whose constraints are all of an extension kind has every `dim_*` equal
+to 0. A consumer therefore states what it handles and checks every model before reading
+it:
+
+| Function | Value |
+| --- | --- |
+| `unsupported_members(ocp; kinds, terms, dynamics, arguments)` | the members of `ocp` outside what the consumer handles, as issues: constraint kinds (symbols or strings), cost term types, dynamics form types, extension argument keys, each one member or a collection; each keyword replaces its default, the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`, `REFERENCE_DYNAMICS`, public; splat one to add to it) |
+| `check_supported(ocp; kinds, terms, dynamics, arguments)` | the same, throwing an `IncorrectArgument` that lists them; `nothing` when the consumer handles the whole model |
+
 ### Traits and predicates
 
 | Getter | Value |

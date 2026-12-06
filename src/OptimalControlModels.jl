@@ -116,10 +116,12 @@ export dim_path_constraints_nl,
     dim_variable_constraints_box
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
 export definition, has_abstract_definition, expression
+export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
 @compat public map_functions, map_functions!
+@compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 @compat public AbstractArgument,
 TimeArgument,
 StateArgument,

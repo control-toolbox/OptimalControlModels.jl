@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (findings 24, 25 and 28 before v0.1.0; v0.0.2-beta)
+
+- **Merged before the registration (jb).** Everything that can be merged before the General registry is merged, to publish a new beta. The three pull requests kept for after v0.1.0 only add functions (#21 `map_functions`, #22 the hooks of `check_conventions`, #24 `check_supported`), so they will be in v0.1.0. This replaces the decision of 2026-12-06 to merge them after it.
+- **v0.0.2-beta in ct-registry.** Each release takes a new number, and a stable version never takes the number of a beta (`REL2` of ct-conventions): 0.0.2-beta follows 0.0.1-beta and keeps 0.1.0 free for the General registry.
+
 ## 2026-12-07 (margin for Codecov)
 
 - **`codecov.yml` (jb).** The coverage of the lines changed by a pull request may be 3 % below that of the package. Julia evaluates methods that return a constant at compile time and never counts them as run, so a small change with two of them failed the check (#22). The coverage of the whole package keeps its rule, without a margin.
@@ -14,6 +19,10 @@ Everything discussed during development, dated, newest first: decisions that mak
 ## 2026-12-06 (finding 24, `check_conventions` for every family)
 
 - **Hooks (finding 24).** `TestKit.check_conventions` visits every term of the objective and every constraint block, through three public hooks of `TestKit`: `term_callback(term)` → `(f, shape)` (Mayer, Lagrange); `block_callbacks(block)` → vector of `(what, f!, rows, shape)` (nonlinear blocks: one entry; boxes: none); `sample_arguments(shape, ocp)` → the argument tuple (path `(t, x, u, v, e...)`, endpoint `(x0, xf, v, e...)`, one sample per extension argument from its dimension). A term, block or shape without a method gives an issue "… not checked: no method of TestKit.<hook>", instead of being skipped. The interior-point example has its hooks in `test/extensions/InteriorPointTestKit.jl`, loaded after a test of the "not checked" report. Rejected: putting `sample_arguments` on the kind interface in `Constraints` (it is test tooling, not part of describing a problem), and reading a field `f` of unknown blocks (no layout is imposed).
+
+## 2026-12-06 (finding 25, a consumer contract)
+
+- **Consumer contract (finding 25).** `unsupported_members(ocp; kinds, terms, dynamics, arguments)` returns, as issues, the members of a model outside what a consumer handles (constraint kinds by symbol, cost terms and dynamics forms by type, extension arguments by key); `check_supported(ocp; …)` throws an `IncorrectArgument` listing them. The defaults are the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`, `REFERENCE_DYNAMICS`, public; no extension argument), so `check_supported(ocp)` is the check of a consumer written for the reference API; each keyword replaces its default (splat it to add to it), and takes one member or a collection (kinds and argument keys as symbols or strings). Spec: new section "Consumer contract" under the getters; the reading page uses it. Exported (user API, alongside the getters). Rejected: making the reference getters throw on extension members (they stay total and cheap; the consumer decides), and a trait on the model type (the members are open families, a list is what a consumer can state).
 
 ## 2026-12-06 (recap of the coverage of CTModels)
 
