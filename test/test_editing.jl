@@ -115,6 +115,9 @@ end
         ocp, :a; rg=1:2, lb=[0, 0], ub=[2, 2]
     )
     @test lower_bounds(state_constraints_box(ocp2)) == [1, 1]
+    # fewer labels on a component: not a new merge
+    ocp3 = add_constraint(ocp2, :state; rg=2, lb=0, label=:c)
+    @test_logs remove_constraint(ocp3, :c)
     # the same merge, with other bounds: already reported
     @test_logs update_constraint(ocp, :a; lb=0.5)
 end
