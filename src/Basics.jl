@@ -213,7 +213,8 @@ has_variable(::NoVariable) = false
 """
 $(TYPEDSIGNATURES)
 
-Whether the problem has a parameter (always `false` in v0.1).
+Whether the problem has a parameter: an extension argument whose
+`parameter_dependence` is `WithParameter()` (none of the arguments of v0.1 is one).
 """
 has_parameter(::WithParameter) = true
 has_parameter(::NoParameter) = false

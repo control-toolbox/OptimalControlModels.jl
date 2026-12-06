@@ -55,7 +55,7 @@ declaration_keywords(d::InteriorDeclaration) = (time=d.time, f=d.f, lb=d.lb, ub=
 # core before).
 function kind_issues(kind::InteriorPoint, decls::AbstractVector{<:Pair}, pre::PreModel)
     issues = Issue[]
-    reg = pre.times
+    reg = times(pre)
     names = isnothing(reg) ? String[] : [Basics.name(p) for p in
         (Times.initial_point(reg), Times.final_point(reg), Times.interior_points(reg)...)]
     for (label, d) in decls

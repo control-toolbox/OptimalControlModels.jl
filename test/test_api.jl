@@ -12,6 +12,7 @@
             @test ok
         end
     end
-    @test !Base.isexported(OCM, :Model) && !Base.isexported(OCM, :name)
-    @test Base.ispublic(OCM, :Model) && Base.ispublic(OCM, :box_argument)
+    # Model, name, … are exported (D-A undone, dev-note 2026-12-06, P3)
+    @test Base.isexported(OCM, :Model) && Base.isexported(OCM, :name)
+    @test Base.ispublic(OCM, :box_argument)
 end

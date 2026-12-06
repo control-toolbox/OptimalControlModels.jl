@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (P3: reading and writing a pre-model, extension arguments; findings 3, 4, 27, 9)
+
+- **D-A undone (jb, 2026-12-06).** jb's answer to the review: names shared with other modellers (JuMP's `Model`, `name`, …) are not a concern: OCM starts from a blank page, does not track other modellers, and qualified names always resolve. Finding 9 is not a finding. `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components`, `arguments` are exported again, as in PLAN §6 originally. Rejected: keep them public only.
+- **Extension arguments (D-C).** Stored in the model as a `NamedTuple` type parameter (`extension_arguments(ocp)`, `argument(ocp, key)`), so `arguments(ocp)` infers. Parameter dependence by dispatch: `parameter_dependence(::AbstractArgument) = NoParameter()`, a parameter type returns `WithParameter()`; the model is `WithParameter` when one extension argument is. `is_time_dependent(a)` (default `false`; state and control `true`) drives the display (`x(t)`, `λ`). Public setters `argument!(pre, key, a; replace)` (checks of `state!`; base keys reserved) and `remove_argument!`.
+- **Reading a pre-model.** Fields internal; getters with the names of the model getters, `nothing` when not declared (`time_point(pre, name)` too, where the model throws). New `dynamics_declaration` (pre-model and model) and `extension_arguments`. Writers of members given as objects: `dynamics!(pre, d::AbstractDynamics)`, `objective!(pre, criterion, terms::AbstractObjectiveTerm...)`.
+- **Removal and copy.** `remove_control!`, `remove_variable!`, `remove_time_point!`, `copy(pre)` (no shared mutable state; callbacks shared). Tests read pre-models through the getters; the field writes left in the tests are deliberate (mutation checks, two kind types under one symbol).
+
 ## 2026-12-06 (P2: the kind interface; review findings 1, 2, 5, 6, 23, 26)
 
 - **Keywords checked by core.** New interface method `accepted_keywords(kind)`; `constraint!` and `update_constraint!` reject other keywords with one `IncorrectArgument`, so `declare` receives only accepted ones (built-in `declare` methods lose `kw...` and their `f`/`rg`/`codim_f` rejections; `_no_other_keywords` and the `codim_f` special case of `Editing` are gone).

@@ -15,7 +15,8 @@ import ..Dynamics: dynamics_parts
 using ..Objective
 import ..Objective: criterion
 using ..PreModels
-import ..PreModels: PreModel
+import ..PreModels: PreModel, argument
+import ..Arguments: parameter_dependence
 using ..Constraints
 using ..Constraints: assemble_constraints, constraints_issues
 
@@ -28,7 +29,7 @@ export times, initial_time, final_time, initial_time_name, final_time_name,
     has_fixed_initial_time, has_free_initial_time, has_fixed_final_time,
     has_free_final_time, initial_time_index, final_time_index
 export time_point, time_points
-export dynamics, dynamics_parts
+export dynamics, dynamics_parts, dynamics_declaration, extension_arguments
 export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
 export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
     constraint, constraint_labels
@@ -74,6 +75,7 @@ struct Model{
     O<:ObjectiveFunction,
     CS<:NamedTuple,
     DEF<:AbstractDefinition,
+    EX<:NamedTuple,
 } <: AbstractModel
     "time"
     time::TimeArgument
@@ -85,8 +87,8 @@ struct Model{
     control::C
     "variable (`nothing` when absent)"
     variable::V
-    "extension arguments (after `v`), by kind"
-    extensions::OrderedDict{Symbol,AbstractArgument}
+    "extension arguments (after `v`), by key, in order of declaration"
+    extensions::EX
     "declared dynamics (full or partial), kept for reopening"
     dynamics_declaration::DY
     "assembled in-place dynamics on `1:n`"
@@ -175,22 +177,23 @@ function build(pre::PreModel)
     TD = typeof(pre.time_dependence)
     CD = typeof(_dependence(pre.control, WithControl, ControlFree))
     VD = typeof(_dependence(pre.variable, WithVariable, NoVariable))
-    PD = isempty(pre.extensions) ? NoParameter : WithParameter
+    ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
+    PD = any(a -> parameter_dependence(a) isa WithParameter, values(ext)) ? WithParameter : NoParameter
     # validate succeeded: the required parts are declared
     n = dimension(pre.state::StateArgument)
-    dyn_decl = _copy(pre.dynamics::AbstractDynamics)
+    dyn_decl = copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
     TI, C, V, DY = typeof(pre.times), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
     O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
-    return Model{TD,CD,VD,PD,TI,C,V,DY,D,O,CS,DEF}(
+    return Model{TD,CD,VD,PD,TI,C,V,DY,D,O,CS,DEF,typeof(ext)}(
         pre.time,
         pre.times,
         pre.state,
         pre.control,
         pre.variable,
-        copy(pre.extensions),
+        ext,
         dyn_decl,
         dyn,
         pre.objective,
@@ -200,7 +203,6 @@ function build(pre::PreModel)
     )
 end
 
-_copy(d::AbstractDynamics) = d
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
 # that a model shares no mutable state with a pre-model (`copy` of a declaration has a
@@ -208,7 +210,6 @@ _copy(d::AbstractDynamics) = d
 function _copy_declarations(ds::OrderedDict{Symbol,Any})
     return OrderedDict{Symbol,Any}(k => copy(d) for (k, d) in ds)
 end
-_copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
 
 """
 $(TYPEDSIGNATURES)
@@ -223,8 +224,8 @@ function PreModel(ocp::Model)
     pre.state = ocp.state
     pre.control = ocp.control
     pre.variable = ocp.variable
-    pre.extensions = copy(ocp.extensions)
-    pre.dynamics = _copy(ocp.dynamics_declaration)
+    pre.extensions = OrderedDict{Symbol,AbstractArgument}(pairs(ocp.extensions))
+    pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
     pre.constraints = _copy_declarations(ocp.constraint_declarations)
     pre.time_dependence = time_dependence(ocp)
@@ -248,7 +249,7 @@ function Base.:(==)(a::Model, b::Model)
            a.state == b.state &&
            a.control == b.control &&
            a.variable == b.variable &&
-           _same_declarations(a.extensions, b.extensions) &&
+           a.extensions == b.extensions &&
            a.dynamics_declaration == b.dynamics_declaration &&
            a.objective == b.objective &&
            _same_declarations(a.constraint_declarations, b.constraint_declarations) &&
@@ -259,12 +260,9 @@ function Base.hash(m::Model, h::UInt)
     h = hash(:Model, h)
     for x in (
         time_dependence(m), m.time.name, m.times, m.state, m.control, m.variable,
-        m.dynamics_declaration, m.objective, m.definition,
+        m.dynamics_declaration, m.objective, m.definition, m.extensions,
     )
         h = hash(x, h)
-    end
-    for (k, d) in m.extensions
-        h = hash(d, hash(k, h))
     end
     for (k, d) in m.constraint_declarations
         h = hash(d, hash(k, h))
@@ -302,10 +300,26 @@ has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
 
 """
 The arguments of path-shape callbacks, in order: `(time, state, control, variable)`,
-`nothing` for an absent one, then the extension arguments. Not type-stable when extension
-arguments are declared (none in v0.1).
+`nothing` for an absent one, then the extension arguments, in order of declaration.
 """
 arguments(ocp::Model) = (ocp.time, ocp.state, ocp.control, ocp.variable, values(ocp.extensions)...)
+
+"""
+$(TYPEDSIGNATURES)
+
+The argument `key` (`:time`, `:state`, `:control`, `:variable`, or the key of an extension
+argument), or `nothing` when absent.
+"""
+@inline function argument(ocp::Model, key::Symbol)
+    key === :time && return ocp.time
+    key === :state && return ocp.state
+    key === :control && return ocp.control
+    key === :variable && return ocp.variable
+    return haskey(ocp.extensions, key) ? getfield(ocp.extensions, key) : nothing
+end
+
+"The extension arguments, a `NamedTuple` by key, in order of declaration."
+extension_arguments(ocp::Model) = ocp.extensions
 
 "Name of the time."
 time_name(ocp::Model) = name(ocp.time)
@@ -422,6 +436,8 @@ final_time_index(ocp::Model) = time_index(final_point(ocp.times))
 
 "The in-place dynamics `f!(dx, t, x, u, v)` on `1:n`, assembled from its pieces."
 dynamics(ocp::Model) = ocp.dynamics
+"The declared dynamics (a form: `FullDynamics`, `PartialDynamics`, …), as given to `dynamics!`."
+dynamics_declaration(ocp::Model) = ocp.dynamics_declaration
 "The pieces of the dynamics, as a vector of `rg => f!` pairs (`[1:n => f!]` for full dynamics)."
 dynamics_parts(ocp::Model) = dynamics_parts(ocp.dynamics_declaration, state_dimension(ocp))
 
@@ -530,5 +546,53 @@ end
 definition(ocp::Model) = ocp.definition
 "Whether the model has an abstract definition."
 has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
+
+# ---------------------------------------------------------------------------------------
+# Reading a pre-model: the getters of a model, `nothing` for what is not declared
+# ---------------------------------------------------------------------------------------
+
+"Time-point registry of the pre-model, or `nothing`."
+times(pre::PreModel) = pre.times
+"Name of the time, or `nothing`."
+function time_name(pre::PreModel)
+    t = pre.time
+    return isnothing(t) ? nothing : name(t)
+end
+"State of the pre-model, or `nothing`."
+state(pre::PreModel) = pre.state
+"Control of the pre-model, or `nothing`."
+control(pre::PreModel) = pre.control
+"Variable of the pre-model, or `nothing`."
+variable(pre::PreModel) = pre.variable
+"The extension arguments of the pre-model, a `NamedTuple` by key, in order of declaration."
+extension_arguments(pre::PreModel) = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
+"Time points of the pre-model (initial, final, interior), or `nothing` without `time!`."
+function time_points(pre::PreModel)
+    reg = pre.times
+    isnothing(reg) && return nothing
+    return AbstractTimePoint[initial_point(reg), final_point(reg), interior_points(reg)...]
+end
+"The time point `name` of the pre-model, or `nothing`."
+function time_point(pre::PreModel, nm::Union{String,Symbol})
+    ps = time_points(pre)
+    isnothing(ps) && return nothing
+    k = findfirst(p -> name(p) == string(nm), ps)
+    return isnothing(k) ? nothing : ps[k]
+end
+"The declared dynamics of the pre-model (a form), or `nothing`."
+dynamics_declaration(pre::PreModel) = pre.dynamics
+"Objective of the pre-model, or `nothing`."
+objective(pre::PreModel) = pre.objective
+"Time dependence of the pre-model, or `nothing`."
+time_dependence(pre::PreModel) = pre.time_dependence
+"Abstract definition of the pre-model (`EmptyDefinition()` when none)."
+definition(pre::PreModel) = pre.definition
+"Labels of the constraints of the pre-model, in declaration order."
+constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
+"A copy of the declaration of the constraint `label`, or `nothing`."
+function constraint(pre::PreModel, label::Symbol)
+    d = get(pre.constraints, label, nothing)
+    return isnothing(d) ? nothing : copy(d)
+end
 
 end # module

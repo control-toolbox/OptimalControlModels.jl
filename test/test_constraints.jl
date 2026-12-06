@@ -46,20 +46,20 @@ end
 @testset "box: declaration" begin
     pre = base_pre(; n=3, m=2, q=1)
     constraint!(pre, :state; lb=[0, 0, 0], ub=[1, 2, 3])
-    d = pre.constraints[:state_1]
+    d = constraint(pre, :state_1)
     @test d isa BoxDeclaration
     @test d.rg === nothing && constraint_range(d, 3) == 1:3
     @test d.lb == [0.0, 0.0, 0.0] && eltype(d.lb) == Float64
     constraint!(pre, :state; rg=2, ub=5, label=:x2)
-    d = pre.constraints[:x2]
+    d = constraint(pre, :x2)
     @test d.rg == 2:2 && d.lb == [-Inf] && d.ub == [5.0]
     constraint!(pre, :control; rg=1:2:1, lb=-1)
-    @test pre.constraints[:control_1].rg == 1:2:1
+    @test constraint(pre, :control_1).rg == 1:2:1
     constraint!(pre, :variable; lb=0)
-    @test pre.constraints[:variable_1].lb == [0.0]
+    @test constraint(pre, :variable_1).lb == [0.0]
     # equality
     constraint!(pre, :control; rg=2, lb=1, ub=1, label=:ueq)
-    @test pre.constraints[:ueq].lb == pre.constraints[:ueq].ub
+    @test constraint(pre, :ueq).lb == constraint(pre, :ueq).ub
     # errors
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1:2, lb=0)          # 1 bound, 2 comps
     @test_throws IncorrectArgument constraint!(pre, :state; rg=4, lb=0)            # outside
@@ -81,12 +81,12 @@ end
 @testset "nonlinear: declaration" begin
     pre = base_pre()
     constraint!(pre, :path; f=c!, lb=0, ub=1)
-    d = pre.constraints[:path_1]
+    d = constraint(pre, :path_1)
     @test d isa NonlinearDeclaration && d.f === c! && dimension(d) == 1
     constraint!(pre, :boundary; f=b!, lb=[0, 1], ub=[0, 1], codim_f=2, label=:ends)
-    @test dimension(pre.constraints[:ends]) == 2
+    @test dimension(constraint(pre, :ends)) == 2
     constraint!(pre, :path; f=c2!, ub=[1, 2])
-    @test pre.constraints[:path_2].lb == [-Inf, -Inf]
+    @test constraint(pre, :path_2).lb == [-Inf, -Inf]
     @test_throws IncorrectArgument constraint!(pre, :path; lb=0)                       # no f
     @test_throws IncorrectArgument constraint!(pre, :path; f=c!, rg=1, lb=0)          # rg
     @test_throws IncorrectArgument constraint!(pre, :path; f=c!, lb=0, codim_f=2)     # codim
@@ -94,7 +94,7 @@ end
     # no requirement: a nonlinear constraint can come first
     pre = PreModel()
     constraint!(pre, :path; f=c!, lb=0)
-    @test haskey(pre.constraints, :path_1)
+    @test (:path_1 in constraint_labels(pre))
 end
 
 @testset "labels" begin
@@ -103,9 +103,9 @@ end
     constraint!(pre, :state; lb=[0, 0])
     constraint!(pre, :state; rg=1, lb=0, label=:state_2)
     constraint!(pre, :state; rg=2, lb=0)
-    @test collect(keys(pre.constraints)) == [:state_1, :state_2, :state_3]
+    @test constraint_labels(pre) == [:state_1, :state_2, :state_3]
     @test_throws PreconditionError constraint!(pre, :path; f=c!, lb=0, label=:state_1)
-    delete!(pre.constraints, :state_1)
+    remove_constraint!(pre, :state_1)
     @test default_label(pre, :state) == :state_1
     @test_throws IncorrectArgument constraint!(pre, :mixed; lb=0)
 end
@@ -152,7 +152,7 @@ end
     # control removed: requirement issue
     pre = base_pre()
     constraint!(pre, :control; lb=0)
-    pre.control = nothing
+    remove_control!(pre)
     issues = constraints_issues(pre)
     @test length(issues) == 1 && occursin("control", issues[1].reason)
 end

@@ -16,6 +16,7 @@ export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!
 export is_declared, declared_names, argument, time_point!
+export argument!, remove_argument!, remove_control!, remove_variable!, remove_time_point!
 
 # ---------------------------------------------------------------------------------------
 # Definitions
@@ -56,7 +57,11 @@ $(TYPEDEF)
 
 Mutable description of an optimal control problem, written with the setters (`time!`,
 `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`,
-`time_dependence!`, `definition!`) and frozen into a `Model` by `build`.
+`time_dependence!`, `definition!`, `argument!`) and frozen into a `Model` by `build`.
+
+Its fields are internal: read it with the getters, which have the names of the getters of
+a model (`times`, `state`, `objective`, `constraint`, …) and return `nothing` for what is
+not declared; write it with the setters and the `remove_*!` functions.
 
 $(TYPEDFIELDS)
 """
@@ -128,6 +133,7 @@ The argument `what` (`:state`, `:control`, `:variable`, or the kind symbol of an
 extension argument) of the pre-model, or `nothing` when it is not declared.
 """
 function argument(pre::PreModel, what::Symbol)::Union{Nothing,AbstractArgument}
+    what === :time && return pre.time
     what === :state && return pre.state
     what === :control && return pre.control
     what === :variable && return pre.variable
@@ -140,7 +146,7 @@ $(TYPEDSIGNATURES)
 Names declared in the pre-model, as `name => origin` pairs, leaving out the declaration
 `except` (`:time`, `:state`, …), which is being replaced.
 """
-function declared_names(pre::PreModel; except::Symbol=:none)
+function declared_names(pre::PreModel; except::Union{Nothing,Symbol}=nothing)
     names = Pair{String,String}[]
     ta = pre.time
     if except !== :time && !isnothing(ta)
@@ -253,6 +259,141 @@ end
 # ---------------------------------------------------------------------------------------
 # Setters
 # ---------------------------------------------------------------------------------------
+
+# Parts of the pre-model that are not extension arguments: their keys are reserved.
+const _RESERVED = (
+    :time, :initial_time, :final_time, :state, :control, :variable, :dynamics, :objective,
+    :time_dependence, :definition, :constraints,
+)
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the extension argument `a` (a new subtype of `AbstractArgument`, for instance a
+parameter) under the key `key`: it comes after the variable in every callback, in order
+of declaration. The checks are those of `state!`: once only (`replace=true` to replace
+it, at the same position), dimension at least 1, names distinct from every other name of
+the problem. The keys of the base parts (`:state`, `:time`, …) are reserved.
+"""
+function argument!(pre::PreModel, key::Symbol, a::AbstractArgument; replace::Bool=false)
+    setter = "argument!(pre, :$key)"
+    key in _RESERVED && throw(
+        IncorrectArgument(
+            ":$key is reserved for a part of the problem";
+            suggestion="use the setter of that part, or another key",
+            context=setter,
+        ),
+    )
+    _check_once(pre, key, replace, setter)
+    _check_dimension(dimension(a), string(key), setter)
+    _check_new_names(pre, argument_names(a), key, setter)
+    pre.extensions[key] = a
+    return nothing
+end
+
+function _check_declared(pre::PreModel, what::Symbol, setter::String)
+    is_declared(pre, what) || throw(
+        PreconditionError("$what is not declared"; suggestion="nothing to remove", context=setter)
+    )
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Remove the extension argument `key`. What refers to it is checked again by `build` and
+`validate`.
+"""
+function remove_argument!(pre::PreModel, key::Symbol)
+    setter = "remove_argument!(pre, :$key)"
+    key in _RESERVED && throw(
+        IncorrectArgument(
+            ":$key is not an extension argument";
+            suggestion=key === :control ? "use remove_control!" :
+                       key === :variable ? "use remove_variable!" :
+                       key === :constraints ? "use remove_constraint!" :
+                       "this part is replaced with its setter and replace=true, not removed",
+            context=setter,
+        ),
+    )
+    _check_declared(pre, key, setter)
+    delete!(pre.extensions, key)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Remove the control: the problem becomes control-free. What refers to it (box constraints
+on the control, callbacks) is checked again by `build` and `validate`.
+"""
+function remove_control!(pre::PreModel)
+    _check_declared(pre, :control, "remove_control!")
+    pre.control = nothing
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Remove the variable. What refers to it (free times, box constraints on the variable) is
+checked again by `build` and `validate`.
+"""
+function remove_variable!(pre::PreModel)
+    _check_declared(pre, :variable, "remove_variable!")
+    pre.variable = nothing
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Remove the interior time point `name`. Constraints of extension kinds that refer to it
+are checked again by `build` and `validate`.
+"""
+function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
+    setter = "remove_time_point!"
+    _require(pre, :time, setter, "time points are in the registry of time!")
+    reg = pre.times::TimeRegistry
+    nm = string(name)
+    interior = copy(interior_points(reg))
+    k = findfirst(p -> Times.name(p) == nm, interior)
+    isnothing(k) && throw(
+        PreconditionError(
+            "no interior time point \"$nm\"";
+            suggestion=isempty(interior) ? "no interior time point is declared" :
+                       "known: " * join((Times.name(p) for p in interior), ", "),
+            context=setter,
+        ),
+    )
+    deleteat!(interior, k)
+    pre.times = TimeRegistry(initial_point(reg), final_point(reg), interior)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+A copy of the pre-model, sharing no mutable state with it (declarations included);
+callbacks are shared.
+"""
+function Base.copy(pre::PreModel)
+    reg = pre.times
+    d = pre.dynamics
+    return PreModel(
+        isnothing(reg) ? nothing : TimeRegistry(initial_point(reg), final_point(reg), copy(interior_points(reg))),
+        pre.time,
+        pre.state,
+        pre.control,
+        pre.variable,
+        copy(pre.extensions),
+        isnothing(d) ? nothing : copy(d),
+        pre.objective,
+        OrderedDict{Symbol,Any}(k => copy(c) for (k, c) in pre.constraints),
+        pre.time_dependence,
+        pre.definition,
+    )
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -430,6 +571,18 @@ end
 """
 $(TYPEDSIGNATURES)
 
+Declare the dynamics in a form given as an `AbstractDynamics` (a form of an extension,
+or `FullDynamics(f!)`).
+"""
+function dynamics!(pre::PreModel, d::AbstractDynamics; replace::Bool=false)
+    _check_once(pre, :dynamics, replace, "dynamics!")
+    pre.dynamics = copy(d)   # the caller's object is not shared
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
 Declare the dynamics on the rows `rg` (a unit range, or an integer `i` for `i:i`):
 `f!(dx, t, x, u, v)` writes these rows into `dx`, of length `length(rg)`. The pieces must
 not overlap, and must cover `1:n` at build. Requires the state.
@@ -501,6 +654,35 @@ function objective!(
     ts = (
         (isnothing(mayer) ? () : (MayerTerm(mayer),))...,
         (isnothing(lagrange) ? () : (LagrangeTerm(lagrange),))...,
+    )
+    pre.objective = ObjectiveFunction(criterion, ts)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Declare the objective with its terms given as `AbstractObjectiveTerm`s (terms of an
+extension, or `MayerTerm(g)`, `LagrangeTerm(f0)`): `criterion` is `:min` or `:max`. At
+most one term of each type.
+"""
+function objective!(
+    pre::PreModel, criterion::Symbol, term::AbstractObjectiveTerm,
+    terms::AbstractObjectiveTerm...; replace::Bool=false,
+)
+    setter = "objective!"
+    _check_once(pre, :objective, replace, setter)
+    criterion in (:min, :max) || throw(
+        IncorrectArgument("criterion must be :min or :max, got :$criterion"; context=setter)
+    )
+    ts = (term, terms...)
+    tn = [Base.typename(typeof(x)).wrapper for x in ts]
+    allunique(tn) || throw(
+        IncorrectArgument(
+            "two terms of the same type";
+            suggestion="give one term of each type (find_term reads the first one only)",
+            context=setter,
+        ),
     )
     pre.objective = ObjectiveFunction(criterion, ts)
     return nothing

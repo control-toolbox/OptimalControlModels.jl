@@ -112,7 +112,7 @@ OCM owns its getters as generic functions (`state`, `control`, `variable`, `time
 
 ## 6. Exports and public API
 
-OCM exports its user API: `PreModel`, the setters, `build`, `validate`, the editing operations, the getters, the traits and their predicates, and the exceptions. `using OptimalControlModels` is enough to write and read a model, and a package built on OCM can re-export these names. Names that clash with other packages (JuMP's `Model` and `name`, for instance) are public but not exported: `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components`, `arguments`; write `OCM.Model`. Removing an export after v0.1.0 would be breaking, adding one is not (dev-note 2026-12-06, review before v0.1.0, D-A).
+OCM exports its user API: `PreModel`, the setters, `build`, `validate`, the editing operations, the getters, the traits and their predicates, and the exceptions. `using OptimalControlModels` is enough to write and read a model, and a package built on OCM can re-export these names. This includes `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components` and `arguments`: OCM is designed on its own, names shared with other modellers are not a concern, and qualified names always resolve (dev-note 2026-12-06, P3: D-A undone).
 
 The extension interfaces (argument kinds, constraint kinds, cost terms, dynamics forms) are public but not exported: developer API, documented on its own page.
 

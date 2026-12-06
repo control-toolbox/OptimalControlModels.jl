@@ -9,7 +9,8 @@ using ..Basics
 import ..Basics: name, dimension, components
 
 export AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument
-export default_components, check_names, argument_names
+export default_components, check_names, argument_names, parameter_dependence,
+    is_time_dependent
 
 """
 $(TYPEDEF)
@@ -60,6 +61,24 @@ for (T, what) in (
         end
     end
 end
+
+"""
+    parameter_dependence(a::AbstractArgument)
+
+Whether the argument is a parameter of the problem (`WithParameter()`) or not
+(`NoParameter()`, the default). A model has the trait `WithParameter` when one of its
+extension arguments is a parameter.
+"""
+parameter_dependence(::AbstractArgument) = NoParameter()
+
+"""
+    is_time_dependent(a::AbstractArgument)
+
+Whether the argument is a function of time (the state and the control) or a constant
+(the variable, and by default an extension argument, such as a parameter). Used by the
+display, which writes `x(t)` but `v`.
+"""
+is_time_dependent(::AbstractArgument) = false
 
 const _SUBSCRIPTS = ('₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉')
 
@@ -117,6 +136,9 @@ function check_names(names::AbstractVector)
     end
     return issues
 end
+
+is_time_dependent(::StateArgument) = true
+is_time_dependent(::ControlArgument) = true
 
 for T in (:StateArgument, :ControlArgument, :VariableArgument)
     @eval begin

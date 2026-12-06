@@ -5,24 +5,24 @@ quiet(f) = with_logger(f, NullLogger())
 @testset "pre-model: remove and update" begin
     pre = problem(:goddard).pre
     remove_constraint!(pre, :v_box)
-    @test !haskey(pre.constraints, :v_box)
+    @test !(:v_box in constraint_labels(pre))
     @test_throws PreconditionError remove_constraint!(pre, :v_box)
     update_constraint!(pre, :m_box; lb=0.5)
-    @test pre.constraints[:m_box].lb == [0.5] && pre.constraints[:m_box].ub == [1.0]
+    @test constraint(pre, :m_box).lb == [0.5] && constraint(pre, :m_box).ub == [1.0]
     update_constraint!(pre, :r_min; rg=2, lb=0)
-    @test pre.constraints[:r_min].rg == 2:2
+    @test constraint(pre, :r_min).rg == 2:2
     # position kept
-    @test collect(keys(pre.constraints)) == [:endpoints, :r_min, :m_box, :u_box, :tf_min]
+    @test constraint_labels(pre) == [:endpoints, :r_min, :m_box, :u_box, :tf_min]
     newf(c, x0, xf, v) = (c .= 0; nothing)
     update_constraint!(pre, :endpoints; f=newf)
-    @test pre.constraints[:endpoints].f === newf
+    @test constraint(pre, :endpoints).f === newf
     # checks of constraint!
     @test_throws IncorrectArgument update_constraint!(pre, :m_box; lb=2)        # lb > ub
     @test_throws IncorrectArgument update_constraint!(pre, :endpoints; rg=1)    # rg on nonlinear
     @test_throws IncorrectArgument update_constraint!(pre, :m_box; rg=1:2)      # bounds length
     @test_throws IncorrectArgument update_constraint!(pre, :m_box; label=:x)    # unknown keyword
     @test_throws PreconditionError update_constraint!(pre, :nope; lb=0)
-    @test pre.constraints[:m_box].lb == [0.5]                                  # failed updates change nothing
+    @test constraint(pre, :m_box).lb == [0.5]                                  # failed updates change nothing
 end
 
 @testset "built model: add, remove, update, rebuild" begin
@@ -46,7 +46,7 @@ end
     @test mayer(ocp5)(0, 0, 1.5) == 3.0
     @test dynamics(ocp) !== g!
     # an edit that breaks consistency is reported by build
-    @test_throws InconsistentModel rebuild(pre -> (pre.variable = nothing), ocp)
+    @test_throws InconsistentModel rebuild(pre -> (remove_variable!(pre)), ocp)
 end
 
 @testset "replace: dimension changes" begin
@@ -81,7 +81,7 @@ end
 @testset "review of PR #6" begin
     pre = problem(:goddard).pre
     update_constraint!(pre, :r_min; rg=1:2, lb=[0, 0])          # one-sided: ub follows
-    @test pre.constraints[:r_min].ub == [Inf, Inf]
+    @test constraint(pre, :r_min).ub == [Inf, Inf]
     err = try
         update_constraint!(pre, :m_box; lb=2)
     catch e
@@ -89,7 +89,7 @@ end
     end
     @test err.context == "update_constraint!(pre, :m_box)"
     update_constraint!(pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3)
-    @test dimension(pre.constraints[:endpoints]) == 3
+    @test dimension(constraint(pre, :endpoints)) == 3
     err = try
         remove_constraint!(PreModel(), :x)
     catch e
