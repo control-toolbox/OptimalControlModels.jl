@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (code review of PR #6, phase 6)
+
+- **Editing operations in their own submodule `OCM.Editing`** (after `Models`, since the operations on built models need `build`). Rejected: `PreModels` as in PLAN §8. `update_constraint!` also takes `rg` (boxes) and `codim_f`. `PLAN.md` §4 and §8 updated.
+- **`declaration_keywords(d)`** added to the kind interface: `update_constraint!` reads the keywords of a declaration through it, so a kind added by an extension can be updated (the first version listed the two built-in declaration types).
+- A one-sided bound left out of `update_constraint!` follows the new dimension (it kept its old length and made the update fail).
+- Errors of an update name `update_constraint!(pre, :label)` as context.
+
 ## 2026-12-06 (code review of PR #5, phase 5)
 
 - **`validate` lives in `OCM.Models`**, next to `build`, which runs the same checks (`build` = `validate` + assembly). Rejected: `PreModels` as in PLAN §8 (it would need the constraint checks, which come after it). `PLAN.md` §8 updated.

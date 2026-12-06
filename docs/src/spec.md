@@ -264,7 +264,8 @@ A model keeps the declarations it was built from, so that reopening it loses not
 3. **Constraints on a pre-model.** `constraint!` adds a constraint,
    `remove_constraint!(pre, label)` removes one, and
    `update_constraint!(pre, label; lb, ub, f, rg)` changes the given fields of one in
-   place, with the checks of `constraint!`. An unknown label throws a
+   place, with the checks of `constraint!`; a bound left out is kept, unless it is
+   infinite (a one-sided constraint), in which case it follows the new dimension. An unknown label throws a
    `PreconditionError`.
 4. **Built models.** A `Model` is never mutated. `add_constraint(ocp, kind; kw...)`,
    `remove_constraint(ocp, label)` and `update_constraint(ocp, label; kw...)` return a
@@ -415,6 +416,7 @@ registered under a symbol, so that core code never lists the members of a family
 | `requires(kind)` | the arguments that must be declared first |
 | `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`) |
 | `declaration_kind(d)` | the kind of a declaration (by default its field `kind`) |
+| `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` |
 | `kind_issues(kind, decls, pre)` | at `build` and in `validate`, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues |
 | `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block |
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent |

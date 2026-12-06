@@ -88,6 +88,6 @@ export definition, has_abstract_definition
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
     declare, requires, assemble, kind_issues, signature, show_math, empty_block,
-    declaration_kind
+    declaration_kind, declaration_keywords
 
 end # module

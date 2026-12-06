@@ -25,7 +25,7 @@ export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
     show_math, empty_block, known_kinds, box_argument, constraint_range
 export constraint!, default_label, assemble_constraints, constraints_issues,
-    declaration_kind
+    declaration_kind, declaration_keywords
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes
@@ -214,6 +214,16 @@ end
 
 Base.copy(d::BoxDeclaration) = BoxDeclaration(d.kind, d.rg, copy(d.lb), copy(d.ub))
 Base.copy(d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, d.f, copy(d.lb), copy(d.ub))
+
+"""
+    declaration_keywords(d)
+
+The keywords of `constraint!` that give back the declaration `d` with `declare`, as a
+`NamedTuple`. `update_constraint!` merges new values into them.
+"""
+function declaration_keywords end
+declaration_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
+declaration_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
 
 """
     declaration_kind(d)
