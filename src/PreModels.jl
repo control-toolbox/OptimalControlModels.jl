@@ -15,7 +15,7 @@ using ..Objective
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!
-export is_declared, declared_names, argument
+export is_declared, declared_names, argument, time_point!
 
 # ---------------------------------------------------------------------------------------
 # Definitions
@@ -348,8 +348,56 @@ function time!(
     end
     tn = string(time_name)
     _check_new_names(pre, [tn], :time, setter)
-    pre.times = TimeRegistry(p0, pf)
+    reg = pre.times
+    interior = reg isa TimeRegistry ? copy(interior_points(reg)) : AbstractTimePoint[]
+    pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
+    return nothing
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Add (or, with `replace=true`, redefine) the interior time point `name` to the
+time-point registry: fixed with `t`, or free with `ind`, the index of the time in the
+variable. Requires `time!`; the names `t0` and `tf` of the initial and final points are
+reserved. Constraints and cost terms of extension kinds refer to time points by name.
+"""
+function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=nothing, replace::Bool=false)
+    setter = "time_point!"
+    _require(pre, :time, setter, "interior points come after the initial and final times")
+    reg = pre.times::TimeRegistry
+    nm = string(name)
+    nm in (Times.name(initial_point(reg)), Times.name(final_point(reg))) && throw(
+        IncorrectArgument("\"$nm\" is the name of the initial or final time"; suggestion="use time! to change it", context=setter)
+    )
+    interior = copy(interior_points(reg))
+    k = findfirst(p -> Times.name(p) == nm, interior)
+    if !isnothing(k) && !replace
+        throw(PreconditionError("time point \"$nm\" is already declared"; suggestion="call with replace=true to redefine it", context=setter))
+    end
+    isnothing(t) == isnothing(ind) && throw(IncorrectArgument("give exactly one of t (fixed) and ind (free)"; context=setter))
+    p = if !isnothing(t)
+        (t isa Real && isfinite(t)) || throw(IncorrectArgument("t must be a finite real number"; context=setter))
+        p0, pf = initial_point(reg), final_point(reg)
+        if p0 isa FixedTime && pf isa FixedTime
+            a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
+            a ≤ t ≤ b || throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
+        end
+        FixedTime(nm, float(t))
+    else
+        _require(pre, :variable, setter, "a free time is a component of the variable")
+        q = dimension(pre.variable::VariableArgument)
+        (ind isa Integer && 1 ≤ ind ≤ q) || throw(IncorrectArgument("ind = $ind is not an index of the variable, of dimension $q"; context=setter))
+        for o in (initial_point(reg), final_point(reg), interior_points(reg)...)
+            (o isa FreeTime && time_index(o) == ind && Times.name(o) != nm) && throw(
+                IncorrectArgument("index $ind of the variable is already the free time $(Times.name(o))"; suggestion="give each free time its own component", context=setter)
+            )
+        end
+        FreeTime(nm, Int(ind))
+    end
+    isnothing(k) ? push!(interior, p) : (interior[k] = p)
+    pre.times = TimeRegistry(initial_point(reg), final_point(reg), interior)
     return nothing
 end
 

@@ -26,6 +26,7 @@ export variable_dimension, variable_name, variable_components
 export times, initial_time, final_time, initial_time_name, final_time_name,
     has_fixed_initial_time, has_free_initial_time, has_fixed_final_time,
     has_free_final_time, initial_time_index, final_time_index
+export time_point, time_points
 export dynamics, dynamics_parts
 export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
 export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
@@ -127,12 +128,26 @@ function validate(pre::PreModel)
     end
     if !isnothing(tm)
         q = isnothing(va) ? 0 : dimension(va)
-        for p in (initial_point(tm), final_point(tm))
-            p isa FreeTime || continue
+        p0, pf = initial_point(tm), final_point(tm)
+        used = Dict{Int,String}()   # index of the variable => free time using it
+        for p in (p0, pf, interior_points(tm)...)
+            fix = p === p0 || p === pf ? "time!(...; replace=true)" : "time_point!(pre, \"$(name(p))\"; ...; replace=true)"
+            if p isa FixedTime
+                if p !== p0 && p !== pf && p0 isa FixedTime && pf isa FixedTime
+                    a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
+                    a ≤ time_value(p, nothing) ≤ b || push!(issues, Issue("interior time $(name(p)) = $(time_value(p, nothing)) is outside [$a, $b]"; suggestion="move it with $fix", context="times"))
+                end
+                continue
+            end
+            i = time_index(p)
             if q == 0
-                push!(issues, Issue("time $(name(p)) is free but no variable is declared"; suggestion="declare the variable, or fix the time with time!(...; replace=true)", context="times"))
-            elseif !(1 ≤ time_index(p) ≤ q)
-                push!(issues, Issue("time $(name(p)) has index $(time_index(p)), outside the variable of dimension $q"; suggestion="update the index with time!(...; replace=true)", context="times"))
+                push!(issues, Issue("time $(name(p)) is free but no variable is declared"; suggestion="declare the variable, or fix the time with $fix", context="times"))
+            elseif !(1 ≤ i ≤ q)
+                push!(issues, Issue("time $(name(p)) has index $i, outside the variable of dimension $q"; suggestion="update the index with $fix", context="times"))
+            elseif haskey(used, i)
+                push!(issues, Issue("free times $(used[i]) and $(name(p)) share the index $i of the variable"; suggestion="give each free time its own component, with $fix", context="times"))
+            else
+                used[i] = name(p)
             end
         end
     end
@@ -364,6 +379,22 @@ or free.
 """
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
 final_time(ocp::Model, v) = time_value(final_point(ocp.times), v)
+
+"All time points, initial and final first, then the interior ones."
+time_points(ocp::Model) = AbstractTimePoint[initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...]
+
+"""
+$(TYPEDSIGNATURES)
+
+The time point named `name` (`"t0"`, `"tf"`, or an interior point).
+"""
+function time_point(ocp::Model, name::Union{String,Symbol})
+    nm = string(name)
+    for p in time_points(ocp)
+        Times.name(p) == nm && return p
+    end
+    throw(PreconditionError("no time point named \"$nm\""; suggestion="see time_points(ocp)", context="time_point"))
+end
 
 "Name of the initial time point."
 initial_time_name(ocp::Model) = name(initial_point(ocp.times))

@@ -155,6 +155,9 @@ function _times_line(io, times, time, variable)
     p0, pf = initial_point(times), final_point(times)
     print(io, "\n  ", rpad("time", 11), t, " ∈ [", name(p0), ", ", name(pf), "], ",
         name(p0), " = ", _time_text(p0, variable), ", ", name(pf), " = ", _time_text(pf, variable))
+    for p in interior_points(times)
+        print(io, ", ", name(p), " = ", _time_text(p, variable))
+    end
     return nothing
 end
 

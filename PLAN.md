@@ -176,6 +176,8 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 
 ## 11. Extensibility check
 
+> Phase 10 (dev-note 2026-12-06, PR #10): the interior-point example needed, in core, the setter `time_point!` and the getters `time_point`, `time_points` (the registry of §3.2 had no setter), `declaration_keywords` (for `update_constraint!`) and a public `check_bounds`. The example itself lives in `test/extensions/`, outside the package.
+
 | Extension | What is added | Change to existing code |
 | --- | --- | --- |
 | interior-point constraints | constraint kind, time points in the registry | none |

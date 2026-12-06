@@ -25,7 +25,7 @@ export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
     show_math, empty_block, known_kinds, box_argument, constraint_range
 export constraint!, default_label, assemble_constraints, constraints_issues,
-    declaration_kind, declaration_keywords
+    declaration_kind, declaration_keywords, check_bounds
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes
@@ -245,8 +245,14 @@ function _vector(b, what, context)
     throw(IncorrectArgument("$what must be a real number or a vector of real numbers"; context=context))
 end
 
-# Normalise the bounds: both given or one with ±Inf, same length, floats, lb ≤ ub.
-function _bounds(lb, ub, context)
+"""
+    check_bounds(lb, ub, context)
+
+Check and normalise the bounds given to `constraint!`: at least one given (the other
+infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`; returns two vectors
+of floats. A helper for the `declare` method of a kind.
+"""
+function check_bounds(lb, ub, context)
     isnothing(lb) && isnothing(ub) && throw(
         IncorrectArgument("no bound given"; suggestion="give lb, ub, or both", context=context)
     )
@@ -325,7 +331,7 @@ function declare(
     isnothing(codim_f) || throw(IncorrectArgument("codim_f is not accepted by a box constraint"; context=ctx))
     n = _argument_dimension(pre, box_argument(kind))
     r = isnothing(rg) ? nothing : _range(rg, n, ctx)
-    l, u = _bounds(lb, ub, ctx)
+    l, u = check_bounds(lb, ub, ctx)
     d = isnothing(r) ? n : length(r)
     length(l) == d || throw(
         IncorrectArgument(
@@ -345,7 +351,7 @@ function declare(
     _no_other_keywords(kw, ctx)
     isnothing(rg) || throw(IncorrectArgument("rg is not accepted by a nonlinear constraint"; context=ctx))
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
-    l, u = _bounds(lb, ub, ctx)
+    l, u = check_bounds(lb, ub, ctx)
     if !isnothing(codim_f)
         codim_f == length(l) || throw(
             IncorrectArgument(

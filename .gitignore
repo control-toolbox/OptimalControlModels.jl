@@ -9,3 +9,4 @@ docs/package-lock.json
 docs/src/public/
 .DS_Store
 docs/src/api.md
+docs/src/developer.md

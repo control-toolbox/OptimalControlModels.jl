@@ -50,7 +50,7 @@ export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variab
 export name, dimension, components
 export AbstractModel, Model, PreModel, build, validate
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
-    definition!, constraint!
+    definition!, constraint!, time_point!
 export remove_constraint!, update_constraint!, add_constraint, remove_constraint,
     update_constraint, rebuild
 export arguments, time_name, state, control, variable
@@ -60,6 +60,7 @@ export variable_dimension, variable_name, variable_components
 export times, initial_time, final_time, initial_time_name, final_time_name,
     has_fixed_initial_time, has_free_initial_time, has_fixed_final_time,
     has_free_final_time, initial_time_index, final_time_index
+export time_point, time_points
 export dynamics, dynamics_parts
 export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
 export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
@@ -92,6 +93,6 @@ export definition, has_abstract_definition
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
     declare, requires, assemble, kind_issues, signature, show_math, empty_block,
-    declaration_kind, declaration_keywords
+    declaration_kind, declaration_keywords, check_bounds
 
 end # module
