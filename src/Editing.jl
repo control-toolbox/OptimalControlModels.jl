@@ -37,25 +37,29 @@ function remove_constraint!(pre::PreModel, label::Symbol)
 end
 
 # Keywords of a declaration, as given to `constraint!`.
-_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
-_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
 
 """
 $(TYPEDSIGNATURES)
 
-Change the given fields (`lb`, `ub`, `f`, `rg`) of the constraint `label` in place,
+Change the given fields (`lb`, `ub`, `f`, `rg`, or the keywords of an extension kind)
+of the constraint `label` in place,
 with the checks of `constraint!`. The kind, the label and the position of the
 constraint are kept. Giving `lb` (or `ub`) alone keeps the other bound.
 """
 function update_constraint!(pre::PreModel, label::Symbol; kw...)
     _check_label(pre, label, "update_constraint!")
     d = pre.constraints[label]
+    old = declaration_keywords(d)
     for k in keys(kw)
-        k in (:lb, :ub, :f, :rg) || throw(
-            IncorrectArgument("unknown keyword $k"; suggestion="use lb, ub, f or rg", context="update_constraint!")
+        k in keys(old) || throw(
+            IncorrectArgument(
+                "unknown keyword $k";
+                suggestion="use one of " * join(string.(keys(old)), ", "),
+                context="update_constraint!",
+            ),
         )
     end
-    new_kw = merge(_keywords(d), values(kw))
+    new_kw = merge(old, values(kw))
     pre.constraints[label] = declare(d.kind, pre; new_kw...)   # same key: position kept
     return nothing
 end
