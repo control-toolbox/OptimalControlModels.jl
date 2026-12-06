@@ -12,11 +12,10 @@
 #
 # Test files of CTModels (test/suite):
 # - building (15 files), components (3), integration/test_ocp: ported;
-# - models: test_model, test_constraint_rows, test_variable_control_checks ported;
-#   test_unnamed_labels not ported (OCM gives default labels, see test_defaults);
-#   test_hamiltonians, test_build_examodel outside OCM;
-# - display: test_print ported; test_type_show, test_inspection_callables not ported (text of
-#   types that OCM does not have), except the values of constraints by label (test_model);
+# - models: test_model, test_constraint_rows, test_variable_control_checks and
+#   test_unnamed_labels ported; test_hamiltonians, test_build_examodel outside OCM;
+# - display: test_print, and the values of test_inspection_callables, ported; test_type_show
+#   not ported (text of types that OCM does not have);
 # - init, plotting, serialization, solutions, extensions, meta: outside OCM.
 
 # A complete pre-model, with the parts asked for.

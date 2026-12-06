@@ -104,7 +104,7 @@ Getters are grouped by object, so that any consumer can read every part of a pro
 2. **Times:** `times`, `initial_time`, `final_time` (taking `v` when free), `initial_time_name`, `final_time_name`, `has_fixed_initial_time`, `has_free_initial_time`, `has_fixed_final_time`, `has_free_final_time`, and the variable index of a free time.
 3. **Dynamics:** `dynamics` (assembled in-place function), `dynamics_parts` (pieces of a partial definition).
 4. **Objective:** `objective`, `criterion`, `mayer`, `lagrange`, `has_mayer_cost`, `has_lagrange_cost`.
-5. **Constraints, generic:** `constraints`, `constraint_kinds`, `has_constraints(ocp, kind)`, `constraint_block(ocp, kind)`, `dim_constraints(ocp, kind)`, `constraint(ocp, label)`, `constraint_labels`.
+5. **Constraints, generic:** `constraints`, `constraint_kinds`, `has_constraints(ocp, kind)`, `constraint_block(ocp, kind)`, `dim_constraints(ocp, kind)`, `constraint(ocp, label)`, `constraint_labels`; by label, `constraint_rows`, `constraint_bounds`, `constraint_function`, `has_default_label` (`dev-note.md`, 2026-12-06, features of CTModels restored).
 6. **Constraints, by kind:** `path_constraints_nl`, `boundary_constraints_nl`, `state_constraints_box`, `control_constraints_box`, `variable_constraints_box` and their `dim_*`, written on top of the generic getters.
 7. **Traits and predicates:** as in §3.1.
 8. **Definition:** `definition`, `has_abstract_definition`.

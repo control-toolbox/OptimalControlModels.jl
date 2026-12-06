@@ -564,6 +564,7 @@ function constraint!(
         ),
     )
     pre.constraints[lab] = declare(kind, pre; kw...)
+    isnothing(label) && push!(pre.default_labels, lab)
     return nothing
 end
 

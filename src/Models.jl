@@ -57,7 +57,8 @@ export dim_path_constraints_nl,
     dim_control_constraints_box,
     dim_variable_constraints_box
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
-export definition, has_abstract_definition
+export constraint_rows, constraint_bounds, constraint_function, has_default_label
+export definition, has_abstract_definition, expression
 
 """
 $(TYPEDEF)
@@ -119,6 +120,8 @@ struct Model{
     constraints::CS
     "constraint declarations, by label, kept for reopening"
     constraint_declarations::OrderedDict{Symbol,Any}
+    "labels given by default, not by the user"
+    default_labels::Set{Symbol}
     "abstract definition"
     definition::DEF
 end
@@ -261,6 +264,7 @@ function build(pre::PreModel; warn::Bool=true)
         pre.objective,
         blocks,
         _copy_declarations(pre.constraints),
+        copy(pre.default_labels),
         pre.definition,
     )
 end
@@ -316,6 +320,7 @@ function PreModel(ocp::Model)
     pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
     pre.constraints = _copy_declarations(ocp.constraint_declarations)
+    pre.default_labels = copy(ocp.default_labels)
     pre.time_dependence = time_dependence(ocp)
     pre.definition = ocp.definition
     return pre
@@ -636,14 +641,116 @@ $(TYPEDSIGNATURES)
 The declaration of the constraint `label`: its kind, bounds, and `f` or `rg`.
 """
 function constraint(ocp::Model, label::Symbol)
-    haskey(ocp.constraint_declarations, label) || throw(
+    return copy(_declaration(ocp.constraint_declarations, label, "constraint"))
+end
+
+function _declaration(ds, label::Symbol, context)
+    haskey(ds, label) || throw(
         PreconditionError(
             "no constraint labelled :$label";
-            suggestion="see constraint_labels(ocp)",
-            context="constraint",
+            suggestion="see constraint_labels",
+            context=context,
         ),
     )
-    return copy(ocp.constraint_declarations[label])
+    return ds[label]
+end
+
+# The block that holds the constraint `label`, and the rows of the label in this block.
+function _block_rows(ocp::Model, label::Symbol, context)
+    d = _declaration(ocp.constraint_declarations, label, context)
+    b = constraint_block(ocp, kind_symbol(declaration_kind(d)))
+    return b, rows(b, label)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Where the constraint `label` is, `(kind, indices)`: for a box, the components bounded, in
+the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
+"""
+function constraint_rows(ocp::Model, label::Symbol)
+    b, r = _block_rows(ocp, label, "constraint_rows")
+    return (kind_symbol(block_kind(b)), b isa BoxBlock ? component_indices(b)[r] : copy(r))
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The bounds `(lb, ub)` of the constraint `label` in the model, two vectors. For a box, they
+are the bounds after the intersection with the other boxes on the same components; the
+bounds as declared are those of `constraint(ocp, label)`.
+"""
+function constraint_bounds(ocp::Model, label::Symbol)
+    b, r = _block_rows(ocp, label, "constraint_bounds")
+    return (lower_bounds(b)[r], upper_bounds(b)[r])
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The constraint `label` as a function that returns its value: a scalar when the constraint
+has one row, a vector otherwise. It takes the arguments of the callbacks of its kind:
+`(t, x, u, v)` for a path constraint, `(x0, xf, v)` for a boundary constraint. The function
+of a box takes `(t, x, u, v)` when the argument bounded depends on time (state, control),
+and `(x0, xf, v)` otherwise (variable). Extension arguments come last.
+"""
+function constraint_function(ocp::Model, label::Symbol)
+    d = _declaration(ocp.constraint_declarations, label, "constraint_function")
+    return _constraint_function(d, ocp)
+end
+
+# f!(val, args...), in place, as a function of args that returns val, of length D (in the
+# type: a scalar or a vector)
+struct _Value{D,F} <: Function
+    f!::F
+end
+
+function (c::_Value{D})(args::Vararg{Any,N}) where {D,N}
+    val = Vector{float(promote_type(map(_number_type, args)...))}(undef, D)
+    c.f!(val, args...)
+    return D == 1 ? val[1] : val
+end
+_number_type(::Nothing) = Bool
+_number_type(a) = eltype(a)
+
+# components `indices` of the argument number `position`
+struct _Components{R} <: Function
+    position::Int
+    indices::R
+end
+
+(c::_Components)(args::Vararg{Any,N}) where {N} = args[c.position][c.indices]
+
+function _constraint_function(d::AbstractConstraintDeclaration, ocp)
+    return _Value{dimension(d),typeof(d.f)}(d.f)
+end
+function _constraint_function(d::BoxDeclaration, ocp)
+    what = box_argument(declaration_kind(d))
+    a = argument(ocp, what)
+    rg = constraint_range(d, dimension(a))
+    # (t, x, u, v, e...) or (x0, xf, v, e...)
+    order = if is_time_dependent(a)
+        (:time, :state, :control, :variable, keys(ocp.extensions)...)
+    else
+        (:initial, :final, :variable, keys(ocp.extensions)...)
+    end
+    position = findfirst(==(what), order)::Int
+    return _Components(position, length(rg) == 1 ? first(rg) : rg)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether the label of the constraint `label` was given by default (`constraint!` without
+`label`), and not by the user. Two models that differ only by this are equal.
+"""
+function has_default_label(ocp::Model, label::Symbol)
+    _declaration(ocp.constraint_declarations, label, "has_default_label")
+    return label in ocp.default_labels
+end
+function has_default_label(pre::PreModel, label::Symbol)
+    _declaration(pre.constraints, label, "has_default_label")
+    return label in pre.default_labels
 end
 
 "All constraint labels, in declaration order."
@@ -674,6 +781,19 @@ definition(ocp::Model) = copy(ocp.definition)
 "Whether the model has an abstract definition."
 has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
 
+"""
+    expression(ocp)
+    expression(definition)
+
+The abstract definition as a Julia expression (a copy), or `nothing` when there is none.
+Also for a pre-model. A definition type of an extension adds a method when it has an
+expression.
+"""
+expression(::AbstractDefinition) = nothing
+expression(d::ExpressionDefinition) = copy(d.expr)
+expression(ocp::Model) = expression(ocp.definition)
+expression(pre::PreModel) = expression(pre.definition)
+
 # ---------------------------------------------------------------------------------------
 # Reading a pre-model: the getters of a model, `nothing` for what is not declared
 # ---------------------------------------------------------------------------------------
@@ -691,6 +811,21 @@ state(pre::PreModel) = pre.state
 control(pre::PreModel) = pre.control
 "Variable of the pre-model, or `nothing`."
 variable(pre::PreModel) = pre.variable
+"Dimension of the state of the pre-model, or `nothing` when the state is not declared."
+function state_dimension(pre::PreModel)
+    a = pre.state
+    return isnothing(a) ? nothing : dimension(a)
+end
+"Dimension of the control of the pre-model, 0 without control, as for a model."
+function control_dimension(pre::PreModel)
+    a = pre.control
+    return isnothing(a) ? 0 : dimension(a)
+end
+"Dimension of the variable of the pre-model, 0 without variable, as for a model."
+function variable_dimension(pre::PreModel)
+    a = pre.variable
+    return isnothing(a) ? 0 : dimension(a)
+end
 "The extension arguments of the pre-model, a `NamedTuple` by key, in order of declaration."
 function extension_arguments(pre::PreModel)
     return NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))

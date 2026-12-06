@@ -75,4 +75,4 @@ If you want to ask a question, feel free to start a discussion [here](https://gi
 
 ## Developer resources
 
-The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed. The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.
+The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed; `legacy.md` lists the differences with CTModels.jl. The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.

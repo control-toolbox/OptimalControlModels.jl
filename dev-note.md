@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (features of CTModels restored; legacy.md)
+
+- **Decision of jb (2026-12-06).** A feature of CTModels is restored when it is better with it, never for legacy reasons alone; every difference in the description of problems is listed with its reason in `legacy.md`, which will also serve for CTParser.
+- **Restored.** By label: `constraint_rows`, `constraint_bounds` (after the merge of the boxes), `constraint_function` (out of place), `has_default_label`. `expression`. The dimensions of a pre-model. The criteria `:MIN` and `:MAX`, stored as `:min` and `:max`.
+- **Form.** `constraint(ocp, label)` still returns the declaration, used to edit a model. Rejected: the tuple `(kind, f, lb, ub)` of CTModels. Default labels are recorded in the pre-model and in the model, and do not count in the equality of models. Rejected: labels made by `gensym`, which cannot be typed and make equal problems differ.
+- **Not restored: keywords equal to `nothing` where the kind of constraint does not use them.** Ignoring them would weaken the check that finds misplaced keywords, for the sole benefit of the programs that generate calls. Also left out: `variable!(pre, 0)`, the aliases, the Hamiltonians, `build_examodel`.
+
 ## 2026-12-06 (warning on merged boxes after an edit)
 
 - **Bug fixed (found by the review of #27).** `rebuild` and the editing functions on models report only the merges of boxes that the model did not have. A merge was identified by its kind and labels, so two labels already merged on one component were merged on another one without a warning. It is now identified by its kind, component and labels.

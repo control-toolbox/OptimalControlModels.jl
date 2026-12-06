@@ -55,6 +55,12 @@
     @test_throws IncorrectArgument control!(PreModel(), 0)
 end
 
+@testset "dimensions of a pre-model" begin
+    dims(pre) = (state_dimension(pre), control_dimension(pre), variable_dimension(pre))
+    @test dims(PreModel()) == (nothing, 0, 0)
+    @test dims(ct_pre(; n=3, m=2, q=1)) == (3, 2, 1)
+end
+
 @testset "test_times" begin
     pre = PreModel()
     @test isnothing(times(pre))
@@ -217,6 +223,13 @@ end
         else
             @test_throws PreconditionError lagrange(ocp)
         end
+    end
+    for (crit, stored) in ((:min, :min), (:max, :max), (:MIN, :min), (:MAX, :max))
+        pre = PreModel()
+        objective!(pre, crit; mayer=g)
+        @test criterion(objective(pre)) === stored
+        objective!(pre, crit, OCM.LagrangeTerm(f0); replace=true)
+        @test criterion(objective(pre)) === stored
     end
     @test_throws IncorrectArgument objective!(PreModel(), :min)
     for crit in (:invalid, :optimize, :Minimize)
@@ -395,6 +408,11 @@ end
         ocp = build(pre)
         @test has_abstract_definition(ocp)
         @test definition(ocp).expr == ex
+    end
+    for p in (pre, build(pre), definition(pre))
+        @test expression(p) == ex
+        push!(expression(p).args, 1)               # a copy
+        @test expression(p) == ex
     end
     ocp = build(ct_pre())
     @test !has_abstract_definition(ocp)

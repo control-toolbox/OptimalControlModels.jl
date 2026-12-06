@@ -1,11 +1,8 @@
 # What CTModels v0.21.4 accepts or returns, and OCM does not, or not in the same way. These
-# tests describe the current behaviour of OCM: a change here is a change of contract.
+# tests describe the current behaviour of OCM: a change here is a change of contract. The
+# reasons are in legacy.md.
 
 @testset "accepted by CTModels, rejected by OCM" begin
-    g(x0, xf, v) = 0.0
-    # criterion in upper case
-    @test_throws IncorrectArgument objective!(PreModel(), :MIN; mayer=g)
-    @test_throws IncorrectArgument objective!(PreModel(), :MAX; mayer=g)
     # a variable of dimension 0 (CTModels: the same as no variable)
     @test_throws IncorrectArgument variable!(PreModel(), 0)
     # bounds that bound nothing, or that no value satisfies
@@ -48,11 +45,10 @@ end
     @test isnothing(control(build(ct_pre(; m=0))))
     # a pre-model is not a model
     @test !(PreModel <: AbstractModel)
-    # its dimensions are those of its arguments (CTModels: state_dimension(pre), …)
-    @test !applicable(state_dimension, ct_pre())
-    @test dimension(state(ct_pre())) == 2
+    # nothing for a state not declared (CTModels: an error)
+    @test isnothing(state_dimension(PreModel()))
     # no expression without an abstract definition (CTModels: an empty block)
-    @test !hasproperty(definition(build(ct_pre())), :expr)
+    @test isnothing(expression(build(ct_pre())))
 end
 
 @testset "another result: constraints" begin
