@@ -127,7 +127,7 @@ end
 
 The symbol under which `kind` is registered.
 """
-function kind_symbol end
+kind_symbol(kind::AbstractConstraintKind) = _missing_method(:kind_symbol, kind)
 kind_symbol(::StateBox) = :state
 kind_symbol(::ControlBox) = :control
 kind_symbol(::VariableBox) = :variable
@@ -157,14 +157,14 @@ accepted_keywords(kind::AbstractConstraintKind) = _missing_method(:accepted_keyw
 accepted_keywords(::AbstractBoxKind) = (:rg, :lb, :ub)
 accepted_keywords(::AbstractNonlinearKind) = (:f, :lb, :ub, :codim_f)
 
-function _check_keywords(kind, ks, context)
+function _check_keywords(kind, ks, context; label::Bool=true)
     acc = accepted_keywords(kind)
     bad = Symbol[k for k in ks if !(k in acc)]
     isempty(bad) || throw(
         IncorrectArgument(
             string("keyword", length(bad) > 1 ? "s " : " ", join(string.(bad), ", "),
                 " not accepted by a constraint of kind :", kind_symbol(kind));
-            suggestion="use label or one of " * join(string.(acc), ", "),
+            suggestion=(label ? "use label or one of " : "use one of ") * join(string.(acc), ", "),
             context=context,
         ),
     )
@@ -186,7 +186,7 @@ box_argument(::VariableBox) = :variable
 
 The callback shape of a nonlinear kind: `PathShape()` or `EndpointShape()`.
 """
-function signature end
+signature(kind::AbstractNonlinearKind) = _missing_method(:signature, kind)
 signature(::PathConstraint) = PathShape()
 signature(::BoundaryConstraint) = EndpointShape()
 
@@ -266,12 +266,21 @@ _copy_field(x) = x
 """
     copy(d::AbstractConstraintDeclaration)
 
-A copy of the declaration with its array fields copied, built with the default
-constructor `typeof(d)(fields...)`. A declaration type whose constructor differs adds a
-method of `copy`.
+A copy of the declaration with its array fields copied (one level: other mutable fields
+are shared), built with the default constructor `typeof(d)(fields...)`. A declaration
+type whose constructor differs, or with nested mutable fields, adds a method of `copy`.
 """
-Base.copy(d::AbstractConstraintDeclaration) =
-    typeof(d)((_copy_field(getfield(d, i)) for i in 1:nfields(d))...)
+function Base.copy(d::AbstractConstraintDeclaration)
+    fs = Tuple(_copy_field(getfield(d, i)) for i in 1:nfields(d))
+    hasmethod(typeof(d), typeof(fs)) || throw(
+        IncorrectArgument(
+            "the declaration type $(typeof(d)) has no default constructor, used by the generic copy";
+            suggestion="add a method of Base.copy for $(typeof(d)) (see the kind interface in the specification)",
+            context="kind interface",
+        ),
+    )
+    return typeof(d)(fs...)
+end
 
 """
     declaration_keywords(d)
@@ -685,7 +694,7 @@ end
 
 # Declarations of one symbol made with two kind types: two packages register the symbol.
 function _clash_issues(s, decls)
-    ts = unique(Any[typeof(declaration_kind(d)) for (_, d) in decls])
+    ts = unique(Any[Base.typename(typeof(declaration_kind(d))).wrapper for (_, d) in decls])
     length(ts) > 1 || return Issue[]
     return [Issue(
         "constraints $(join(":" .* string.(first.(decls)), ", ")) of kind :$s were declared with different kind types $(join(string.(ts), ", "))";

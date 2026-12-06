@@ -50,6 +50,27 @@ block_kind(::BareBlock) = Bare()
 
 # A kind with nothing but its symbol: missing methods are named in the errors.
 struct Empty <: AbstractConstraintKind end
+struct Nameless <: AbstractNonlinearKind end   # no kind_symbol, no signature
+constraint_kind(::Val{:nameless_test}) = Nameless()
+
+# A declaration whose constructor is not the default one: the generic copy cannot work.
+struct Derived <: AbstractConstraintDeclaration
+    kind::Bare
+    lb::Vector{Float64}
+    n::Int
+    Derived(kind, lb) = new(kind, lb, length(lb))
+end
+
+# A parametric kind: one family under one symbol, no clash.
+struct Weighted{W} <: AbstractNonlinearKind end
+kind_symbol(::Weighted) = :weighted_test
+signature(::Weighted) = Constraints.PathShape()
+
+# Display hooks written with an untyped `names`, as documented: no ambiguity.
+import OptimalControlModels.Display: show_math, term_text, dynamics_text
+show_math(io::IO, ::Bare, b::BareBlock, names) = print(io, "\n      bare ", length(b.lb))
+struct MyTerm <: OptimalControlModels.AbstractObjectiveTerm end
+term_text(::MyTerm, names) = "my"
 constraint_kind(::Val{:empty_test}) = Empty()
 kind_symbol(::Empty) = :empty_test
 
@@ -107,6 +128,8 @@ c1!(val, t, x, u, v) = (val[1] = x[1]; nothing)
     @test_throws IncorrectArgument constraint!(pre, :bare_test; lb=0, rg=1)
     constraint!(pre, :bare_test; lb=0, label=:b)
     @test_throws IncorrectArgument update_constraint!(pre, :b; codim_f=1)
+    e = try update_constraint!(pre, :b; label=:c) catch e e end
+    @test e isa IncorrectArgument && startswith(e.suggestion, "use one of")
     update_constraint!(pre, :b; ub=2)
     @test pre.constraints[:b].ub == [2.0]
     # codim_f of a nonlinear kind still passes update_constraint!
@@ -130,6 +153,8 @@ end
     # same values in another element type: equal, same hash
     @test b == OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0])
     @test hash(b) == hash(OCM.BoxDeclaration(OCM.StateBox(), nothing, [0.0f0], [1.0f0]))
+    e = try copy(MinimalKinds.Derived(MinimalKinds.Bare(), [0.0])) catch e e end
+    @test e isa IncorrectArgument && occursin("Base.copy", e.suggestion)
     # a model shares no declaration with what is read from it (scenario A of the review)
     pre = base_pre()
     constraint!(pre, :bare_test; lb=0, label=:b)
@@ -162,6 +187,8 @@ end
         (:empty_block, () -> constraint_block(build(base_pre()), :empty_test)),
         (:declare, () -> declare(MinimalKinds.Empty(), PreModel())),
         (:assemble, () -> OCM.assemble(MinimalKinds.Empty(), Pair{Symbol,Any}[], PreModel())),
+        (:kind_symbol, () -> constraint!(base_pre(), :nameless_test; f=c1!, lb=0)),
+        (:signature, () -> OCM.signature(MinimalKinds.Nameless())),
     )
         e = try call() catch e e end
         @test e isa IncorrectArgument && occursin("no method $f", e.reason)
@@ -182,7 +209,10 @@ end
     ocp = build(pre)
     @test block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
     text = sprint(show, MIME"text/plain"(), ocp)
-    @test occursin("bare_test (1 row)\n      BareBlock", text)
+    @test occursin("bare_test (1 row)\n      bare 1", text)
+    @test term_text(MinimalKinds.MyTerm(), default_names()) == "my"
+    # the fallback when the kind has no show_math
+    @test sprint(show_math, MinimalKinds.Empty(), MinimalKinds.BareBlock([0.0]), default_names()) == "\n      BareBlock"
     @test occursin(":o  0.0 ≤ odd_test(…)", text)
     # the names object
     nm = OCM.Display._names(ocp)
@@ -227,4 +257,9 @@ end
     pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.TwinB(), c1!, [0.0], [1.0])
     is = validate(pre)
     @test length(is) == 1 && occursin("different kind types", is[1].reason)
+    # one parametric family under one symbol is not a clash
+    pre = base_pre()
+    pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{1}(), c1!, [0.0], [1.0])
+    pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.Weighted{2}(), c1!, [0.0], [1.0])
+    @test isempty(validate(pre))
 end

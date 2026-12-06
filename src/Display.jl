@@ -43,16 +43,18 @@ _cs(a) = isnothing(a) ? String[] : components(a)
 
 function _names(time, times, state, control, variable, extensions=nothing)
     ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] : collect(extensions)
+    # extension keys first: the keys of the time and of the base arguments win
     names = Dict{Symbol,String}(
+        (k => name(a) for (k, a) in ext)...,
         :time => _nm(time, "t"),
         :initial_time => isnothing(times) ? "t0" : name(initial_point(times)),
         :final_time => isnothing(times) ? "tf" : name(final_point(times)),
         :state => _nm(state, "x"), :control => _nm(control, "u"),
-        :variable => _nm(variable, "v"), (k => name(a) for (k, a) in ext)...,
+        :variable => _nm(variable, "v"),
     )
     comps = Dict{Symbol,Vector{String}}(
-        :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
         (k => components(a) for (k, a) in ext)...,
+        :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
     )
     return DisplayNames(names, comps, String[name(a) for (_, a) in ext],
         !isnothing(control), !isnothing(variable))
@@ -127,7 +129,7 @@ end
 The arguments of a callback shape written with the names of the problem. A new shape adds
 a method; the fallback is `…`.
 """
-shape_arguments(::AbstractShape, nm::DisplayNames) = "…"
+shape_arguments(::AbstractShape, nm) = "…"
 shape_arguments(::PathShape, nm::DisplayNames) = path_arguments(nm)
 shape_arguments(::EndpointShape, nm::DisplayNames) = endpoint_arguments(nm)
 
@@ -157,7 +159,7 @@ Display of a block of constraints of this kind, one line per row or label, each 
 with `"\n      "`; `names` is a `DisplayNames`. A new kind adds a method; the fallback
 prints the name of the block type. `show_math(io, kind, block)` uses `default_names()`.
 """
-function show_math(io::IO, kind, block, nm::DisplayNames)
+function show_math(io::IO, kind, block, nm)
     print(io, "\n      ", nameof(typeof(block)))
     return nothing
 end
@@ -242,7 +244,7 @@ end
 Text of a cost term in the display of a model; `names` is a `DisplayNames`. A new term
 type adds a method; the fallback is the name of the type.
 """
-term_text(term, nm::DisplayNames) = string(nameof(typeof(term)))
+term_text(term, nm) = string(nameof(typeof(term)))
 term_text(::MayerTerm, nm::DisplayNames) = "g($(endpoint_arguments(nm)))"
 term_text(::LagrangeTerm, nm::DisplayNames) = "∫ f⁰($(path_arguments(nm))) d$(argument_name(nm, :time))"
 
@@ -274,7 +276,7 @@ Text of a dynamics form in the display (after `dynamics`); `names` is a `Display
 and `n` the state dimension. A new form adds a method; the fallback is the name of the
 type.
 """
-dynamics_text(d, nm::DisplayNames, n) = string(nameof(typeof(d)))
+dynamics_text(d, nm, n) = string(nameof(typeof(d)))
 function dynamics_text(::FullDynamics, nm::DisplayNames, n)
     return "d$(argument_name(nm, :state))/d$(argument_name(nm, :time)) = f($(path_arguments(nm)))"
 end
