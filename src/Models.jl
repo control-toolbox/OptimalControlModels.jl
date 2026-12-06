@@ -471,10 +471,17 @@ end
 @inline _empty_block(v::Val) = empty_block(constraint_kind(v))
 
 "Dimension of the constraints of kind `kind` (0 when absent)."
-@inline function dim_constraints(ocp::Model, kind::Symbol)
-    haskey(ocp.constraints, kind) && return dimension(getfield(ocp.constraints, kind))
-    constraint_kind(Val(kind))   # an unknown kind throws
-    return 0
+@inline dim_constraints(ocp::Model, kind::Symbol) = _dim_constraints(ocp.constraints, Val(kind))
+
+# The kinds present `K` and the kind `k` are type parameters: the test folds at compile
+# time, also on Julia 1.10.
+@inline function _dim_constraints(cs::NamedTuple{K}, ::Val{k}) where {K,k}
+    if k in K
+        return dimension(getfield(cs, k))
+    else
+        constraint_kind(Val(k))   # an unknown kind throws
+        return 0
+    end
 end
 
 """
