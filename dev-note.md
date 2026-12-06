@@ -2,6 +2,10 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (warning on merged boxes after an edit)
+
+- **Bug fixed (found by the review of #27).** `rebuild` and the editing functions on models report only the merges of boxes that the model did not have. A merge was identified by its kind and labels, so two labels already merged on one component were merged on another one without a warning. It is now identified by its kind, component and labels.
+
 ## 2026-12-06 (README, coverage, code style)
 
 - **README on the model of OptimalControl.jl (jb, 2026-12-06).** Same table of badges and sections. Left out until there is something behind them: the stable documentation, the package evaluation and the downloads (added with the registration of v0.1.0), the citation (no DOI).
