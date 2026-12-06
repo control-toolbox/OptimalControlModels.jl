@@ -182,3 +182,19 @@ end
     objective!(pre2; mayer=g, lagrange=f0)
     @test pre1.objective == pre2.objective && hash(pre1.objective) == hash(pre2.objective)
 end
+
+@testset "partial dynamics repaired after a change of dimension" begin
+    a!(dx, t, x, u, v) = nothing
+    pre = PreModel()
+    state!(pre, 3)
+    dynamics!(pre, 1:2, a!)
+    dynamics!(pre, 3, a!)
+    state!(pre, 2; replace=true)
+    @test length(dynamics_issues(pre.dynamics, 2)) == 1
+    @test_throws IncorrectArgument dynamics!(pre, 3, a!; replace=true)   # outside 1:2
+    dynamics!(pre, 2, a!; replace=true)    # drops 3:3 (outside) and 1:2 (overlap)
+    @test pre.dynamics.parts == [(2:2) => a!]
+    dynamics!(pre, 1, a!)
+    @test isempty(dynamics_issues(pre.dynamics, 2))
+    @test occursin("empty range", dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].reason)
+end

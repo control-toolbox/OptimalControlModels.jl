@@ -157,3 +157,16 @@ end
         @test allocs(pb.f!, zeros(dimension(pb)), 0.0, x, u, v) == 0
     end
 end
+
+@testset "review of PR #5" begin
+    ocp = build_quiet(problem(:goddard).pre)
+    @test_throws IncorrectArgument constraint_block(ocp, :paths)
+    @test_throws IncorrectArgument dim_constraints(ocp, :mixed)
+    d = constraint(ocp, :v_box)
+    d.ub[1] = 5.0
+    @test constraint(ocp, :v_box).ub == [0.1]
+    pre = PreModel(ocp)
+    pre.constraints[:v_box].ub[1] = 7.0
+    @test constraint(ocp, :v_box).ub == [0.1]
+    @test build_quiet(PreModel(ocp)) == ocp
+end
