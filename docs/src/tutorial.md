@@ -2,7 +2,7 @@
 
 This page goes through each setter on three problems: the double integrator in minimum
 time (free final time), a problem without control, and a problem with partial
-dynamics. The rules of each setter are in the [specification](spec.md#setters).
+dynamics. The rules of each setter are in the [specification](spec.md#Setters).
 
 ## Minimum time: free final time
 
