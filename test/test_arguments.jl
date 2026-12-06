@@ -8,6 +8,7 @@ using OptimalControlModels.Arguments:
     @test default_components("x", 3) == ["x₁", "x₂", "x₃"]
     @test default_components("u", 12)[end] == "u₁₂"
     @test default_components("v", 10)[10] == "v₁₀"
+    @test_throws IncorrectArgument default_components("x", 0)
 end
 
 @testset "arguments" begin
@@ -33,6 +34,14 @@ end
     @test length(issues) == 1
     @test occursin("\"x\"", issues[1].reason)
     @test occursin("state", issues[1].reason) && occursin("control", issues[1].reason)
+    @test isempty(check_names([]))
+    @test length(check_names([split("x y")[1] => "state", "x" => :control])) == 1
+end
+
+@testset "hash consistent with ==" begin
+    @test length(unique([StateArgument("x", ["q"]), StateArgument("x", ["q"])])) == 1
+    @test length(Set([ArgumentLayout(), ArgumentLayout()])) == 1
+    @test Dict(ArgumentLayout() => 1)[ArgumentLayout()] == 1
 end
 
 @testset "layout" begin

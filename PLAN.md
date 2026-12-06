@@ -139,7 +139,7 @@ Dependencies: OrderedCollections, DocStringExtensions, Compat, LinearAlgebra (st
 
 ## 9. Documentation
 
-The documentation uses Documenter with DocumenterVitepress, in the same style as OptimalControl.jl (https://github.com/control-toolbox/OptimalControl.jl, folder `docs/`): same `docs/make.jl` structure, same VitePress theme and configuration (`docs/src/.vitepress`: `config.mts`, `theme`, MathJax plugin, Julia REPL transformer), deployed with `DocumenterVitepress.deploydocs` from `main` with PR previews.
+The documentation uses Documenter with DocumenterVitepress, in the same style as OptimalControl.jl (https://github.com/control-toolbox/OptimalControl.jl, folder `docs/`): same `docs/make.jl` structure, same VitePress theme and configuration (`docs/src/.vitepress`: `config.mts`, `theme`, MathJax plugin, Julia REPL transformer), deployed with `DocumenterVitepress.deploydocs` from `main` with PR previews. While the repository is private (until the first beta), the site is previewed locally (recipe in `docs/make.jl`; dev-note 2026-12-06, after PR #1).
 
 Pages:
 

@@ -73,6 +73,9 @@ Default component names of an argument named `name` of dimension `n`: `[name]` w
 `n == 1`, `[name₁, …, nameₙ]` otherwise.
 """
 function default_components(name::AbstractString, n::Integer)
+    n ≥ 1 || throw(
+        IncorrectArgument("dimension must be at least 1, got $n"; context="default_components")
+    )
     n == 1 && return [String(name)]
     return [string(name, _subscript(k)) for k in 1:n]
 end
@@ -95,10 +98,11 @@ $(TYPEDSIGNATURES)
 Issues for every name that appears more than once in `names`, a vector of
 `name => origin` pairs (the origin says which declaration brought the name).
 """
-function check_names(names::AbstractVector{<:Pair{String,String}})
+function check_names(names::AbstractVector)
     issues = Issue[]
     seen = Dict{String,String}()
     for (nm, origin) in names
+        nm, origin = String(nm), String(origin)
         if haskey(seen, nm)
             push!(
                 issues,
@@ -145,9 +149,13 @@ Slots of an endpoint-shape callback, `(:x0, :xf, :v)` followed by the extension 
 endpoint_slots(l::ArgumentLayout) = (:x0, :xf, :v, l.extensions...)
 
 Base.:(==)(a::ArgumentLayout, b::ArgumentLayout) = a.extensions == b.extensions
+Base.hash(a::ArgumentLayout, h::UInt) = hash(a.extensions, hash(:ArgumentLayout, h))
 
 for T in (:StateArgument, :ControlArgument, :VariableArgument)
-    @eval Base.:(==)(a::$T, b::$T) = a.name == b.name && a.components == b.components
+    @eval begin
+        Base.:(==)(a::$T, b::$T) = a.name == b.name && a.components == b.components
+        Base.hash(a::$T, h::UInt) = hash(a.components, hash(a.name, hash($(QuoteNode(T)), h)))
+    end
 end
 
 end # module

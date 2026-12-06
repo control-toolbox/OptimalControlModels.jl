@@ -18,6 +18,12 @@ using OptimalControlModels.Times:
     @test time_value(FreeTime("tf", 1), 3.0) == 3.0
     @test_throws IncorrectArgument time_value(tf, 3.0)
     @test @inferred(time_value(tf, [1.0, 5.0])) == 5.0
+    @test_throws IncorrectArgument time_value(FreeTime("tf", 3), [1.0, 2.0])
+    @test FixedTime("t", 0) == FixedTime("t", 0.0)
+    @test hash(FixedTime("t", 0)) == hash(FixedTime("t", 0.0))
+    @test length(Set([FreeTime("tf", 1), FreeTime("tf", 1)])) == 1
+    p = FixedTime("t", NaN)
+    @test p == p
 end
 
 @testset "registry" begin

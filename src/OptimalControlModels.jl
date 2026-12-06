@@ -36,7 +36,9 @@ export name, dimension, components
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
 @compat public AbstractArgument, TimeArgument, StateArgument, ControlArgument,
-    VariableArgument, ArgumentLayout, path_slots, endpoint_slots
-@compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value
+    VariableArgument, ArgumentLayout, path_slots, endpoint_slots, default_components,
+    check_names, argument_names
+@compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
+    is_free, time_index, initial_point, final_point, interior_points
 
 end # module

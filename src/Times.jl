@@ -80,7 +80,15 @@ otherwise; ignored for a fixed time).
 """
 time_value(p::FixedTime, v) = p.value
 time_value(p::FreeTime, v::Real) = (p.index == 1 ? v : _bad_index(p))
-time_value(p::FreeTime, v::AbstractVector) = v[p.index]
+function time_value(p::FreeTime, v::AbstractVector)
+    checkbounds(Bool, v, p.index) || throw(
+        IncorrectArgument(
+            "variable of length $(length(v)) given for time \"$(p.name)\" of index $(p.index)";
+            context="time_value",
+        ),
+    )
+    return v[p.index]
+end
 function time_value(p::FreeTime, ::Nothing)
     throw(
         PreconditionError(
@@ -125,10 +133,15 @@ final_point(r::TimeRegistry) = r.final
 "Interior time points."
 interior_points(r::TimeRegistry) = r.interior
 
-Base.:(==)(a::FixedTime, b::FixedTime) = a.name == b.name && a.value == b.value
+Base.:(==)(a::FixedTime, b::FixedTime) = a.name == b.name && isequal(a.value, b.value)
 Base.:(==)(a::FreeTime, b::FreeTime) = a.name == b.name && a.index == b.index
 function Base.:(==)(a::TimeRegistry, b::TimeRegistry)
     return a.initial == b.initial && a.final == b.final && a.interior == b.interior
+end
+Base.hash(p::FixedTime, h::UInt) = hash(p.value, hash(p.name, hash(:FixedTime, h)))
+Base.hash(p::FreeTime, h::UInt) = hash(p.index, hash(p.name, hash(:FreeTime, h)))
+function Base.hash(r::TimeRegistry, h::UInt)
+    return hash(r.interior, hash(r.final, hash(r.initial, hash(:TimeRegistry, h))))
 end
 
 end # module
