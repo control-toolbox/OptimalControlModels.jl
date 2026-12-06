@@ -77,7 +77,7 @@ Each constraint kind is a type, reached from its symbol by `constraint_kind(::Va
 
 `PreModel` keeps an ordered `label → declaration` dictionary. `Model` keeps a `NamedTuple` of blocks keyed by kind, with only the kinds present, which is type-stable and costs nothing for absent kinds. Every block is read with accessors (`lower_bounds`, `upper_bounds`, `dimension`, `row_labels`, `rows(b, label)`, and `block_function` or `component_indices`); its fields are internal (dev-note 2026-12-06, P4, D-D).
 
-Repeated box constraints on one component are merged: the bounds are intersected, a warning is issued, all declaring labels are kept as aliases, and an empty intersection is an error. This is the most forgiving behaviour that loses no information.
+Repeated box constraints on one component are merged: the bounds are intersected, a warning is issued (once, by `build`; `build(pre; warn=false)` is silent, and the editing functions report only merges the edit creates; dev-note 2026-12-06, P6), all declaring labels are kept as aliases, and an empty intersection is an error. This is the most forgiving behaviour that loses no information.
 
 Later kinds use the same interface: interior-point constraints at registered time points, integral constraints, mixed state–control box constraints.
 
@@ -195,7 +195,7 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 3. Abstract definitions are stored in an opaque `definition` slot; the parser to the functional API is a later study.
 4. Built models can be reopened and edited.
 5. Redefinition uses `replace=true` on setters.
-6. Repeated box constraints are merged (intersection, warning, label aliases).
+6. Repeated box constraints are merged (intersection, warning at build, label aliases; dev-note 2026-12-06, P6).
 7. Julia 1.10 (LTS) and later; `public` declared through `Compat.@compat`.
 8. Documentation in the OptimalControl.jl style (DocumenterVitepress).
 9. Everything discussed during development is logged in `dev-note.md`.

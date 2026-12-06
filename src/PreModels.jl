@@ -495,6 +495,14 @@ function _time_point(pre, nm, value, index, which, setter)
     return FreeTime(nm, Int(index))
 end
 
+# A finite time converted to the float type T: an overflow is an error.
+function _to_float(T, x, nm, setter)
+    y = T(x)
+    isfinite(y) || throw(IncorrectArgument("$nm = $x overflows $T, the float type of the fixed times";
+        suggestion="give the times in a wider type", context=setter))
+    return y
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -517,8 +525,8 @@ function time!(
     pf = _time_point(pre, "tf", tf, indf, "f", setter)
     # fixed times of one problem share one floating-point type
     T = float(promote_type((typeof(p.value) for p in (p0, pf) if p isa FixedTime)..., Bool))
-    p0 isa FixedTime && (p0 = FixedTime(p0.name, T(p0.value)))
-    pf isa FixedTime && (pf = FixedTime(pf.name, T(pf.value)))
+    p0 isa FixedTime && (p0 = FixedTime(p0.name, _to_float(T, p0.value, "t0", setter)))
+    pf isa FixedTime && (pf = FixedTime(pf.name, _to_float(T, pf.value, "tf", setter)))
     if p0 isa FixedTime && pf isa FixedTime && !(p0.value < pf.value)
         throw(IncorrectArgument("t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter))
     end
@@ -543,6 +551,10 @@ function time!(
                 "index $(time_index(p)) of the variable is already the free time $(Times.name(p))";
                 suggestion="give each free time its own component", context=setter))
         end
+    end
+    # the fixed interior points kept take the float type of the fixed initial or final time
+    if p0 isa FixedTime || pf isa FixedTime
+        interior = map(p -> p isa FixedTime ? FixedTime(p.name, _to_float(T, p.value, p.name, setter)) : p, interior)
     end
     pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
@@ -577,7 +589,10 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
             a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
             a ≤ t ≤ b || throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
         end
-        FixedTime(nm, float(t))
+        # the float type of the fixed initial or final time, so that fixed times share one type
+        fixed = Tuple(typeof(o.value) for o in (p0, pf) if o isa FixedTime)
+        T = isempty(fixed) ? float(typeof(t)) : float(promote_type(fixed...))
+        FixedTime(nm, _to_float(T, t, nm, setter))
     else
         _require(pre, :variable, setter, "a free time is a component of the variable")
         q = dimension(pre.variable::VariableArgument)

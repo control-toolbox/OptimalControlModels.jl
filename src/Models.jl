@@ -207,17 +207,29 @@ function build(pre::PreModel; warn::Bool=true)
     )
 end
 
-# Rows declared by several labels (merged box constraints): one warning per row.
-_merge_warnings(b::AbstractConstraintBlock, pre) = nothing
-function _merge_warnings(b::BoxBlock, pre)
+# Rows declared by several labels (merged box constraints): one warning per row, except
+# for the merges in `known` (pairs kind symbol => sorted labels, see `_merges`).
+_merge_warnings(b::AbstractConstraintBlock, pre, known=Set()) = nothing
+function _merge_warnings(b::BoxBlock, pre, known=Set())
     kind = block_kind(b)
     a = argument(pre, box_argument(kind))
     for (i, ls) in enumerate(row_labels(b))
-        length(ls) > 1 && @warn "box constraints merged on component $(components(a)[component_indices(b)[i]]) of the $(box_argument(kind)): bounds intersected" labels = ls
+        length(ls) > 1 && !((kind_symbol(kind) => sort(ls)) in known) && @warn "box constraints merged on component $(components(a)[component_indices(b)[i]]) of the $(box_argument(kind)): bounds intersected" labels = ls
     end
     return nothing
 end
 
+# The merges of a model's box blocks, as pairs kind symbol => sorted labels.
+function _merges(ocp)
+    m = Set{Pair{Symbol,Vector{Symbol}}}()
+    for b in values(ocp.constraints)
+        b isa BoxBlock || continue
+        for ls in row_labels(b)
+            length(ls) > 1 && push!(m, kind_symbol(block_kind(b)) => sort(ls))
+        end
+    end
+    return m
+end
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
 # that a model shares no mutable state with a pre-model (`copy` of a declaration has a
@@ -400,7 +412,7 @@ Initial time: its value when fixed; with the variable value `v`, its value wheth
 fixed or free.
 """
 initial_time(ocp::Model) = _fixed_value(initial_point(ocp.times), "initial")
-initial_time(ocp::Model, v) = time_value(initial_point(ocp.times), _check_v(ocp, v))
+initial_time(ocp::Model, v) = (p = initial_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
 
 """
     final_time(ocp)
@@ -410,11 +422,12 @@ Final time: its value when fixed; with the variable value `v`, its value whether
 or free.
 """
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
-final_time(ocp::Model, v) = time_value(final_point(ocp.times), _check_v(ocp, v))
+final_time(ocp::Model, v) = (p = final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
 
-# The value of the variable: a scalar only when q = 1 (spec § Callback conventions).
-@inline _check_v(ocp::Model, v) = v
-@inline function _check_v(ocp::Model, v::Real)
+# The value of the variable: a scalar only when q = 1 (spec § Callback conventions). It is
+# read, so checked, only for a free time.
+@inline _check_v(ocp::Model, p, v) = v
+@inline function _check_v(ocp::Model, ::FreeTime, v::Real)
     variable_dimension(ocp) ≤ 1 || throw(
         IncorrectArgument(
             "scalar value given for a variable of dimension $(variable_dimension(ocp))";
