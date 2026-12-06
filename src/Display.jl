@@ -15,8 +15,9 @@ using ..Constraints
 using ..Models
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
-@compat public DisplayNames, default_names, path_arguments, endpoint_arguments,
-    shape_arguments, argument_name, component_names
+@compat public DisplayNames,
+default_names, path_arguments, endpoint_arguments, shape_arguments, argument_name,
+component_names
 
 # ---------------------------------------------------------------------------------------
 # Names used in formulas, passed to the display hooks
@@ -43,31 +44,48 @@ _nm(a, default) = isnothing(a) ? default : name(a)
 _cs(a) = isnothing(a) ? String[] : collect(String, components(a))
 
 function _names(time, times, state, control, variable, extensions=nothing)
-    ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] :
-          Pair{Symbol,AbstractArgument}[k => a for (k, a) in pairs(extensions)]
+    ext = if isnothing(extensions)
+        Pair{Symbol,AbstractArgument}[]
+    else
+        Pair{Symbol,AbstractArgument}[k => a for (k, a) in pairs(extensions)]
+    end
     # extension keys first: the keys of the time and of the base arguments win
     names = Dict{Symbol,String}(
         (k => name(a) for (k, a) in ext)...,
         :time => _nm(time, "t"),
         :initial_time => isnothing(times) ? "t0" : name(initial_point(times)),
         :final_time => isnothing(times) ? "tf" : name(final_point(times)),
-        :state => _nm(state, "x"), :control => _nm(control, "u"),
+        :state => _nm(state, "x"),
+        :control => _nm(control, "u"),
         :variable => _nm(variable, "v"),
     )
     comps = Dict{Symbol,Vector{String}}(
         (k => collect(String, components(a)) for (k, a) in ext)...,
-        :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
+        :state => _cs(state),
+        :control => _cs(control),
+        :variable => _cs(variable),
     )
     timed = Dict{Symbol,Bool}(
         (k => is_time_dependent(a) for (k, a) in ext)...,
-        :state => true, :control => true, :variable => false,
+        :state => true,
+        :control => true,
+        :variable => false,
     )
-    return DisplayNames(names, comps,
-        Pair{String,Bool}[name(a) => is_time_dependent(a) for (_, a) in ext], timed,
-        !isnothing(control), !isnothing(variable))
+    return DisplayNames(
+        names,
+        comps,
+        Pair{String,Bool}[name(a) => is_time_dependent(a) for (_, a) in ext],
+        timed,
+        !isnothing(control),
+        !isnothing(variable),
+    )
 end
-_names(pre::PreModel) = _names(pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions)
-_names(ocp::Model) = _names(ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions)
+function _names(pre::PreModel)
+    return _names(pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions)
+end
+function _names(ocp::Model)
+    return _names(ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions)
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -196,7 +214,9 @@ _function_name(::PathConstraint) = "c"
 _function_name(::BoundaryConstraint) = "b"
 _function_name(k::AbstractNonlinearKind) = string(kind_symbol(k))
 
-function show_math(io::IO, kind::AbstractNonlinearKind, block::NonlinearBlock, nm::DisplayNames)
+function show_math(
+    io::IO, kind::AbstractNonlinearKind, block::NonlinearBlock, nm::DisplayNames
+)
     args = shape_arguments(signature(kind), nm)
     # one line per label, in row order
     labels = Symbol[]
@@ -209,8 +229,14 @@ function show_math(io::IO, kind::AbstractNonlinearKind, block::NonlinearBlock, n
         r = rows(block, l)
         # the rows of the label in the stacked function of the block
         rr = length(r) == 1 ? string(first(r)) : "$(first(r)):$(last(r))"
-        expr = dimension(block) == 1 ? "$(_function_name(kind))($args)" : "$(_function_name(kind))($args)[$rr]"
-        print(io, "\n      ", rpad(":" * string(l), w), "  ", _bounds_text(lb[r], ub[r], expr))
+        expr = if dimension(block) == 1
+            "$(_function_name(kind))($args)"
+        else
+            "$(_function_name(kind))($args)[$rr]"
+        end
+        print(
+            io, "\n      ", rpad(":" * string(l), w), "  ", _bounds_text(lb[r], ub[r], expr)
+        )
     end
     return nothing
 end
@@ -226,7 +252,15 @@ function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     isnothing(a) && return nothing
     n = dimension(a)
     space = n == 1 ? "R" : "R" * _superscript(n)
-    print(io, "\n  ", rpad(label, max(11, length(label) + 1)), name(a), timed ? "($t)" : "", " ∈ ", space)
+    print(
+        io,
+        "\n  ",
+        rpad(label, max(11, length(label) + 1)),
+        name(a),
+        timed ? "($t)" : "",
+        " ∈ ",
+        space,
+    )
     cs = components(a)
     if !(n == 1 && cs[1] == name(a))
         print(io, ", components ", join(cs, ", "))
@@ -242,14 +276,36 @@ function _extension_lines(io, extensions, t)
 end
 
 _time_text(p::FixedTime, v) = _fmt(p.value)
-_time_text(p::FreeTime, v) = isnothing(v) || p.index > dimension(v) ? "free (index $(p.index))" : "$(components(v)[p.index]) (free)"
+function _time_text(p::FreeTime, v)
+    return if isnothing(v) || p.index > dimension(v)
+        "free (index $(p.index))"
+    else
+        "$(components(v)[p.index]) (free)"
+    end
+end
 
 function _times_line(io, times, time, variable)
     isnothing(times) && return nothing
     t = name(time)
     p0, pf = initial_point(times), final_point(times)
-    print(io, "\n  ", rpad("time", 11), t, " ∈ [", name(p0), ", ", name(pf), "], ",
-        name(p0), " = ", _time_text(p0, variable), ", ", name(pf), " = ", _time_text(pf, variable))
+    print(
+        io,
+        "\n  ",
+        rpad("time", 11),
+        t,
+        " ∈ [",
+        name(p0),
+        ", ",
+        name(pf),
+        "], ",
+        name(p0),
+        " = ",
+        _time_text(p0, variable),
+        ", ",
+        name(pf),
+        " = ",
+        _time_text(pf, variable),
+    )
     for p in interior_points(times)
         print(io, ", ", name(p), " = ", _time_text(p, variable))
     end
@@ -264,7 +320,9 @@ type adds a method; the fallback is the name of the type.
 """
 term_text(term, nm) = string(nameof(typeof(term)))
 term_text(::MayerTerm, nm::DisplayNames) = "g($(endpoint_arguments(nm)))"
-term_text(::LagrangeTerm, nm::DisplayNames) = "∫ f⁰($(path_arguments(nm))) d$(argument_name(nm, :time))"
+function term_text(::LagrangeTerm, nm::DisplayNames)
+    return "∫ f⁰($(path_arguments(nm))) d$(argument_name(nm, :time))"
+end
 
 """
     declaration_text(d)
@@ -283,7 +341,13 @@ declaration_text(d::NonlinearDeclaration) = "nonlinear, " * _bounds_text(d.lb, d
 function _objective_line(io, o, nm)
     isnothing(o) && return nothing
     parts = String[term_text(term, nm) for term in terms(o)]
-    print(io, "\n  ", rpad("objective", 11), criterion(o) === :min ? "minimise " : "maximise ", join(parts, " + "))
+    print(
+        io,
+        "\n  ",
+        rpad("objective", 11),
+        criterion(o) === :min ? "minimise " : "maximise ",
+        join(parts, " + "),
+    )
     return nothing
 end
 
@@ -301,7 +365,9 @@ end
 function dynamics_text(d::PartialDynamics, nm::DisplayNames, n)
     s = dynamics_text(FullDynamics(nothing), nm, n)
     rs = sort(first.(d.parts); by=first)
-    s *= ", given on rows " * join((length(r) == 1 ? string(first(r)) : string(r) for r in rs), ", ")
+    s *=
+        ", given on rows " *
+        join((length(r) == 1 ? string(first(r)) : string(r) for r in rs), ", ")
     missing_rows = setdiff(1:n, (i for r in rs for i in r))
     isempty(missing_rows) || (s *= "; rows " * join(missing_rows, ", ") * " missing")
     return s
@@ -346,7 +412,13 @@ _td(::NonAutonomous) = "non-autonomous"
 function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
     nm = _names(ocp)
     t = argument_name(nm, :time)
-    print(io, "Optimal control problem (", _td(time_dependence(ocp)), has_control(ocp) ? "" : ", control-free", ")")
+    print(
+        io,
+        "Optimal control problem (",
+        _td(time_dependence(ocp)),
+        has_control(ocp) ? "" : ", control-free",
+        ")",
+    )
     _times_line(io, ocp.times, ocp.time, ocp.variable)
     _argument_line(io, "state", ocp.state, true, t)
     _argument_line(io, "control", ocp.control, true, t)
@@ -366,8 +438,18 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
 end
 
 function Base.show(io::IO, ocp::Model)
-    print(io, "Model(n = ", state_dimension(ocp), ", m = ", control_dimension(ocp), ", q = ",
-        variable_dimension(ocp), ", ", _count(length(ocp.constraint_declarations), "constraint"), ")")
+    print(
+        io,
+        "Model(n = ",
+        state_dimension(ocp),
+        ", m = ",
+        control_dimension(ocp),
+        ", q = ",
+        variable_dimension(ocp),
+        ", ",
+        _count(length(ocp.constraint_declarations), "constraint"),
+        ")",
+    )
     return nothing
 end
 
@@ -387,13 +469,21 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
         print(io, "\n  constraints")
         w = maximum(length(":" * string(l)) for l in keys(pre.constraints))
         for (l, d) in pre.constraints
-            print(io, "\n    ", rpad(":" * string(l), w), "  ", kind_symbol(declaration_kind(d)), ", ",
-                declaration_text(d))
+            print(
+                io,
+                "\n    ",
+                rpad(":" * string(l), w),
+                "  ",
+                kind_symbol(declaration_kind(d)),
+                ", ",
+                declaration_text(d),
+            )
         end
     end
     _definition_line(io, pre.definition)
     missing_parts = [s for (w, s) in Models._REQUIRED if !is_declared(pre, w)]
-    isempty(missing_parts) || print(io, "\n  missing for build: ", join(missing_parts, ", "))
+    isempty(missing_parts) ||
+        print(io, "\n  missing for build: ", join(missing_parts, ", "))
     return nothing
 end
 
@@ -402,16 +492,32 @@ end
 # `v`, components `x₁`, …); `show(ocp)` shows it with the names of the problem.
 function Base.show(io::IO, ::MIME"text/plain", b::AbstractConstraintBlock)
     k = block_kind(b)
-    print(io, "Constraints of kind :", kind_symbol(k), " (", _count(dimension(b), "row"), ")")
+    print(
+        io, "Constraints of kind :", kind_symbol(k), " (", _count(dimension(b), "row"), ")"
+    )
     show_math(io, k, b, default_names())
     return nothing
 end
 function Base.show(io::IO, b::AbstractConstraintBlock)
-    print(io, nameof(typeof(b)), "(:", kind_symbol(block_kind(b)), ", ", _count(dimension(b), "row"), ")")
+    print(
+        io,
+        nameof(typeof(b)),
+        "(:",
+        kind_symbol(block_kind(b)),
+        ", ",
+        _count(dimension(b), "row"),
+        ")",
+    )
     return nothing
 end
 function Base.show(io::IO, ::MIME"text/plain", d::AbstractConstraintDeclaration)
-    print(io, "Constraint of kind :", kind_symbol(declaration_kind(d)), ", ", declaration_text(d))
+    print(
+        io,
+        "Constraint of kind :",
+        kind_symbol(declaration_kind(d)),
+        ", ",
+        declaration_text(d),
+    )
     return nothing
 end
 function Base.show(io::IO, d::AbstractConstraintDeclaration)

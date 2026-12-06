@@ -10,12 +10,22 @@ module InteriorPointConstraints
 using OptimalControlModels
 using OptimalControlModels: Constraints, Display, Times, Basics, Issue
 import OptimalControlModels.Constraints:
-    constraint_kind, kind_symbol, requires, signature, accepted_keywords, declare,
-    declaration_keywords, kind_issues, assemble, empty_block
+    constraint_kind,
+    kind_symbol,
+    requires,
+    signature,
+    accepted_keywords,
+    declare,
+    declaration_keywords,
+    kind_issues,
+    assemble,
+    empty_block
 import OptimalControlModels.Display: show_math
 using OptimalControlModels.Display: DisplayNames, argument_name
 using OptimalControlModels.Constraints:
-    AbstractConstraintKind, AbstractShape, AbstractConstraintDeclaration,
+    AbstractConstraintKind,
+    AbstractShape,
+    AbstractConstraintDeclaration,
     AbstractConstraintBlock
 
 export InteriorPoint, InteriorShape, InteriorDeclaration, InteriorBlock
@@ -40,9 +50,12 @@ struct InteriorDeclaration{F,T<:Real} <: AbstractConstraintDeclaration
     ub::Vector{T}
 end
 
-function declare(kind::InteriorPoint, pre::PreModel; time=nothing, f=nothing, lb=nothing, ub=nothing)
+function declare(
+    kind::InteriorPoint, pre::PreModel; time=nothing, f=nothing, lb=nothing, ub=nothing
+)
     ctx = "constraint!(pre, :interior)"
-    isnothing(time) && throw(IncorrectArgument("time (the name of a time point) is required"; context=ctx))
+    isnothing(time) &&
+        throw(IncorrectArgument("time (the name of a time point) is required"; context=ctx))
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
     # bounds are normalised as for the built-in kinds (a developer helper of OCM)
     l, u = Constraints.check_bounds(lb, ub, ctx)
@@ -56,12 +69,26 @@ declaration_keywords(d::InteriorDeclaration) = (time=d.time, f=d.f, lb=d.lb, ub=
 function kind_issues(kind::InteriorPoint, decls::AbstractVector{<:Pair}, pre::PreModel)
     issues = Issue[]
     reg = times(pre)
-    names = isnothing(reg) ? String[] : [Basics.name(p) for p in
-        (Times.initial_point(reg), Times.final_point(reg), Times.interior_points(reg)...)]
+    names = if isnothing(reg)
+        String[]
+    else
+        [
+            Basics.name(p) for p in (
+                Times.initial_point(reg),
+                Times.final_point(reg),
+                Times.interior_points(reg)...,
+            )
+        ]
+    end
     for (label, d) in decls
-        d.time in names || push!(issues, Issue(
-            "constraint :$label refers to the time point \"$(d.time)\", not declared";
-            suggestion="declare it with time_point!", context="interior constraints"))
+        d.time in names || push!(
+            issues,
+            Issue(
+                "constraint :$label refers to the time point \"$(d.time)\", not declared";
+                suggestion="declare it with time_point!",
+                context="interior constraints",
+            ),
+        )
     end
     return issues
 end
@@ -85,22 +112,48 @@ function assemble(kind::InteriorPoint, decls::AbstractVector{<:Pair}, pre::PreMo
     rows, times, fs = Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}(), Dict{Symbol,Any}()
     for (label, d) in decls
         r = (length(lb) + 1):(length(lb) + length(d.lb))
-        append!(lb, d.lb); append!(ub, d.ub)
+        append!(lb, d.lb)
+        append!(ub, d.ub)
         append!(labs, [[label] for _ in r])
-        rows[label] = collect(r); times[label] = d.time; fs[label] = d.f
+        rows[label] = collect(r)
+        times[label] = d.time
+        fs[label] = d.f
     end
     return InteriorBlock(kind, lb, ub, labs, rows, times, fs)
 end
 
-empty_block(kind::InteriorPoint) = InteriorBlock(kind, Float64[], Float64[],
-    Vector{Symbol}[], Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}(), Dict{Symbol,Any}())
+function empty_block(kind::InteriorPoint)
+    return InteriorBlock(
+        kind,
+        Float64[],
+        Float64[],
+        Vector{Symbol}[],
+        Dict{Symbol,Vector{Int}}(),
+        Dict{Symbol,String}(),
+        Dict{Symbol,Any}(),
+    )
+end
 
 # 5. Display, with the names of the problem.
 function show_math(io::IO, ::InteriorPoint, block::InteriorBlock, nm::DisplayNames)
     x, v = argument_name(nm, :state), argument_name(nm, :variable)
     for l in sort!(collect(keys(block.rows)); by=l -> first(block.rows[l]))
         r = block.rows[l]
-        print(io, "\n      :", l, "  ", block.lb[r], " ≤ h(", x, "(", block.times[l], "), ", v, ") ≤ ", block.ub[r])
+        print(
+            io,
+            "\n      :",
+            l,
+            "  ",
+            block.lb[r],
+            " ≤ h(",
+            x,
+            "(",
+            block.times[l],
+            "), ",
+            v,
+            ") ≤ ",
+            block.ub[r],
+        )
     end
     return nothing
 end

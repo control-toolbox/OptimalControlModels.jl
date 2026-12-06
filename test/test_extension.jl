@@ -20,10 +20,25 @@ function interior_pre()
     time_point!(pre, "τ"; ind=2)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing), lb=0, ub=0, label=:pass)
-    constraint!(pre, :interior; time="τ", f=(val, xτ, v) -> (val .= xτ; nothing), lb=[1, -1], ub=[1, 1])
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[1]; nothing),
+        lb=0,
+        ub=0,
+        label=:pass,
+    )
+    constraint!(
+        pre,
+        :interior;
+        time="τ",
+        f=(val, xτ, v) -> (val.=xτ; nothing),
+        lb=[1, -1],
+        ub=[1, 1],
+    )
     time_dependence!(pre; autonomous=true)
     return pre
 end
@@ -44,18 +59,28 @@ end
     Base.include(@__MODULE__, joinpath(@__DIR__, "extensions", "InteriorPointTestKit.jl"))
     @test isempty(Base.invokelatest(TK.check_conventions, ocp))
     pre = interior_pre()
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[3]; nothing), lb=0, label=:bad)
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[3]; nothing),
+        lb=0,
+        label=:bad,
+    )
     issues = Base.invokelatest(TK.check_conventions, build(pre))
-    @test length(issues) == 1 && occursin("interior constraint :bad threw", issues[1].reason)
+    @test length(issues) == 1 &&
+        occursin("interior constraint :bad threw", issues[1].reason)
     # extension arguments reach the callbacks of the new shape
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     time_point!(pre, :t1; t=0.5)
     state!(pre, 1)
     argument!(pre, :mu, MuArgument("μ", ["μ"]))
-    dynamics!(pre, (dx, t, x, u, v, μ) -> (dx[1] = μ * x; nothing))
+    dynamics!(pre, (dx, t, x, u, v, μ) -> (dx[1]=μ * x; nothing))
     objective!(pre, :min; mayer=(x0, xf, v, μ) -> xf)
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v, μ) -> (val[1] = xτ - μ; nothing), lb=0)
+    constraint!(
+        pre, :interior; time=:t1, f=(val, xτ, v, μ) -> (val[1]=xτ - μ; nothing), lb=0
+    )
     time_dependence!(pre; autonomous=true)
     @test isempty(Base.invokelatest(TK.check_conventions, build(pre)))
     # a hook that throws is reported, the names of blocks without the default layout
@@ -63,7 +88,8 @@ end
     @test TK._hook(issues, "h", () -> error("boom")) isa TK._Failed
     @test occursin("h threw", only(issues).reason)
     @test TK._block_name(NoKindBlock()) == "constraint block NoKindBlock"
-    @test TK._block_name(constraint_block(ocp, :interior)) == "constraints of kind :interior"
+    @test TK._block_name(constraint_block(ocp, :interior)) ==
+        "constraints of kind :interior"
     # the built-in hooks
     @test TK.block_callbacks(state_constraints_box(ocp)) == []
     @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))
@@ -120,7 +146,9 @@ end
     constraint!(pre, :interior; time=:t2, f=(val, xτ, v) -> nothing, lb=0)
     @test any(occursin("\"t2\", not declared", i.reason) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
-    @test_throws IncorrectArgument constraint!(pre, :interior; f=(val, xτ, v) -> nothing, lb=0)
+    @test_throws IncorrectArgument constraint!(
+        pre, :interior; f=(val, xτ, v) -> nothing, lb=0
+    )
 end
 
 @testset "interior time points: checks" begin

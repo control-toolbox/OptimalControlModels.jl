@@ -10,8 +10,12 @@ struct ParameterArgument <: OptimalControlModels.AbstractArgument
     name::String
     components::Vector{String}
 end
-Base.:(==)(a::ParameterArgument, b::ParameterArgument) = a.name == b.name && a.components == b.components
-Base.hash(a::ParameterArgument, h::UInt) = hash(a.components, hash(a.name, hash(:ParameterArgument, h)))
+function Base.:(==)(a::ParameterArgument, b::ParameterArgument)
+    return a.name == b.name && a.components == b.components
+end
+function Base.hash(a::ParameterArgument, h::UInt)
+    return hash(a.components, hash(a.name, hash(:ParameterArgument, h)))
+end
 parameter_dependence(::ParameterArgument) = WithParameter()
 
 # A time-dependent extension argument (a disturbance w(t)), not a parameter.
@@ -33,7 +37,7 @@ function pre_with(; parameter=true)
     state!(pre, 1)
     control!(pre, 1)
     parameter && argument!(pre, :parameter, ParameterArgument("λ", ["λ"]))
-    dynamics!(pre, (dx, t, x, u, v, λ) -> (dx[1] = λ * u; nothing))
+    dynamics!(pre, (dx, t, x, u, v, λ) -> (dx[1]=λ * u; nothing))
     objective!(pre; mayer=(x0, xf, v, λ) -> xf)
     time_dependence!(pre; autonomous=true)
     return pre
@@ -101,17 +105,34 @@ end
     argument!(pre, :disturbance_two, Disturbance("z", ["z"]))
     @test occursin("\n  disturbance_two z(t) ∈ R", sprint(show, MIME"text/plain"(), pre))
     # removing a base part: the right advice
-    e = try remove_argument!(pre, :state) catch e e end
+    e = try
+        remove_argument!(pre, :state)
+    catch e
+        e
+    end
     @test e isa IncorrectArgument && occursin("replace=true", e.suggestion)
-    e = try remove_argument!(pre, :control) catch e e end
+    e = try
+        remove_argument!(pre, :control)
+    catch e
+        e
+    end
     @test occursin("remove_control!", e.suggestion)
     @test OCM.argument(pre, :time) == OCM.TimeArgument("t")
 end
 
 @testset "finding 4: getters of a pre-model" begin
     pre = PreModel()
-    for f in (times, state, control, variable, time_points, dynamics_declaration, objective,
-              time_dependence, time_name)
+    for f in (
+        times,
+        state,
+        control,
+        variable,
+        time_points,
+        dynamics_declaration,
+        objective,
+        time_dependence,
+        time_name,
+    )
         @test f(pre) === nothing
     end
     @test definition(pre) == OCM.EmptyDefinition()
@@ -137,10 +158,14 @@ end
     @test criterion(objective(pre2)) === :max && mayer_of(pre2) === g
     @test_throws PreconditionError objective!(pre2, :min, OCM.MayerTerm(g))
     @test_throws IncorrectArgument objective!(pre2, :sup, OCM.MayerTerm(g); replace=true)
-    @test_throws IncorrectArgument objective!(PreModel(), :min, OCM.MayerTerm(g), OCM.MayerTerm((x0, xf, v) -> 0))
+    @test_throws IncorrectArgument objective!(
+        PreModel(), :min, OCM.MayerTerm(g), OCM.MayerTerm((x0, xf, v) -> 0)
+    )
     # a partial form given as an object is copied
     d = OCM.PartialDynamics(Pair{UnitRange{Int},Any}[(1:1) => (dx, t, x, u, v) -> nothing])
-    p3 = PreModel(); state!(p3, 2); dynamics!(p3, d)
+    p3 = PreModel()
+    state!(p3, 2)
+    dynamics!(p3, d)
     dynamics!(p3, 2, (dx, t, x, u, v) -> nothing)
     @test length(d.parts) == 1
     f! = (dx, t, x, u, v) -> nothing

@@ -9,9 +9,19 @@ using DocStringExtensions
 using Logging: with_logger, NullLogger
 using ..Basics
 using ..PreModels
-using ..Constraints: constraint!, block_function, AbstractShape, PathShape, EndpointShape,
-    AbstractConstraintBlock, AbstractBoxKind, NonlinearBlock, BoxBlock, block_kind,
-    kind_symbol, signature
+using ..Constraints:
+    constraint!,
+    block_function,
+    AbstractShape,
+    PathShape,
+    EndpointShape,
+    AbstractConstraintBlock,
+    AbstractBoxKind,
+    NonlinearBlock,
+    BoxBlock,
+    block_kind,
+    kind_symbol,
+    signature
 using ..Objective: AbstractObjectiveTerm, MayerTerm, LagrangeTerm, terms
 using ..Models
 
@@ -45,24 +55,44 @@ function double_integrator_energy()
     time!(pre; t0=0, tf=1)
     state!(pre, 2, "x", ["q", "v"])
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; lagrange=(t, x, u, v) -> u^2 / 2)
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0[1]; r[2] = x0[2]; r[3] = xf[1]; r[4] = xf[2]; nothing),
-        lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r[1]=x0[1]; r[2]=x0[2]; r[3]=xf[1]; r[4]=xf[2]; nothing),
+        lb=[-1, 0, 0, 0],
+        ub=[-1, 0, 0, 0],
+        label=:endpoints,
+    )
     time_dependence!(pre; autonomous=true)
     return TestProblem(
         :double_integrator_energy,
         pre,
         (
-            state_dimension=2, control_dimension=1, variable_dimension=0,
-            state_name="x", state_components=["q", "v"], control_components=["u"],
-            time_name="t", initial_time=0.0, final_time=1.0,
-            has_free_initial_time=false, has_free_final_time=false,
-            criterion=:min, has_mayer_cost=false, has_lagrange_cost=true,
-            is_autonomous=true, has_control=true, has_variable=false,
-            constraint_kinds=(:boundary,), dim_boundary_constraints_nl=4,
-            dim_path_constraints_nl=0, dim_state_constraints_box=0,
-            dim_control_constraints_box=0, dim_variable_constraints_box=0,
+            state_dimension=2,
+            control_dimension=1,
+            variable_dimension=0,
+            state_name="x",
+            state_components=["q", "v"],
+            control_components=["u"],
+            time_name="t",
+            initial_time=0.0,
+            final_time=1.0,
+            has_free_initial_time=false,
+            has_free_final_time=false,
+            criterion=:min,
+            has_mayer_cost=false,
+            has_lagrange_cost=true,
+            is_autonomous=true,
+            has_control=true,
+            has_variable=false,
+            constraint_kinds=(:boundary,),
+            dim_boundary_constraints_nl=4,
+            dim_path_constraints_nl=0,
+            dim_state_constraints_box=0,
+            dim_control_constraints_box=0,
+            dim_variable_constraints_box=0,
             constraint_labels=[:endpoints],
         ),
     )
@@ -74,10 +104,15 @@ function double_integrator_time()
     time!(pre; t0=0, indf=1)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v)
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
-        lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0])
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r[1:2].=x0; r[3:4].=xf; nothing),
+        lb=[-1, 0, 0, 0],
+        ub=[-1, 0, 0, 0],
+    )
     constraint!(pre, :control; lb=-1, ub=1)
     constraint!(pre, :variable; lb=0.05)
     time_dependence!(pre; autonomous=true)
@@ -85,14 +120,26 @@ function double_integrator_time()
         :double_integrator_time,
         pre,
         (
-            state_dimension=2, control_dimension=1, variable_dimension=1,
-            state_components=["x₁", "x₂"], variable_components=["tf"],
-            initial_time=0.0, has_free_initial_time=false, has_free_final_time=true,
-            final_time_index=1, criterion=:min, has_mayer_cost=true,
-            has_lagrange_cost=false, is_autonomous=true, has_control=true,
-            has_variable=true, constraint_kinds=(:boundary, :control, :variable),
-            dim_boundary_constraints_nl=4, dim_control_constraints_box=1,
-            dim_variable_constraints_box=1, dim_state_constraints_box=0,
+            state_dimension=2,
+            control_dimension=1,
+            variable_dimension=1,
+            state_components=["x₁", "x₂"],
+            variable_components=["tf"],
+            initial_time=0.0,
+            has_free_initial_time=false,
+            has_free_final_time=true,
+            final_time_index=1,
+            criterion=:min,
+            has_mayer_cost=true,
+            has_lagrange_cost=false,
+            is_autonomous=true,
+            has_control=true,
+            has_variable=true,
+            constraint_kinds=(:boundary, :control, :variable),
+            dim_boundary_constraints_nl=4,
+            dim_control_constraints_box=1,
+            dim_variable_constraints_box=1,
+            dim_state_constraints_box=0,
             constraint_labels=[:boundary_1, :control_1, :variable_1],
         ),
     )
@@ -116,8 +163,14 @@ function goddard()
     control!(pre, 1)
     dynamics!(pre, f!)
     objective!(pre, :max; mayer=(x0, xf, v) -> xf[1])
-    constraint!(pre, :boundary; f=(c, x0, xf, v) -> (c[1:3] .= x0; c[4] = xf[3]; nothing),
-        lb=[r0, v0, m0, mf], ub=[r0, v0, m0, mf], label=:endpoints)
+    constraint!(
+        pre,
+        :boundary;
+        f=(c, x0, xf, v) -> (c[1:3].=x0; c[4]=xf[3]; nothing),
+        lb=[r0, v0, m0, mf],
+        ub=[r0, v0, m0, mf],
+        label=:endpoints,
+    )
     constraint!(pre, :state; rg=1, lb=r0, label=:r_min)
     constraint!(pre, :state; rg=2, lb=0, ub=vmax, label=:v_box)
     constraint!(pre, :state; rg=3, lb=mf, ub=m0, label=:m_box)
@@ -128,12 +181,20 @@ function goddard()
         :goddard,
         pre,
         (
-            state_dimension=3, control_dimension=1, variable_dimension=1,
-            state_components=["r", "v", "m"], criterion=:max, has_mayer_cost=true,
-            has_lagrange_cost=false, has_free_final_time=true, final_time_index=1,
+            state_dimension=3,
+            control_dimension=1,
+            variable_dimension=1,
+            state_components=["r", "v", "m"],
+            criterion=:max,
+            has_mayer_cost=true,
+            has_lagrange_cost=false,
+            has_free_final_time=true,
+            final_time_index=1,
             constraint_kinds=(:boundary, :state, :control, :variable),
-            dim_boundary_constraints_nl=4, dim_state_constraints_box=3,
-            dim_control_constraints_box=1, dim_variable_constraints_box=1,
+            dim_boundary_constraints_nl=4,
+            dim_state_constraints_box=3,
+            dim_control_constraints_box=1,
+            dim_variable_constraints_box=1,
             constraint_labels=[:endpoints, :r_min, :v_box, :m_box, :u_box, :tf_min],
         ),
     )
@@ -145,20 +206,34 @@ function free_times()
     time!(pre; ind0=1, indf=2, time_name=:s)
     state!(pre, 1, "y")
     control!(pre, 1, "c")
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[2] - v[1], lagrange=(t, x, u, v) -> x^2)
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; r[2] = xf; nothing), lb=[0, 1], ub=[0, 1])
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r[1]=x0; r[2]=xf; nothing),
+        lb=[0, 1],
+        ub=[0, 1],
+    )
     constraint!(pre, :variable; rg=2, lb=0.1, ub=10)
     time_dependence!(pre; autonomous=true)
     return TestProblem(
         :free_times,
         pre,
         (
-            state_dimension=1, state_components=["y"], control_components=["c"],
-            variable_dimension=2, variable_components=["t0", "tf"], time_name="s",
-            has_free_initial_time=true, has_free_final_time=true,
-            initial_time_index=1, final_time_index=2, has_mayer_cost=true,
-            has_lagrange_cost=true, constraint_kinds=(:boundary, :variable),
+            state_dimension=1,
+            state_components=["y"],
+            control_components=["c"],
+            variable_dimension=2,
+            variable_components=["t0", "tf"],
+            time_name="s",
+            has_free_initial_time=true,
+            has_free_final_time=true,
+            initial_time_index=1,
+            final_time_index=2,
+            has_mayer_cost=true,
+            has_lagrange_cost=true,
+            constraint_kinds=(:boundary, :variable),
         ),
     )
 end
@@ -168,18 +243,24 @@ function control_free()
     variable!(pre, 1, "a")
     time!(pre; t0=0, tf=1)
     state!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = v * x; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=v * x; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> (xf - 2)^2)
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0; nothing), lb=1, ub=1)
     constraint!(pre, :variable; lb=-5, ub=5)
     time_dependence!(pre; autonomous=true)
     return TestProblem(
         :control_free,
         pre,
         (
-            state_dimension=1, control_dimension=0, control_name="",
-            control_components=String[], variable_dimension=1, has_control=false,
-            is_control_free=true, has_variable=true, dim_control_constraints_box=0,
+            state_dimension=1,
+            control_dimension=0,
+            control_name="",
+            control_components=String[],
+            variable_dimension=1,
+            has_control=false,
+            is_control_free=true,
+            has_variable=true,
+            dim_control_constraints_box=0,
         ),
     )
 end
@@ -189,16 +270,20 @@ function variable_only()
     variable!(pre, 2, "p")
     time!(pre; t0=0, tf=2)
     state!(pre, 2)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = v[1] * x[2]; dx[2] = -v[2] * x[1]; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=v[1] * x[2]; dx[2]=-v[2] * x[1]; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> sum(abs2, xf) + sum(abs2, v))
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r .= x0; nothing), lb=[1, 0], ub=[1, 0])
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r.=x0; nothing), lb=[1, 0], ub=[1, 0])
     time_dependence!(pre; autonomous=true)
     return TestProblem(
         :variable_only,
         pre,
         (
-            state_dimension=2, control_dimension=0, variable_dimension=2,
-            variable_components=["p₁", "p₂"], has_control=false, has_variable=true,
+            state_dimension=2,
+            control_dimension=0,
+            variable_dimension=2,
+            variable_components=["p₁", "p₂"],
+            has_control=false,
+            has_variable=true,
             constraint_kinds=(:boundary,),
         ),
     )
@@ -209,16 +294,19 @@ function partial_dynamics()
     time!(pre; t0=0, tf=1)
     state!(pre, 3)
     control!(pre, 2)
-    dynamics!(pre, 3, (dx, t, x, u, v) -> (dx[1] = u[2]; nothing))
-    dynamics!(pre, 1:2, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u[1]; nothing))
+    dynamics!(pre, 3, (dx, t, x, u, v) -> (dx[1]=u[2]; nothing))
+    dynamics!(pre, 1:2, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u[1]; nothing))
     objective!(pre, :min; lagrange=(t, x, u, v) -> sum(abs2, u))
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:3] .= x0; r[4:6] .= xf; nothing),
-        lb=[0, 0, 0, 1, 0, 1], ub=[0, 0, 0, 1, 0, 1])
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r[1:3].=x0; r[4:6].=xf; nothing),
+        lb=[0, 0, 0, 1, 0, 1],
+        ub=[0, 0, 0, 1, 0, 1],
+    )
     time_dependence!(pre; autonomous=true)
     return TestProblem(
-        :partial_dynamics,
-        pre,
-        (state_dimension=3, control_dimension=2, n_dynamics_parts=2),
+        :partial_dynamics, pre, (state_dimension=3, control_dimension=2, n_dynamics_parts=2)
     )
 end
 
@@ -228,25 +316,47 @@ function all_constraints()
     time!(pre; t0=0, tf=1)
     state!(pre, 2)
     control!(pre, 2)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx .= u .+ v; nothing))
-    objective!(pre, :max; mayer=(x0, xf, v) -> xf[1], lagrange=(t, x, u, v) -> -sum(abs2, u))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=u .+ v; nothing))
+    objective!(
+        pre, :max; mayer=(x0, xf, v) -> xf[1], lagrange=(t, x, u, v) -> -sum(abs2, u)
+    )
     constraint!(pre, :state; lb=[-10, -10], ub=[10, 10], label=:x_box)
     constraint!(pre, :state; rg=2, lb=-1, ub=20, label=:x2_box)   # merged with :x_box
     constraint!(pre, :control; rg=2, lb=0, label=:u2_pos)
     constraint!(pre, :variable; rg=1:2, lb=[0, 0], ub=[1, 1], label=:v_box)
-    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = x[1] + u[1]; nothing), ub=1, label=:mixed)
-    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = u[1]; r[2] = u[2]; nothing), lb=[-1, -1], ub=[1, 1], label=:u_nl)
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r .= x0; nothing), lb=[0, 0], ub=[0, 0], label=:x0)
+    constraint!(
+        pre, :path; f=(r, t, x, u, v) -> (r[1]=x[1] + u[1]; nothing), ub=1, label=:mixed
+    )
+    constraint!(
+        pre,
+        :path;
+        f=(r, t, x, u, v) -> (r[1]=u[1]; r[2]=u[2]; nothing),
+        lb=[-1, -1],
+        ub=[1, 1],
+        label=:u_nl,
+    )
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r.=x0; nothing),
+        lb=[0, 0],
+        ub=[0, 0],
+        label=:x0,
+    )
     time_dependence!(pre; autonomous=false)
     return TestProblem(
         :all_constraints,
         pre,
         (
-            criterion=:max, has_mayer_cost=true, has_lagrange_cost=true,
+            criterion=:max,
+            has_mayer_cost=true,
+            has_lagrange_cost=true,
             is_autonomous=false,
             constraint_kinds=(:state, :control, :variable, :path, :boundary),
-            dim_state_constraints_box=2, dim_control_constraints_box=1,
-            dim_variable_constraints_box=2, dim_path_constraints_nl=3,
+            dim_state_constraints_box=2,
+            dim_control_constraints_box=1,
+            dim_variable_constraints_box=2,
+            dim_path_constraints_nl=3,
             dim_boundary_constraints_nl=2,
             constraint_labels=[:x_box, :x2_box, :u2_pos, :v_box, :mixed, :u_nl, :x0],
         ),
@@ -258,21 +368,26 @@ function nonautonomous()
     time!(pre; t0=1, tf=3)
     state!(pre, 1)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = t * u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=t * u; nothing))
     objective!(pre, :min; lagrange=(t, x, u, v) -> t * u^2)
-    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = x - t; nothing), lb=-1, ub=1)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x - t; nothing), lb=-1, ub=1)
     time_dependence!(pre; autonomous=false)
-    definition!(pre, :(begin
-        t ∈ [1, 3], time
-        x ∈ R, state
-        u ∈ R, control
-    end))
+    definition!(pre, :(
+        begin
+            t ∈ [1, 3], time
+            x ∈ R, state
+            u ∈ R, control
+        end
+    ))
     return TestProblem(
         :nonautonomous,
         pre,
         (
-            initial_time=1.0, final_time=3.0, is_autonomous=false,
-            is_nonautonomous=true, has_abstract_definition=true,
+            initial_time=1.0,
+            final_time=3.0,
+            is_autonomous=false,
+            is_nonautonomous=true,
+            has_abstract_definition=true,
             dim_path_constraints_nl=1,
         ),
     )
@@ -304,7 +419,11 @@ A fresh instance of the test problem `name`.
 """
 function problem(name::Symbol)
     haskey(_PROBLEMS, name) || throw(
-        IncorrectArgument("unknown test problem :$name"; suggestion="see TestKit.problems()", context="TestKit.problem")
+        IncorrectArgument(
+            "unknown test problem :$name";
+            suggestion="see TestKit.problems()",
+            context="TestKit.problem",
+        ),
     )
     return _PROBLEMS[name]()
 end
@@ -316,7 +435,9 @@ end
 # the getters: exported by the package (same on every version)
 _is_api(M::Module, s::Symbol) = isdefined(M, s) && Base.isexported(M, s)
 
-const _NOT_GETTERS = (:build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint)
+const _NOT_GETTERS = (
+    :build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint
+)
 
 function _getter(s::Symbol)
     s === :n_dynamics_parts && return ocp -> length(dynamics_parts(ocp))
@@ -340,10 +461,19 @@ function check_getters(ocp::Model, expected::NamedTuple)
         got = try
             _getter(g)(ocp)
         catch e
-            push!(issues, Issue("$g threw $(sprint(showerror, e))"; context="check_getters"))
+            push!(
+                issues,
+                Issue("$g threw $(sprint(showerror, e))"; context="check_getters"),
+            )
             continue
         end
-        isequal(got, val) || push!(issues, Issue("$g returned $(repr(got)), expected $(repr(val))"; context="check_getters"))
+        isequal(got, val) || push!(
+            issues,
+            Issue(
+                "$g returned $(repr(got)), expected $(repr(val))";
+                context="check_getters",
+            ),
+        )
     end
     return issues
 end
@@ -365,7 +495,14 @@ end
 
 _quiet(f) = with_logger(f, NullLogger())
 
-_sample(d::Integer, a=0.5) = d == 0 ? nothing : d == 1 ? a : fill(a, d)
+_sample(d::Integer, a=0.5) =
+    if d == 0
+        nothing
+    elseif d == 1
+        a
+    else
+        fill(a, d)
+    end
 
 # Call `f!` on a view of a NaN-filled buffer, as `Stacked` does, and report rows left
 # unwritten.
@@ -373,7 +510,13 @@ function _try_inplace(issues, what, f!, d, args...)
     buf = fill(NaN, d + 2)
     _try(issues, what, () -> f!(view(buf, 2:(d + 1)), args...)) || return nothing
     bad = findall(isnan, view(buf, 2:(d + 1)))
-    isempty(bad) || push!(issues, Issue("$what leaves rows $bad of its buffer unwritten (or NaN)"; context="check_conventions"))
+    isempty(bad) || push!(
+        issues,
+        Issue(
+            "$what leaves rows $bad of its buffer unwritten (or NaN)";
+            context="check_conventions",
+        ),
+    )
     return nothing
 end
 
@@ -381,7 +524,10 @@ function _try(issues, what, f)
     try
         f()
     catch e
-        push!(issues, Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"))
+        push!(
+            issues,
+            Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"),
+        )
         return false
     end
     return true
@@ -431,19 +577,35 @@ block_callbacks(::BoxBlock) = []
 function block_callbacks(b::NonlinearBlock)
     k = block_kind(b)
     dimension(b) == 0 && return []
-    return [("$(kind_symbol(k)) constraints", block_function(b), dimension(b), signature(k))]
+    return [(
+        "$(kind_symbol(k)) constraints", block_function(b), dimension(b), signature(k)
+    )]
 end
 
 function _samples(ocp::Model)
     n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
     e = Tuple(_sample(dimension(a)) for a in values(extension_arguments(ocp)))
-    return (t=0.5, x=_sample(n), u=_sample(m), v=_sample(q), x0=_sample(n, 0.25),
-        xf=_sample(n, 0.75), e=e)
+    return (
+        t=0.5,
+        x=_sample(n),
+        u=_sample(m),
+        v=_sample(q),
+        x0=_sample(n, 0.25),
+        xf=_sample(n, 0.75),
+        e=e,
+    )
 end
 
-_not_checked(issues, what, hook) = push!(issues, Issue(
-    "$what not checked: no method of TestKit.$hook for it";
-    suggestion="add a method of TestKit.$hook", context="check_conventions"))
+function _not_checked(issues, what, hook)
+    return push!(
+        issues,
+        Issue(
+            "$what not checked: no method of TestKit.$hook for it";
+            suggestion="add a method of TestKit.$hook",
+            context="check_conventions",
+        ),
+    )
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -465,7 +627,13 @@ function check_conventions(ocp::Model)
     path = try
         sample_arguments(PathShape(), ocp)
     catch e
-        push!(issues, Issue("sample arguments threw $(sprint(showerror, e))"; context="check_conventions"))
+        push!(
+            issues,
+            Issue(
+                "sample arguments threw $(sprint(showerror, e))";
+                context="check_conventions",
+            ),
+        )
         return issues
     end
     n = state_dimension(ocp)
@@ -484,7 +652,19 @@ function check_conventions(ocp::Model)
         f, shape = fs
         args = _arguments(issues, what, shape, ocp)
         isnothing(args) && continue
-        _try(issues, what, () -> (f(args...) isa Real || push!(issues, Issue("$what does not return a real number"; context="check_conventions"))))
+        _try(
+            issues,
+            what,
+            () -> (
+                f(args...) isa Real || push!(
+                    issues,
+                    Issue(
+                        "$what does not return a real number";
+                        context="check_conventions",
+                    ),
+                )
+            ),
+        )
     end
     for block in values(constraints(ocp))
         bname = _block_name(block)
@@ -507,7 +687,10 @@ function _hook(issues, what, f)
     try
         return f()
     catch e
-        push!(issues, Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"))
+        push!(
+            issues,
+            Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"),
+        )
         return _FAILED
     end
 end
@@ -515,9 +698,12 @@ end
 # The sample arguments of a shape, or `nothing` (with an issue) when they are unknown or
 # their hook throws.
 function _arguments(issues, what, shape, ocp)
-    args = _hook(issues, "sample_arguments for the $what", () -> sample_arguments(shape, ocp))
+    args = _hook(
+        issues, "sample_arguments for the $what", () -> sample_arguments(shape, ocp)
+    )
     args isa _Failed && return nothing
-    isnothing(args) && _not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments)
+    isnothing(args) &&
+        _not_checked(issues, "$what (shape $(nameof(typeof(shape))))", :sample_arguments)
     return args
 end
 
@@ -532,7 +718,11 @@ function _block_name(block)
     catch
         nothing
     end
-    return isnothing(s) ? "constraint block $(nameof(typeof(block)))" : "constraints of kind $s"
+    return if isnothing(s)
+        "constraint block $(nameof(typeof(block)))"
+    else
+        "constraints of kind $s"
+    end
 end
 
 """
@@ -548,7 +738,10 @@ function check_problem(tp::TestProblem)
         return [Issue("build threw $(sprint(showerror, e))"; context="check_problem")]
     end
     issues = check_getters(ocp, tp.expected)
-    check_round_trip(ocp) || push!(issues, Issue("round trip failed: build(PreModel(ocp)) != ocp"; context="check_problem"))
+    check_round_trip(ocp) || push!(
+        issues,
+        Issue("round trip failed: build(PreModel(ocp)) != ocp"; context="check_problem"),
+    )
     append!(issues, check_conventions(ocp))
     return issues
 end

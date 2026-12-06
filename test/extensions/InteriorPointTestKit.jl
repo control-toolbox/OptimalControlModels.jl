@@ -10,8 +10,10 @@ using ..InteriorPointConstraints: InteriorShape, InteriorBlock
 
 # one callback per label, each with its own rows, of shape (xτ, v)
 function block_callbacks(b::InteriorBlock)
-    return [("interior constraint :$l", b.functions[l], length(b.rows[l]), InteriorShape())
-            for l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))]
+    return [
+        ("interior constraint :$l", b.functions[l], length(b.rows[l]), InteriorShape()) for
+        l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))
+    ]
 end
 
 # a state, the variable and the extension arguments, sampled as for the endpoint shape

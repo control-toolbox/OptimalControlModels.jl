@@ -9,8 +9,8 @@ using ..Basics
 import ..Basics: name, dimension, components
 
 export AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument
-export default_components, check_names, argument_names, parameter_dependence,
-    is_time_dependent
+export default_components,
+    check_names, argument_names, parameter_dependence, is_time_dependent
 
 """
 $(TYPEDEF)
@@ -97,7 +97,9 @@ Default component names of an argument named `name` of dimension `n`: `[name]` w
 """
 function default_components(name::AbstractString, n::Integer)
     n ≥ 1 || throw(
-        IncorrectArgument("dimension must be at least 1, got $n"; context="default_components")
+        IncorrectArgument(
+            "dimension must be at least 1, got $n"; context="default_components"
+        ),
     )
     n == 1 && return [String(name)]
     return [string(name, _subscript(k)) for k in 1:n]
@@ -148,7 +150,8 @@ is_time_dependent(::ControlArgument) = true
 for T in (:StateArgument, :ControlArgument, :VariableArgument)
     @eval begin
         Base.:(==)(a::$T, b::$T) = a.name == b.name && a.components == b.components
-        Base.hash(a::$T, h::UInt) = hash(a.components, hash(a.name, hash($(QuoteNode(T)), h)))
+        Base.hash(a::$T, h::UInt) =
+            hash(a.components, hash(a.name, hash($(QuoteNode(T)), h)))
     end
 end
 
