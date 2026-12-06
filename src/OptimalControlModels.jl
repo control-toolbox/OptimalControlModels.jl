@@ -66,6 +66,7 @@ export dynamics, dynamics_parts, dynamics_declaration, extension_arguments
 export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
 export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
     constraint, constraint_labels
+export lower_bounds, upper_bounds, row_labels, rows, component_indices, block_function
 export path_constraints_nl, boundary_constraints_nl, state_constraints_box,
     control_constraints_box, variable_constraints_box
 export dim_path_constraints_nl, dim_boundary_constraints_nl, dim_state_constraints_box,
@@ -78,7 +79,7 @@ export definition, has_abstract_definition
 @compat public AbstractArgument, TimeArgument, StateArgument, ControlArgument,
     VariableArgument, default_components, check_names, argument_names, is_time_dependent
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
-    is_free, time_index, initial_point, final_point, interior_points
+    is_free, time_index, initial_point, final_point, interior_points, find_point
 @compat public Dynamics, Objective, PreModels
 @compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked,
     assemble_dynamics, dynamics_issues

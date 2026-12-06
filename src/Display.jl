@@ -40,7 +40,7 @@ struct DisplayNames
 end
 
 _nm(a, default) = isnothing(a) ? default : name(a)
-_cs(a) = isnothing(a) ? String[] : components(a)
+_cs(a) = isnothing(a) ? String[] : collect(String, components(a))
 
 function _names(time, times, state, control, variable, extensions=nothing)
     ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] :
@@ -55,7 +55,7 @@ function _names(time, times, state, control, variable, extensions=nothing)
         :variable => _nm(variable, "v"),
     )
     comps = Dict{Symbol,Vector{String}}(
-        (k => components(a) for (k, a) in ext)...,
+        (k => collect(String, components(a)) for (k, a) in ext)...,
         :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
     )
     timed = Dict{Symbol,Bool}(
@@ -178,13 +178,15 @@ function show_math(io::IO, kind::AbstractBoxKind, block::BoxBlock, nm::DisplayNa
     base = argument_name(nm, what)
     timed = get(nm.timed, what, what !== :variable)
     t = argument_name(nm, :time)
-    rows = [(i, _labels(block.labels[i])) for i in eachindex(block.indices)]
-    w = maximum(length(last(r)) for r in rows; init=0)
-    for (i, labs) in rows
-        c = block.indices[i]
+    labels, idx = row_labels(block), component_indices(block)
+    lb, ub = lower_bounds(block), upper_bounds(block)
+    rws = [(i, _labels(labels[i])) for i in eachindex(idx)]
+    w = maximum(length(last(r)) for r in rws; init=0)
+    for (i, labs) in rws
+        c = idx[i]
         cn = c ≤ length(comps) ? comps[c] : "$base[$c]"
         expr = timed ? "$cn($t)" : cn
-        print(io, "\n      ", rpad(labs, w), "  ", _bounds_text(block.lb[i:i], block.ub[i:i], expr))
+        print(io, "\n      ", rpad(labs, w), "  ", _bounds_text(lb[i:i], ub[i:i], expr))
     end
     return nothing
 end
@@ -197,16 +199,17 @@ function show_math(io::IO, kind::AbstractNonlinearKind, block::NonlinearBlock, n
     args = shape_arguments(signature(kind), nm)
     # one line per label, in row order
     labels = Symbol[]
-    for ls in block.labels, l in ls
+    lb, ub = lower_bounds(block), upper_bounds(block)
+    for ls in row_labels(block), l in ls
         l in labels || push!(labels, l)
     end
     w = maximum(length(":" * string(l)) for l in labels; init=0)
     for l in labels
-        r = block.rows[l]
+        r = rows(block, l)
         # the rows of the label in the stacked function of the block
-        rows = length(r) == 1 ? string(first(r)) : "$(first(r)):$(last(r))"
-        expr = dimension(block) == 1 ? "$(_function_name(kind))($args)" : "$(_function_name(kind))($args)[$rows]"
-        print(io, "\n      ", rpad(":" * string(l), w), "  ", _bounds_text(block.lb[r], block.ub[r], expr))
+        rr = length(r) == 1 ? string(first(r)) : "$(first(r)):$(last(r))"
+        expr = dimension(block) == 1 ? "$(_function_name(kind))($args)" : "$(_function_name(kind))($args)[$rr]"
+        print(io, "\n      ", rpad(":" * string(l), w), "  ", _bounds_text(lb[r], ub[r], expr))
     end
     return nothing
 end

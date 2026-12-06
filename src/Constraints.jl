@@ -26,6 +26,7 @@ export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
     empty_block, known_kinds, box_argument, constraint_range, accepted_keywords
 export constraint!, declaration_kind, declaration_keywords, check_bounds, block_kind
+export lower_bounds, upper_bounds, row_labels, rows, component_indices, block_function
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes
@@ -524,12 +525,71 @@ struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintB
     rows::Dict{Symbol,Vector{Int}}
 end
 
+# Reading a block: the fields are internal. The defaults read the fields `lb`, `ub`,
+# `labels` and `rows`, which a block of an extension either has or replaces by methods.
+
+"""
+    lower_bounds(block)
+
+The lower bounds of the rows of a block (a vector, the block's own: do not mutate it).
+"""
+lower_bounds(b::AbstractConstraintBlock) = b.lb
+
+"""
+    upper_bounds(block)
+
+The upper bounds of the rows of a block (a vector, the block's own: do not mutate it). A
+row with `lower_bounds(b)[i] == upper_bounds(b)[i]` is an equality.
+"""
+upper_bounds(b::AbstractConstraintBlock) = b.ub
+
+"""
+    row_labels(block)
+
+For each row of a block, the labels of the constraints that declare it (several when
+box constraints were merged). The block's own vectors: do not mutate them.
+"""
+row_labels(b::AbstractConstraintBlock) = b.labels
+
+"""
+    rows(block, label)
+
+The rows of a block declared by the constraint `label`, in declaration order. The
+block's own vector: do not mutate it.
+"""
+function rows(b::AbstractConstraintBlock, label::Symbol)
+    r = b.rows
+    haskey(r, label) || throw(
+        PreconditionError(
+            "no row of this block is labelled :$label";
+            suggestion="see row_labels(block)",
+            context="rows",
+        ),
+    )
+    return r[label]
+end
+
+"""
+    component_indices(block::BoxBlock)
+
+The components bounded by the rows of a box block, sorted and distinct.
+"""
+component_indices(b::BoxBlock) = b.indices
+
+"""
+    block_function(block::NonlinearBlock)
+
+The stacked in-place function of a nonlinear block: `f!(val, args...)` writes all rows,
+with the arguments of the shape of the kind.
+"""
+block_function(b::NonlinearBlock) = b.f!
+
 """
     dimension(block)
 
-Number of rows of a block; by default the length of its field `lb`.
+Number of rows of a block: the length of `lower_bounds(block)`.
 """
-dimension(b::AbstractConstraintBlock) = length(b.lb)
+dimension(b::AbstractConstraintBlock) = length(lower_bounds(b))
 
 """
     block_kind(block)

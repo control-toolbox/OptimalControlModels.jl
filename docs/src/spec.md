@@ -314,7 +314,7 @@ a `Model`.
 | `state_dimension`, `state_name`, `state_components` | ``n``, name, component names |
 | `control_dimension`, `control_name`, `control_components` | ``m``, name, component names; `0`, `""`, `String[]` when absent |
 | `variable_dimension`, `variable_name`, `variable_components` | ``q``, name, component names; `0`, `""`, `String[]` when absent |
-| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` |
+| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a`; the dimension is a type parameter of the state, control and variable (`StateArgument{N}`), so the dimension getters are compile-time constants, and the components are an immutable tuple |
 
 ### Times
 
@@ -331,8 +331,8 @@ builds interior-point constraints this way).
 | `initial_time_name(ocp)`, `final_time_name(ocp)` | `"t0"`, `"tf"` by default |
 | `has_fixed_initial_time`, `has_free_initial_time`, `has_fixed_final_time`, `has_free_final_time` | predicates |
 | `initial_time_index(ocp)`, `final_time_index(ocp)` | the index in ``v`` of a free time (a `PreconditionError` when it is fixed) |
-| `time_points(ocp)` | all time points, initial and final first, then the interior ones |
-| `time_point(ocp, name)` | the time point named `name` |
+| `time_points(ocp)` | all time points, a tuple: initial and final first, then the interior ones |
+| `time_point(ocp, name)` | the time point named `name`; type-stable for a constant symbol |
 
 ### Dynamics
 
@@ -352,10 +352,15 @@ builds interior-point constraints this way).
 
 ### Constraints
 
-A constraint block gathers the constraints of one kind. Every block has `lb`, `ub`,
-`dim`, `labels` (for each row, the labels that declare it) and a map from each label to
-its rows; a nonlinear block also has a stacked in-place function `f!` with the callback
-shape of its kind, and a box block the component `indices` of its rows, sorted.
+A constraint block gathers the constraints of one kind. Its fields are internal; it is
+read with accessors: `lower_bounds(b)` and `upper_bounds(b)` (a row with equal bounds is
+an equality), `dimension(b)`, `row_labels(b)` (for each row, the labels that declare
+it), `rows(b, label)`; a nonlinear block also has `block_function(b)`, a stacked
+in-place function with the callback shape of its kind, and a box block
+`component_indices(b)`, the components of its rows, sorted. The vectors returned are the
+block's own and are not to be mutated. A block of an extension kind has the fields `lb`,
+`ub`, `labels`, `rows` and `kind`, or adds methods of these accessors and of
+`block_kind`.
 
 | Getter | Value |
 | --- | --- |

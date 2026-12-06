@@ -68,6 +68,7 @@ struct Model{
     VD<:VariableDependence,
     PD<:ParameterDependence,
     TI<:TimeRegistry,
+    S<:StateArgument,
     C<:Union{Nothing,ControlArgument},
     V<:Union{Nothing,VariableArgument},
     DY<:AbstractDynamics,
@@ -82,7 +83,7 @@ struct Model{
     "time points"
     times::TI
     "state"
-    state::StateArgument
+    state::S
     "control (`nothing` when absent)"
     control::C
     "variable (`nothing` when absent)"
@@ -183,11 +184,11 @@ function build(pre::PreModel)
     n = dimension(pre.state::StateArgument)
     dyn_decl = copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
-    TI, C, V, DY = typeof(pre.times), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
+    TI, S, C, V, DY = typeof(pre.times), typeof(pre.state), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
     O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
-    return Model{TD,CD,VD,PD,TI,C,V,DY,D,O,CS,DEF,typeof(ext)}(
+    return Model{TD,CD,VD,PD,TI,S,C,V,DY,D,O,CS,DEF,typeof(ext)}(
         pre.time,
         pre.times,
         pre.state,
@@ -335,14 +336,14 @@ state_dimension(ocp::Model) = dimension(ocp.state)
 "Name of the state."
 state_name(ocp::Model) = name(ocp.state)
 "Component names of the state."
-state_components(ocp::Model) = copy(components(ocp.state))
+state_components(ocp::Model) = collect(components(ocp.state))
 
 _dim(::Nothing) = 0
 _dim(a::AbstractArgument) = dimension(a)
 _name(::Nothing) = ""
 _name(a::AbstractArgument) = name(a)
 _comps(::Nothing) = String[]
-_comps(a::AbstractArgument) = copy(components(a))
+_comps(a::AbstractArgument) = collect(components(a))
 
 "Dimension ``m`` of the control (`0` when absent)."
 control_dimension(ocp::Model) = _dim(ocp.control)
@@ -397,21 +398,21 @@ or free.
 final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
 final_time(ocp::Model, v) = time_value(final_point(ocp.times), v)
 
-"All time points, initial and final first, then the interior ones."
-time_points(ocp::Model) = AbstractTimePoint[initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...]
+"All time points, a tuple: initial and final first, then the interior ones."
+time_points(ocp::Model) = (initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...)
 
 """
 $(TYPEDSIGNATURES)
 
-The time point named `name` (`"t0"`, `"tf"`, or an interior point).
+The time point named `name` (`"t0"`, `"tf"`, or an interior point). With a constant
+symbol, the result is inferred.
 """
-function time_point(ocp::Model, name::Union{String,Symbol})
-    nm = string(name)
-    for p in time_points(ocp)
-        Times.name(p) == nm && return p
-    end
-    throw(PreconditionError("no time point named \"$nm\""; suggestion="see time_points(ocp)", context="time_point"))
+@inline function time_point(ocp::Model, name::Union{String,Symbol})
+    p = find_point(ocp.times, Symbol(name))
+    isnothing(p) && _no_time_point(name)
+    return p
 end
+@noinline _no_time_point(name) = throw(PreconditionError("no time point named \"$name\""; suggestion="see time_points(ocp)", context="time_point"))
 
 "Name of the initial time point."
 initial_time_name(ocp::Model) = name(initial_point(ocp.times))
@@ -543,7 +544,7 @@ end
 # ---------------------------------------------------------------------------------------
 
 "The abstract definition."
-definition(ocp::Model) = ocp.definition
+definition(ocp::Model) = copy(ocp.definition)
 "Whether the model has an abstract definition."
 has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
 
@@ -566,18 +567,16 @@ control(pre::PreModel) = pre.control
 variable(pre::PreModel) = pre.variable
 "The extension arguments of the pre-model, a `NamedTuple` by key, in order of declaration."
 extension_arguments(pre::PreModel) = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
-"Time points of the pre-model (initial, final, interior), or `nothing` without `time!`."
+"Time points of the pre-model (initial, final, interior), a tuple, or `nothing` without `time!`."
 function time_points(pre::PreModel)
     reg = pre.times
     isnothing(reg) && return nothing
-    return AbstractTimePoint[initial_point(reg), final_point(reg), interior_points(reg)...]
+    return (initial_point(reg), final_point(reg), interior_points(reg)...)
 end
 "The time point `name` of the pre-model, or `nothing`."
 function time_point(pre::PreModel, nm::Union{String,Symbol})
-    ps = time_points(pre)
-    isnothing(ps) && return nothing
-    k = findfirst(p -> name(p) == string(nm), ps)
-    return isnothing(k) ? nothing : ps[k]
+    reg = pre.times
+    return isnothing(reg) ? nothing : find_point(reg, Symbol(nm))
 end
 "The declared dynamics of the pre-model (a form), or `nothing`."
 dynamics_declaration(pre::PreModel) = pre.dynamics
@@ -586,7 +585,7 @@ objective(pre::PreModel) = pre.objective
 "Time dependence of the pre-model, or `nothing`."
 time_dependence(pre::PreModel) = pre.time_dependence
 "Abstract definition of the pre-model (`EmptyDefinition()` when none)."
-definition(pre::PreModel) = pre.definition
+definition(pre::PreModel) = copy(pre.definition)
 "Labels of the constraints of the pre-model, in declaration order."
 constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 "A copy of the declaration of the constraint `label`, or `nothing`."

@@ -37,7 +37,7 @@ struct TimeArgument <: AbstractArgument
     "name of the time"
     name::String
 end
-components(a::TimeArgument) = [a.name]
+components(a::TimeArgument) = (a.name,)
 dimension(::TimeArgument) = 1
 
 for (T, what) in (
@@ -49,16 +49,21 @@ for (T, what) in (
         """
         $(TYPEDEF)
 
-        The $($what): a name and component names, one per dimension.
+        The $($what): a name and component names, one per dimension. The dimension `N` is
+        a type parameter, so that `dimension` is a compile-time constant; the components
+        are an immutable tuple. Built from a name and a vector (or tuple) of names.
 
         $(TYPEDFIELDS)
         """
-        struct $T <: AbstractArgument
+        struct $T{N} <: AbstractArgument
             "name of the argument"
             name::String
             "names of the components"
-            components::Vector{String}
+            components::NTuple{N,String}
         end
+        $T(name::AbstractString, comps::Union{AbstractVector,Tuple}) =
+            $T{length(comps)}(String(name), ntuple(i -> String(comps[i]), length(comps)))
+        dimension(::$T{N}) where {N} = N
     end
 end
 
@@ -107,7 +112,7 @@ it.
 """
 function argument_names(a::AbstractArgument)
     c = components(a)
-    return length(c) == 1 && c[1] == name(a) ? [name(a)] : [name(a); c]
+    return length(c) == 1 && first(c) == name(a) ? [name(a)] : String[name(a); collect(c)]
 end
 
 """

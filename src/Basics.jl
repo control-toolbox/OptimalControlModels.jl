@@ -240,7 +240,8 @@ function dimension end
 """
     components(a)
 
-Component names of the argument `a`, as a `Vector{String}`.
+Component names of the argument `a`: a tuple of strings for the arguments of the
+package (immutable), any collection of strings for an extension argument.
 """
 function components end
 

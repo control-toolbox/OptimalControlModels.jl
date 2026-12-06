@@ -75,7 +75,7 @@ Each constraint kind is a type, reached from its symbol by `constraint_kind(::Va
 | `kind_symbol`, `kind_issues`, `empty_block` | symbol of the kind; inconsistencies gathered at build; block of an absent kind (dev-note 2026-12-06, D7) |
 | defaults | `requires`, `kind_issues`, `==`/`hash`/`copy` of declarations, `declaration_kind`, `block_kind` have generic methods; a missing required method is reported by name (dev-note 2026-12-06, P2) |
 
-`PreModel` keeps an ordered `label → declaration` dictionary. `Model` keeps a `NamedTuple` of blocks keyed by kind, with only the kinds present, which is type-stable and costs nothing for absent kinds. Every block has `lb`, `ub`, `labels`, `dim`, a label-to-rows map, and either a stacked in-place function or component indices.
+`PreModel` keeps an ordered `label → declaration` dictionary. `Model` keeps a `NamedTuple` of blocks keyed by kind, with only the kinds present, which is type-stable and costs nothing for absent kinds. Every block is read with accessors (`lower_bounds`, `upper_bounds`, `dimension`, `row_labels`, `rows(b, label)`, and `block_function` or `component_indices`); its fields are internal (dev-note 2026-12-06, P4, D-D).
 
 Repeated box constraints on one component are merged: the bounds are intersected, a warning is issued, all declaring labels are kept as aliases, and an empty intersection is an error. This is the most forgiving behaviour that loses no information.
 

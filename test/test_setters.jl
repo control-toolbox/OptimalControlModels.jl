@@ -20,15 +20,15 @@ end
 @testset "state, control, variable" begin
     pre = PreModel()
     state!(pre, 2)
-    @test name(state(pre)) == "x" && components(state(pre)) == ["x₁", "x₂"]
+    @test name(state(pre)) == "x" && components(state(pre)) == ("x₁", "x₂",)
     @test_throws PreconditionError state!(pre, 3)
     state!(pre, 2, :y, [:a, :b]; replace=true)
-    @test name(state(pre)) == "y" && components(state(pre)) == ["a", "b"]
+    @test name(state(pre)) == "y" && components(state(pre)) == ("a", "b",)
     control!(pre, 1)
-    @test components(control(pre)) == ["u"]
+    @test components(control(pre)) == ("u",)
     @test_throws PreconditionError control!(pre, 1)
     variable!(pre, 1, "tf")
-    @test components(variable(pre)) == ["tf"]
+    @test components(variable(pre)) == ("tf",)
     # dimensions
     @test_throws IncorrectArgument state!(PreModel(), 0)
     @test_throws IncorrectArgument control!(PreModel(), -1)
@@ -41,10 +41,10 @@ end
     # a dimension-1 argument may name its component after itself
     pre2 = PreModel()
     state!(pre2, 1, "x", ["x"])
-    @test pre2.state.components == ["x"]
+    @test components(state(pre2)) == ("x",)
     # replacing keeps own names available
     state!(pre, 2, :y, [:a, :c]; replace=true)
-    @test components(state(pre)) == ["a", "c"]
+    @test components(state(pre)) == ("a", "c",)
 end
 
 @testset "time!" begin
