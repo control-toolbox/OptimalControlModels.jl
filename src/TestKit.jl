@@ -6,11 +6,14 @@ expected getter values.
 module TestKit
 
 using DocStringExtensions
+using Logging: with_logger, NullLogger
 using ..Basics
 using ..PreModels
 using ..Constraints: constraint!
+using ..Models
 
 export TestProblem, problems, problem
+export check_getters, check_round_trip, check_conventions, check_problem
 
 """
 $(TYPEDEF)
@@ -300,6 +303,139 @@ function problem(name::Symbol)
         IncorrectArgument("unknown test problem :$name"; suggestion="see TestKit.problems()", context="TestKit.problem")
     )
     return _PROBLEMS[name]()
+end
+
+# ---------------------------------------------------------------------------------------
+# Checkers
+# ---------------------------------------------------------------------------------------
+
+const _NOT_GETTERS = (:build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint)
+
+function _getter(s::Symbol)
+    s === :n_dynamics_parts && return ocp -> length(dynamics_parts(ocp))
+    OCM = parentmodule(@__MODULE__)
+    (s in names(OCM) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
+        IncorrectArgument("$s is not a getter of the package"; context="check_getters")
+    )
+    return getfield(OCM, s)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Compare the getters of `ocp` with the expected values (a `NamedTuple` keyed by getter
+name, a getter exported by the package, or `n_dynamics_parts` for the number of pieces
+of the dynamics); return the mismatches as a vector of `Issue`.
+"""
+function check_getters(ocp::Model, expected::NamedTuple)
+    issues = Issue[]
+    for (g, val) in pairs(expected)
+        got = try
+            _getter(g)(ocp)
+        catch e
+            push!(issues, Issue("$g threw $(sprint(showerror, e))"; context="check_getters"))
+            continue
+        end
+        isequal(got, val) || push!(issues, Issue("$g returned $(repr(got)), expected $(repr(val))"; context="check_getters"))
+    end
+    return issues
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Whether reopening and rebuilding `ocp` gives it back: `build(PreModel(ocp)) == ocp`
+(build warnings are silenced).
+"""
+function check_round_trip(ocp::Model)
+    ocp2 = try
+        _quiet(() -> build(PreModel(ocp)))
+    catch
+        return false
+    end
+    return ocp2 == ocp && hash(ocp2) == hash(ocp)
+end
+
+_quiet(f) = with_logger(f, NullLogger())
+
+_sample(d::Integer, a=0.5) = d == 0 ? nothing : d == 1 ? a : fill(a, d)
+
+# Call `f!` on a view of a NaN-filled buffer, as `Stacked` does, and report rows left
+# unwritten.
+function _try_inplace(issues, what, f!, d, args...)
+    buf = fill(NaN, d + 2)
+    _try(issues, what, () -> f!(view(buf, 2:(d + 1)), args...)) || return nothing
+    bad = findall(isnan, view(buf, 2:(d + 1)))
+    isempty(bad) || push!(issues, Issue("$what leaves rows $bad of its buffer unwritten (or NaN)"; context="check_conventions"))
+    return nothing
+end
+
+function _try(issues, what, f)
+    try
+        f()
+    catch e
+        push!(issues, Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"))
+        return false
+    end
+    return true
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Call every function of `ocp` once, at a sample point built with the conventions of the
+specification (a scalar for an argument of dimension 1, a vector otherwise, `nothing`
+for an absent argument, buffers of the right length passed as views), and return the
+problems found: a callback that throws, leaves rows of its buffer unwritten, or a scalar
+cost that does not return a real number. The sample point is fixed (`0.5`, and `0.25`,
+`0.75` for the initial and final states): a callback undefined there is reported.
+"""
+function check_conventions(ocp::Model)
+    issues = Issue[]
+    n, m, q = try
+        state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+    catch e
+        push!(issues, Issue("dimensions threw $(sprint(showerror, e))"; context="check_conventions"))
+        return issues
+    end
+    t, x, u, v = 0.5, _sample(n), _sample(m), _sample(q)
+    x0, xf = _sample(n, 0.25), _sample(n, 0.75)
+    _try_inplace(issues, "dynamics", dynamics(ocp), n, t, x, u, v)
+    parts = dynamics_parts(ocp)
+    if length(parts) > 1   # a single piece is the dynamics itself, checked above
+        for (rg, f!) in parts
+            _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), t, x, u, v)
+        end
+    end
+    if has_mayer_cost(ocp)
+        _try(issues, "Mayer cost", () -> (mayer(ocp)(x0, xf, v) isa Real || push!(issues, Issue("Mayer cost does not return a real number"; context="check_conventions"))))
+    end
+    if has_lagrange_cost(ocp)
+        _try(issues, "Lagrange cost", () -> (lagrange(ocp)(t, x, u, v) isa Real || push!(issues, Issue("Lagrange cost does not return a real number"; context="check_conventions"))))
+    end
+    p = path_constraints_nl(ocp)
+    dimension(p) > 0 && _try_inplace(issues, "path constraints", p.f!, dimension(p), t, x, u, v)
+    b = boundary_constraints_nl(ocp)
+    dimension(b) > 0 && _try_inplace(issues, "boundary constraints", b.f!, dimension(b), x0, xf, v)
+    return issues
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Build a test problem and run every checker on it; return the issues found (empty when
+the problem passes).
+"""
+function check_problem(tp::TestProblem)
+    ocp = try
+        _quiet(() -> build(tp.pre))
+    catch e
+        return [Issue("build threw $(sprint(showerror, e))"; context="check_problem")]
+    end
+    issues = check_getters(ocp, tp.expected)
+    check_round_trip(ocp) || push!(issues, Issue("round trip failed: build(PreModel(ocp)) != ocp"; context="check_problem"))
+    append!(issues, check_conventions(ocp))
+    return issues
 end
 
 end # module
