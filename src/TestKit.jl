@@ -309,12 +309,16 @@ end
 # Checkers
 # ---------------------------------------------------------------------------------------
 
+# the getters: exported, or among the public ones not exported (same on every version)
+_is_api(M::Module, s::Symbol) = isdefined(M, s) && (Base.isexported(M, s) || s in _PUBLIC_GETTERS)
+const _PUBLIC_GETTERS = (:name, :dimension, :components, :arguments)
+
 const _NOT_GETTERS = (:build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint)
 
 function _getter(s::Symbol)
     s === :n_dynamics_parts && return ocp -> length(dynamics_parts(ocp))
     OCM = parentmodule(@__MODULE__)
-    (s in names(OCM) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
+    (_is_api(OCM, s) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
         IncorrectArgument("$s is not a getter of the package"; context="check_getters")
     )
     return getfield(OCM, s)
@@ -324,7 +328,8 @@ end
 $(TYPEDSIGNATURES)
 
 Compare the getters of `ocp` with the expected values (a `NamedTuple` keyed by getter
-name, a getter exported by the package, or `n_dynamics_parts` for the number of pieces
+name: a getter exported by the package, one of `name`, `dimension`, `components`,
+`arguments` (public, not exported), or `n_dynamics_parts` for the number of pieces
 of the dynamics); return the mismatches as a vector of `Issue`.
 """
 function check_getters(ocp::Model, expected::NamedTuple)

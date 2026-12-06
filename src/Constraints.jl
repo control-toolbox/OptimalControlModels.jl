@@ -24,8 +24,7 @@ export AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration
 export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
     show_math, empty_block, known_kinds, box_argument, constraint_range
-export constraint!, default_label, assemble_constraints, constraints_issues,
-    declaration_kind, declaration_keywords, check_bounds
+export constraint!, declaration_kind, declaration_keywords, check_bounds
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes

@@ -2,6 +2,18 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (Fable review before v0.1.0: decisions, and the public API)
+
+- **Review outcome.** 31 findings (report kept outside the repo, `~/OCM-reviews/fable-v010-report.md`): 14 that change the public API or the written interface of extensions, so to fix before registering; 17 that can come later. Core behaviour confirmed right (setters, `validate` gathering everything, box merging, round trip, `hash`, inference of the getters). Fixed in one PR per coherent group, each with its code review.
+- Questions to jb, no answer after 15 minutes, recommended option taken in each:
+  - **D-A, exports.** `Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components` and `arguments` are public and no longer exported: with JuMP loaded, `Model` and `name` are ambiguous, and removing an export after v0.1.0 is breaking while adding one is not. Rejected: keep PLAN §6 as it was and document the clash. PLAN §6 updated.
+  - **D-B, dimensions in types.** The dimension goes in the type of the state, control and variable arguments, so that a consumer builds the callback arguments (scalar when the dimension is 1) type-stably. Rejected: run-time dimensions with a documented function barrier.
+  - **D-C, extension arguments.** Stored as a `NamedTuple` type parameter of `Model`; parameter dependence derived by dispatch on the argument types; public `argument!`, `remove_argument!`, `argument`. Rejected: withdraw the parameter names from v0.1.
+  - **D-D, blocks.** Accessors (`lower_bounds`, `upper_bounds`, `row_labels`, …), fields internal. Rejected: the six fields as API.
+  - **D-E, scope.** Findings 1 to 23 and 26 to 31 before v0.1.0; 24 (`TestKit` on extension members), 25 (consumer contract) and 28 (transformation hook) after, being additive.
+- **Public API (findings 7, 8, 13, 31.1).** One list: what a submodule exports is exported or public at top level (tested from Julia 1.11 on; `TestKit` excepted, reached as `OCM.TestKit`); `box_argument`, `constraint_range`, `known_kinds`, `argument` made public; `Constraints` no longer exports the build internals `assemble_constraints`, `constraints_issues`, `default_label`. Dead names removed: `ArgumentLayout`, `path_slots`, `endpoint_slots` (the model holds no layout; `arguments(ocp)` is the tuple of arguments), `Dimension`, `ctNumber` (a control-toolbox name). The type parameters of `Model` are declared not API. `LinearAlgebra` dropped (unused).
+- **Batch jobs refused** (`QOSGrpCpuLimit`, the group CPU quota held by another job): test files run locally, full suites on CI.
+
 ## 2026-12-06 (one Fable review before registration)
 
 - **A single independent Fable review, before v0.1.0, replaces the two milestone reviews** (end of phase 4 and end of phase 9, see `CLAUDE.md`). jb's suggestion, agreed: the phase-4 review targeted the stale branch `phase-4-constraints`, and its questions (kind interface, box merging, type stability, conventions) are folded into the phase-9 prompt, which reviews the whole package on `main` at `58a39cc`. Rejected: running both (overlapping findings, some on code that no longer exists).
