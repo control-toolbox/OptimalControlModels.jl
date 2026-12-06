@@ -6,14 +6,15 @@ merging of box constraints.
 A kind is a type reached from its symbol by `constraint_kind(::Val{s})`. It implements
 the kind interface (`kind_symbol`, `accepted_keywords`, `declare`, `declaration_keywords`,
 `assemble`, `empty_block`, and optionally `requires`, `kind_issues`, `signature`;
-`constraint_function` in `Models`, `show_math` in `Display`); core code never lists the kinds.
+`constraint_function` in `Models`, `show_math` in `Display`); its declaration type
+implements `map_functions`. Core code never lists the kinds.
 """
 module Constraints
 
 using DocStringExtensions
 using OrderedCollections: OrderedDict
 using ..Basics
-import ..Basics: dimension
+import ..Basics: dimension, map_functions
 using ..Arguments
 using ..Dynamics: Stacked
 using ..PreModels
@@ -213,7 +214,10 @@ signature(::BoundaryConstraint) = EndpointShape()
 # Declarations
 # ---------------------------------------------------------------------------------------
 
-"Abstract type of the declaration of one constraint."
+"""
+Abstract type of the declaration of one constraint. A declaration type implements
+`map_functions` (a copy of the declaration when it holds no callback).
+"""
 abstract type AbstractConstraintDeclaration end
 
 """
@@ -256,6 +260,20 @@ struct NonlinearDeclaration{K<:AbstractNonlinearKind,F,T<:Real} <:
 end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
+
+map_functions(w, d::BoxDeclaration) = copy(d)
+function map_functions(w, d::NonlinearDeclaration)
+    return NonlinearDeclaration(d.kind, w(d.f), copy(d.lb), copy(d.ub))
+end
+function map_functions(w, d::AbstractConstraintDeclaration)
+    return throw(
+        IncorrectArgument(
+            "map_functions has no method for the declaration $(typeof(d))";
+            suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning copy(d) if it holds no callback",
+            context="map_functions",
+        ),
+    )
+end
 
 # Generic equality, hash and copy of declarations, field by field, so that a declaration
 # type of an extension gets them right without writing them. Fields are compared with

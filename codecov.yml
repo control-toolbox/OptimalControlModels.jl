@@ -1,0 +1,9 @@
+# A margin of 3 % on the lines changed by a pull request: Julia evaluates methods that
+# return a constant at compile time, and never counts them as run.
+# The coverage of the whole package keeps the default rule: it must not decrease.
+coverage:
+  status:
+    patch:
+      default:
+        target: auto
+        threshold: 3%

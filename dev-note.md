@@ -2,7 +2,16 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
-## 2026-12-06 (after v0.1.0: finding 24, `check_conventions` for every family)
+## 2026-12-07 (margin for Codecov)
+
+- **`codecov.yml` (jb).** The coverage of the lines changed by a pull request may be 3 % below that of the package. Julia evaluates methods that return a constant at compile time and never counts them as run, so a small change with two of them failed the check (#22). The coverage of the whole package keeps its rule, without a margin.
+
+## 2026-12-06 (finding 28, a hook on all callbacks)
+
+- **Decision (jb, 2026-12-06).** Findings 24, 25 and 28 of the Fable review are done after v0.1.0, on separate branches from `main`, merged only once v0.1.0 is registered; 28 first.
+- **`map_functions` (finding 28).** One generic `map_functions(w, x)` (in `Basics`, public): `x` with each callback `f` replaced by `w(f)`. Methods for `FullDynamics`, `PartialDynamics`, `MayerTerm`, `LagrangeTerm`, `ObjectiveFunction`, `NonlinearDeclaration`, and `BoxDeclaration` (a copy: no callback); results share no mutable state with their input; an extension adds its own (the interior-point example does). `map_functions!(w, pre)` maps the dynamics, the objective and every declaration in place (positions kept), all-or-nothing: everything is mapped before anything is assigned, so a family without a method leaves the pre-model unchanged; `map_functions(w, ocp)` is `rebuild` of it. `fix_parameter` will be `rebuild` with `map_functions!` and the removal of the parameter. The fallbacks of `AbstractDynamics`, `AbstractObjectiveTerm` and `AbstractConstraintDeclaration` throw an `IncorrectArgument` naming the method to define. Rejected: a silent identity fallback (the finding is precisely that callbacks of other families are left untouched), and a fallback reading a field `f` (it assumes a layout the interface does not impose). The abstract definition is kept; the caller resets it with `definition!` when it no longer matches.
+
+## 2026-12-06 (finding 24, `check_conventions` for every family)
 
 - **Hooks (finding 24).** `TestKit.check_conventions` visits every term of the objective and every constraint block, through three public hooks of `TestKit`: `term_callback(term)` → `(f, shape)` (Mayer, Lagrange); `block_callbacks(block)` → vector of `(what, f!, rows, shape)` (nonlinear blocks: one entry; boxes: none); `sample_arguments(shape, ocp)` → the argument tuple (path `(t, x, u, v, e...)`, endpoint `(x0, xf, v, e...)`, one sample per extension argument from its dimension). A term, block or shape without a method gives an issue "… not checked: no method of TestKit.<hook>", instead of being skipped. The interior-point example has its hooks in `test/extensions/InteriorPointTestKit.jl`, loaded after a test of the "not checked" report. Rejected: putting `sample_arguments` on the kind interface in `Constraints` (it is test tooling, not part of describing a problem), and reading a field `f` of unknown blocks (no layout is imposed).
 

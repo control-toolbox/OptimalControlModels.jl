@@ -26,6 +26,7 @@ include("Display.jl")
 include("TestKit.jl")
 
 using .Basics
+using .Basics: map_functions
 using .Arguments
 using .Times
 using .Dynamics
@@ -118,6 +119,7 @@ export definition, has_abstract_definition, expression
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
+@compat public map_functions, map_functions!
 @compat public AbstractArgument,
 TimeArgument,
 StateArgument,

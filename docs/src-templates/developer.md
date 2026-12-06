@@ -29,7 +29,10 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    others, so `declare` only receives these), a declaration type, and `declare` (with
    the helper `check_bounds` for the bounds) and `declaration_keywords`, used by
    `update_constraint!`. Equality, hash and copy of the declaration are generic, field by
-   field; a declaration type whose constructor is not the default one adds `copy`;
+   field; a declaration type whose constructor is not the default one adds `copy`. The
+   declaration holds a callback, so it also adds `map_functions(w, d)`, which returns it
+   with `w(f)` in place of `f` (used by `map_functions(w, ocp)`; without it, that call
+   throws an `IncorrectArgument` rather than leaving the callback untouched);
 3. `kind_issues`, the inconsistencies found by `build` and `validate` once the
    requirements are met (here: a time point that does not exist);
 4. a block type, `assemble` and `empty_block`: unlike the path constraints, the

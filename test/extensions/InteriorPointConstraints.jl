@@ -21,6 +21,7 @@ import OptimalControlModels.Constraints:
     assemble,
     empty_block
 import OptimalControlModels.Display: show_math
+import OptimalControlModels: map_functions
 using OptimalControlModels.Display: DisplayNames, argument_name
 using OptimalControlModels.Constraints:
     AbstractConstraintKind,
@@ -63,6 +64,11 @@ function declare(
 end
 
 declaration_keywords(d::InteriorDeclaration) = (time=d.time, f=d.f, lb=d.lb, ub=d.ub)
+
+# The callback, for transformations of all the callbacks of a problem (map_functions).
+function map_functions(w, d::InteriorDeclaration)
+    return InteriorDeclaration(d.kind, d.time, w(d.f), copy(d.lb), copy(d.ub))
+end
 
 # 3. Consistency at build: the time point must exist (the requirements are checked by
 # core before).
