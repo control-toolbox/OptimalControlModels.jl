@@ -90,6 +90,8 @@ mutable struct PreModel
     objective::Union{Nothing,ObjectiveFunction}
     "constraint declarations, by label, in declaration order"
     constraints::OrderedDict{Symbol,Any}
+    "labels given by default, not by the user"
+    default_labels::Set{Symbol}
     "time dependence"
     time_dependence::Union{Nothing,TimeDependence}
     "abstract definition"
@@ -112,6 +114,7 @@ function PreModel()
         nothing,
         nothing,
         OrderedDict{Symbol,Any}(),
+        Set{Symbol}(),
         nothing,
         EmptyDefinition(),
     )
@@ -445,6 +448,7 @@ function Base.copy(pre::PreModel)
         isnothing(d) ? nothing : copy(d),
         pre.objective,
         OrderedDict{Symbol,Any}(k => copy(c) for (k, c) in pre.constraints),
+        copy(pre.default_labels),
         pre.time_dependence,
         pre.definition,
     )
@@ -782,10 +786,20 @@ function dynamics!(
     return nothing
 end
 
+# The criterion is stored as `:min` or `:max`; `:MIN` and `:MAX` are accepted.
+function _criterion(c::Symbol, setter::String)
+    c in (:min, :MIN) && return :min
+    c in (:max, :MAX) && return :max
+    return throw(
+        IncorrectArgument("criterion must be :min or :max, got :$c"; context=setter)
+    )
+end
+
 """
 $(TYPEDSIGNATURES)
 
-Declare the objective: `criterion` is `:min` or `:max`; `mayer` is `g(x0, xf, v)` and
+Declare the objective: `criterion` is `:min` or `:max` (`:MIN` and `:MAX` are accepted,
+and stored in lower case); `mayer` is `g(x0, xf, v)` and
 `lagrange` is `f0(t, x, u, v)`, both with a scalar value. At least one is given; both
 give a Bolza cost.
 """
@@ -798,11 +812,7 @@ function objective!(
 )
     setter = "objective!"
     _check_once(pre, :objective, replace, setter)
-    criterion in (:min, :max) || throw(
-        IncorrectArgument(
-            "criterion must be :min or :max, got :$criterion"; context=setter
-        ),
-    )
+    criterion = _criterion(criterion, setter)
     isnothing(mayer) &&
         isnothing(lagrange) &&
         throw(
@@ -836,11 +846,7 @@ function objective!(
 )
     setter = "objective!"
     _check_once(pre, :objective, replace, setter)
-    criterion in (:min, :max) || throw(
-        IncorrectArgument(
-            "criterion must be :min or :max, got :$criterion"; context=setter
-        ),
-    )
+    criterion = _criterion(criterion, setter)
     ts = (term, terms...)
     tn = [Base.typename(typeof(x)).wrapper for x in ts]
     allunique(tn) || throw(

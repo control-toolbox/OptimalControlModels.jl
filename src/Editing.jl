@@ -43,6 +43,7 @@ Remove the constraint `label` from the pre-model.
 function remove_constraint!(pre::PreModel, label::Symbol)
     _check_label(pre, label, "remove_constraint!")
     delete!(pre.constraints, label)
+    delete!(pre.default_labels, label)
     return nothing
 end
 
@@ -85,8 +86,8 @@ end
 """
 $(TYPEDSIGNATURES)
 
-A new model: `f` applied to `PreModel(ocp)`, then built (`warn=false`: merged boxes were
-reported when `ocp` was built). `ocp` is unchanged.
+A new model: `f` applied to `PreModel(ocp)`, then built. Only the merges of boxes that
+`ocp` does not have are reported by a warning. `ocp` is unchanged.
 
 ```julia
 ocp2 = rebuild(ocp) do pre
@@ -98,7 +99,7 @@ function rebuild(f, ocp::Model)
     pre = PreModel(ocp)
     f(pre)
     new = build(pre; warn=false)
-    # merges already in `ocp` were reported when it was built; new ones are reported now
+    # the merges of `ocp` were left to its own build (which can be silent, `warn=false`)
     known = Models._merges(ocp)
     foreach(b -> Models._merge_warnings(b, pre, known), values(new.constraints))
     return new

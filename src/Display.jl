@@ -171,6 +171,8 @@ end
 
 _count(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
 
+_rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
+
 _labels(ls) = join(":" .* string.(ls), ", ")
 
 # ---------------------------------------------------------------------------------------
@@ -248,6 +250,9 @@ end
 const _SUPERSCRIPTS = ('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
 _superscript(k::Integer) = join(_SUPERSCRIPTS[d + 1] for d in reverse(digits(k)))
 
+# whether the components have names to show: not the case of a scalar named as its argument
+_has_own_names(a) = !(dimension(a) == 1 && components(a)[1] == name(a))
+
 function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     isnothing(a) && return nothing
     n = dimension(a)
@@ -261,10 +266,7 @@ function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
         " ∈ ",
         space,
     )
-    cs = components(a)
-    if !(n == 1 && cs[1] == name(a))
-        print(io, ", components ", join(cs, ", "))
-    end
+    _has_own_names(a) && print(io, ", components ", join(components(a), ", "))
     return nothing
 end
 
@@ -338,16 +340,12 @@ function declaration_text(d::BoxDeclaration)
 end
 declaration_text(d::NonlinearDeclaration) = "nonlinear, " * _bounds_text(d.lb, d.ub, "·")
 
+_criterion_text(o) = criterion(o) === :min ? "minimise" : "maximise"
+
 function _objective_line(io, o, nm)
     isnothing(o) && return nothing
     parts = String[term_text(term, nm) for term in terms(o)]
-    print(
-        io,
-        "\n  ",
-        rpad("objective", 11),
-        criterion(o) === :min ? "minimise " : "maximise ",
-        join(parts, " + "),
-    )
+    print(io, "\n  ", rpad("objective", 11), _criterion_text(o), " ", join(parts, " + "))
     return nothing
 end
 
@@ -365,9 +363,7 @@ end
 function dynamics_text(d::PartialDynamics, nm::DisplayNames, n)
     s = dynamics_text(FullDynamics(nothing), nm, n)
     rs = sort(first.(d.parts); by=first)
-    s *=
-        ", given on rows " *
-        join((length(r) == 1 ? string(first(r)) : string(r) for r in rs), ", ")
+    s *= ", given on rows " * join(map(_rows_text, rs), ", ")
     missing_rows = setdiff(1:n, (i for r in rs for i in r))
     isempty(missing_rows) || (s *= "; rows " * join(missing_rows, ", ") * " missing")
     return s
@@ -524,6 +520,70 @@ function Base.show(io::IO, d::AbstractConstraintDeclaration)
     print(io, nameof(typeof(d)), "(:", kind_symbol(declaration_kind(d)), ")")
     return nothing
 end
+
+# The other parts of a problem, on one line: the default display of Julia would give the
+# types of all their fields, closures included.
+Base.show(io::IO, a::TimeArgument) = print(io, "TimeArgument(", name(a), ")")
+function Base.show(io::IO, a::AbstractArgument)
+    n = dimension(a)
+    print(io, nameof(typeof(a)), "(", name(a), " ∈ R", n == 1 ? "" : _superscript(n))
+    _has_own_names(a) && print(io, ", components ", join(components(a), ", "))
+    print(io, ")")
+    return nothing
+end
+
+_point_text(p::AbstractTimePoint) = name(p)
+_point_text(p::FixedTime) = "$(name(p)) = $(p.value)"     # all the digits of its type
+_point_text(p::FreeTime) = "$(name(p)) = $(_time_text(p, nothing))"
+function Base.show(io::IO, p::Union{FixedTime,FreeTime})
+    print(io, nameof(typeof(p)), "(", _point_text(p), ")")
+    return nothing
+end
+function Base.show(io::IO, ts::TimeRegistry)
+    points = (initial_point(ts), final_point(ts), interior_points(ts)...)
+    print(io, "TimeRegistry(", join(map(_point_text, points), ", "), ")")
+    return nothing
+end
+
+function Base.show(io::IO, o::ObjectiveFunction)
+    # an objective does not know the arguments of its problem: the types of its terms only
+    parts = [string(nameof(typeof(term))) for term in terms(o)]
+    print(io, "ObjectiveFunction(", _criterion_text(o), " ", join(parts, " + "), ")")
+    return nothing
+end
+Base.show(io::IO, term::Union{MayerTerm,LagrangeTerm}) = print(io, nameof(typeof(term)))
+
+Base.show(io::IO, ::FullDynamics) = print(io, "FullDynamics")
+function Base.show(io::IO, d::PartialDynamics)
+    print(io, "PartialDynamics(rows ", join(map(_rows_text ∘ first, d.parts), ", "), ")")
+    return nothing
+end
+
+function Base.show(io::IO, s::Stacked)
+    print(io, "Stacked(", _count(length(s.fs), "function"))
+    isempty(s.ranges) || print(io, ", rows ", join(map(_rows_text, s.ranges), ", "))
+    print(io, ")")
+    return nothing
+end
+
+# subtypes of `Function`, whose `text/plain` display has a method of its own
+const _ConstraintFunction = Union{Models._Value,Models._Components}
+function Base.show(io::IO, ::Models._Value{D}) where {D}
+    print(io, "constraint function (", _count(D, "row"), ")")
+    return nothing
+end
+function Base.show(io::IO, c::Models._Components)
+    print(
+        io,
+        "constraint function (components ",
+        _rows_text(c.indices),
+        " of argument ",
+        c.position,
+        ")",
+    )
+    return nothing
+end
+Base.show(io::IO, ::MIME"text/plain", c::_ConstraintFunction) = show(io, c)
 
 function Base.show(io::IO, pre::PreModel)
     print(io, "PreModel(", _count(length(pre.constraints), "constraint"), ")")
