@@ -25,6 +25,14 @@ struct Stacked{R<:Tuple,F<:Tuple}
     ranges::R
     "in-place functions, one per piece"
     fs::F
+    function Stacked(ranges::R, fs::F) where {R<:Tuple,F<:Tuple}
+        length(ranges) == length(fs) || throw(
+            IncorrectArgument(
+                "$(length(ranges)) ranges for $(length(fs)) functions"; context="Stacked"
+            ),
+        )
+        return new{R,F}(ranges, fs)
+    end
 end
 
 # The calls are unrolled: a recursion on `Base.tail` stops being inlined beyond 32
