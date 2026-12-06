@@ -28,6 +28,7 @@ end
     @testset "API" include("test_api.jl")
     @testset "Extension" include("test_extension.jl")
     @testset "Interface" include("test_interface.jl")
+    @testset "Pre-model" include("test_premodel.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end

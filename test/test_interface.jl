@@ -131,7 +131,7 @@ c1!(val, t, x, u, v) = (val[1] = x[1]; nothing)
     e = try update_constraint!(pre, :b; label=:c) catch e e end
     @test e isa IncorrectArgument && startswith(e.suggestion, "use one of")
     update_constraint!(pre, :b; ub=2)
-    @test pre.constraints[:b].ub == [2.0]
+    @test constraint(pre, :b).ub == [2.0]
     # codim_f of a nonlinear kind still passes update_constraint!
     constraint!(pre, :path; f=c1!, lb=0, label=:p)
     update_constraint!(pre, :p; lb=[0, 0], codim_f=2)
@@ -197,7 +197,7 @@ end
     pre = base_pre()
     constraint!(pre, :control; lb=0, label=:u_box)
     constraint!(pre, :mixed_test; f=c1!, lb=0)
-    pre.control = nothing
+    remove_control!(pre)
     is = validate(pre)
     @test count(i -> occursin("need the control", i.reason), is) == 1
 end
@@ -235,14 +235,14 @@ end
 
 @testset "finding 23: dispatch on forms, definitions, shapes" begin
     pre = base_pre()
-    pre.dynamics = OtherForm()
+    dynamics!(pre, OtherForm(); replace=true)
     e = try dynamics!(pre, 1, (dx, t, x, u, v) -> nothing) catch e e end
     @test e isa PreconditionError && occursin("OtherForm", e.reason)
     dynamics!(pre, 1, (dx, t, x, u, v) -> nothing; replace=true)
-    @test pre.dynamics isa OCM.PartialDynamics
+    @test dynamics_declaration(pre) isa OCM.PartialDynamics
     nm = default_names()
     @test dynamics_text(OtherForm(), nm, 2) == "OtherForm"
-    @test dynamics_text(pre.dynamics, nm, 2) == "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
+    @test dynamics_text(dynamics_declaration(pre), nm, 2) == "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
     @test definition_text(OCM.EmptyDefinition()) === nothing
     @test startswith(definition_text(OCM.ExpressionDefinition(:(a + b))), "expression\n      a + b")
     @test definition_text(OtherDefinition()) == "OtherDefinition"

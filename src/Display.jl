@@ -34,6 +34,7 @@ struct DisplayNames
     names::Dict{Symbol,String}
     components::Dict{Symbol,Vector{String}}
     extensions::Vector{String}
+    timed::Dict{Symbol,Bool}
     has_control::Bool
     has_variable::Bool
 end
@@ -42,7 +43,8 @@ _nm(a, default) = isnothing(a) ? default : name(a)
 _cs(a) = isnothing(a) ? String[] : components(a)
 
 function _names(time, times, state, control, variable, extensions=nothing)
-    ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] : collect(extensions)
+    ext = isnothing(extensions) ? Pair{Symbol,AbstractArgument}[] :
+          Pair{Symbol,AbstractArgument}[k => a for (k, a) in pairs(extensions)]
     # extension keys first: the keys of the time and of the base arguments win
     names = Dict{Symbol,String}(
         (k => name(a) for (k, a) in ext)...,
@@ -56,7 +58,13 @@ function _names(time, times, state, control, variable, extensions=nothing)
         (k => components(a) for (k, a) in ext)...,
         :state => _cs(state), :control => _cs(control), :variable => _cs(variable),
     )
-    return DisplayNames(names, comps, String[name(a) for (_, a) in ext],
+    timed = Dict{Symbol,Bool}(
+        (k => is_time_dependent(a) for (k, a) in ext)...,
+        :state => true, :control => true, :variable => false,
+    )
+    t = names[:time]
+    return DisplayNames(names, comps,
+        String[is_time_dependent(a) ? "$(name(a))($t)" : name(a) for (_, a) in ext], timed,
         !isnothing(control), !isnothing(variable))
 end
 _names(pre::PreModel) = _names(pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions)
@@ -70,7 +78,7 @@ variable: for a block displayed outside a model.
 """
 function default_names()
     nm = _names(nothing, nothing, nothing, nothing, nothing)
-    return DisplayNames(nm.names, nm.components, nm.extensions, true, true)
+    return DisplayNames(nm.names, nm.components, nm.extensions, nm.timed, true, true)
 end
 
 """
@@ -169,7 +177,7 @@ function show_math(io::IO, kind::AbstractBoxKind, block::BoxBlock, nm::DisplayNa
     what = box_argument(kind)
     comps = component_names(nm, what)
     base = argument_name(nm, what)
-    timed = what !== :variable
+    timed = get(nm.timed, what, false)
     t = argument_name(nm, :time)
     rows = [(i, _labels(block.labels[i])) for i in eachindex(block.indices)]
     w = maximum(length(last(r)) for r in rows; init=0)
@@ -219,6 +227,13 @@ function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     cs = components(a)
     if !(n == 1 && cs[1] == name(a))
         print(io, ", components ", join(cs, ", "))
+    end
+    return nothing
+end
+
+function _extension_lines(io, extensions, t)
+    for (k, a) in pairs(extensions)
+        _argument_line(io, string(k), a, is_time_dependent(a), t)
     end
     return nothing
 end
@@ -333,6 +348,7 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
     _argument_line(io, "state", ocp.state, true, t)
     _argument_line(io, "control", ocp.control, true, t)
     _argument_line(io, "variable", ocp.variable, false, t)
+    _extension_lines(io, ocp.extensions, t)
     _objective_line(io, ocp.objective, nm)
     _dynamics_line(io, ocp.dynamics_declaration, nm, state_dimension(ocp))
     if !isempty(ocp.constraints)
@@ -360,6 +376,7 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     _argument_line(io, "state", pre.state, true, t)
     _argument_line(io, "control", pre.control, true, t)
     _argument_line(io, "variable", pre.variable, false, t)
+    _extension_lines(io, pre.extensions, t)
     _objective_line(io, pre.objective, nm)
     st = pre.state
     _dynamics_line(io, pre.dynamics, nm, isnothing(st) ? 0 : dimension(st))

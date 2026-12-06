@@ -279,6 +279,22 @@ A model keeps the declarations it was built from, so that reopening it loses not
        remove_constraint!(pre, :u_box)
    end
    ```
+5. **Removing optional parts.** `remove_control!(pre)`, `remove_variable!(pre)`,
+   `remove_time_point!(pre, name)` and `remove_argument!(pre, key)` remove a declaration;
+   what depends on it is checked again at `build`. `copy(pre)` is a pre-model sharing no
+   mutable state with `pre`.
+6. **Reading a pre-model.** The fields of `PreModel` are internal. A pre-model is read
+   with the getters of a model of the same names, which return `nothing` for what is not
+   declared: `times`, `time_name`, `state`, `control`, `variable`,
+   `extension_arguments`, `time_points`, `time_point(pre, name)`,
+   `dynamics_declaration`, `objective`, `time_dependence`, `definition`,
+   `constraint_labels`, `constraint(pre, label)` (a copy), and `argument(pre, key)`,
+   `is_declared(pre, what)`.
+7. **Extension arguments and members.** `argument!(pre, key, a; replace)` declares an
+   extension argument (a new subtype of `AbstractArgument`) with the checks of the
+   setters; `dynamics!(pre, d::AbstractDynamics)` and
+   `objective!(pre, criterion, terms::AbstractObjectiveTerm...)` declare a dynamics form
+   or cost terms given as objects, for those of extensions.
 
 ## Getters
 
@@ -290,13 +306,15 @@ a `Model`.
 
 | Getter | Value |
 | --- | --- |
-| `arguments(ocp)` | the declared arguments, in callback order (public, not exported) |
+| `arguments(ocp)` | the declared arguments, in callback order |
+| `argument(ocp, key)` | the argument `key` (`:time`, `:state`, `:control`, `:variable`, or an extension key), `nothing` when absent (public, not exported) |
+| `extension_arguments(ocp)` | the extension arguments, a `NamedTuple` by key, in order of declaration |
 | `time_name(ocp)` | the name of the time |
 | `state(ocp)`, `control(ocp)`, `variable(ocp)` | the argument objects (`nothing` when absent) |
 | `state_dimension`, `state_name`, `state_components` | ``n``, name, component names |
 | `control_dimension`, `control_name`, `control_components` | ``m``, name, component names; `0`, `""`, `String[]` when absent |
 | `variable_dimension`, `variable_name`, `variable_components` | ``q``, name, component names; `0`, `""`, `String[]` when absent |
-| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` (public, not exported) |
+| `name(a)`, `dimension(a)`, `components(a)` | the same for an argument object `a` |
 
 ### Times
 
@@ -362,7 +380,7 @@ block of the kind, and `dim_path_constraints_nl`, `dim_boundary_constraints_nl`,
 | `is_autonomous`, `is_nonautonomous` | time dependence |
 | `has_control`, `is_control_free` | control dependence |
 | `has_variable` | variable dependence |
-| `has_parameter` | parameter dependence (always `false` in v0.1) |
+| `has_parameter` | parameter dependence: whether an extension argument is a parameter (`parameter_dependence(a) == WithParameter()`); none in v0.1 |
 
 The trait types themselves (`Autonomous`, `WithControl`, …) are public; the predicates
 also accept a model type, and are then compile-time constants.
@@ -396,10 +414,10 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 
 `using OptimalControlModels` exports the user API: `PreModel`, the setters, `build`,
 `validate`, the editing operations, the getters, the traits and their predicates, and the
-exceptions. A package built on OCM can re-export these names. Names that clash with
-other packages (JuMP's `Model` and `name`, for instance) are public but not exported:
-`Model`, `AbstractModel`, `Issue`, `name`, `dimension`, `components` and `arguments`;
-write `OptimalControlModels.Model`, or import them.
+exceptions, including `Model`, `AbstractModel`, `Issue`, `name`, `dimension`,
+`components` and `arguments`. A package built on OCM can re-export these names; where a
+name is also exported by another package loaded at the same time, qualify it
+(`OptimalControlModels.Model`).
 
 The type parameters of `Model` are not part of the API: their number and order may
 change in any release. Dispatch on the trait values (`time_dependence(ocp)`,

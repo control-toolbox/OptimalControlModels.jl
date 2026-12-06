@@ -72,7 +72,7 @@ Getters, editing and the round trip need nothing more:
 
 ```@example dev
 blk = constraint_block(ocp, :interior)
-blk.times, OptimalControlModels.dimension(blk), build(PreModel(ocp)) == ocp
+blk.times, dimension(blk), build(PreModel(ocp)) == ocp
 ```
 
 ```@example dev
@@ -91,18 +91,25 @@ objective holds a tuple of terms, and `find_term(objective, T)` finds a term of 
 in a type-stable way. A cost at an interior time point, for instance, is a struct holding
 the name of the time point and a function `φ(xτ, v)`; a consumer reads it with
 `find_term(objective(ocp), InteriorCost)`. The setter `objective!` takes `mayer` and
-`lagrange`; a package adding terms adds its own setter that builds the
-`ObjectiveFunction` with its terms and stores it in `pre.objective`.
+`lagrange`; terms of an extension are given as objects, with
+`objective!(pre, criterion, terms...)`, and read back with `objective(pre)`. In the same
+way, a dynamics form of an extension is declared with `dynamics!(pre, d)` and read with
+`dynamics_declaration(pre)`. The fields of `PreModel` are internal: an extension reads a
+pre-model with its getters (`times(pre)`, `state(pre)`, `constraint(pre, label)`, …)
+and writes it with the setters.
 
 ## Adding an argument kind: the parameter λ
 
 The parameter is designed but not implemented in v0.1 ([specification](@ref not-in-v01)).
 An argument kind is a subtype of `OptimalControlModels.Arguments.AbstractArgument`
-(`name`, `components`, `dimension`). Extension arguments are stored, in order, in
-`pre.extensions`, keyed by their kind symbol; they come after `v` in every callback, only
-when declared, so models without them are unaffected. The steps are: the argument type and
-its setter `parameter!`, after which callbacks take `(t, x, u, v, λ)` and
-`(x0, xf, v, λ)`; the trait
-`ParameterDependence`, read with `parameter_dependence(ocp)` and `has_parameter`; and
+(`name`, `components`, `dimension`, and `==`, `hash`). Extension arguments are declared
+with `argument!(pre, key, a)`, which runs the checks of the setters, and removed with
+`remove_argument!`; they come after `v` in every callback, in order of declaration, only
+when declared, so models without them are unaffected. A model holds them in a
+`NamedTuple` (`extension_arguments(ocp)`, `argument(ocp, key)`), so `arguments(ocp)` is
+type-stable. The steps are: the argument type, with `parameter_dependence(::Parameter) =
+WithParameter()` (the trait of the model follows) and `is_time_dependent` left to its
+default `false` (the display writes `λ`, not `λ(t)`); its setter `parameter!`, a call
+to `argument!`, after which callbacks take `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; and
 `fix_parameter(ocp, λ̄)`, which returns the same problem with the callbacks closed over
 ``\bar\lambda``.

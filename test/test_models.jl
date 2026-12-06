@@ -55,7 +55,7 @@ end
     pre = problem(:double_integrator_time).pre
     variable!(pre, 1, "w"; replace=true)
     @test isempty(validate(pre))
-    pre.variable = nothing    # simulate a removal
+    remove_variable!(pre)    # simulate a removal
     @test any(occursin("free but no variable", i.reason) for i in validate(pre))
     pre = problem(:free_times).pre
     variable!(pre, 1, "T"; replace=true)    # index 2 is now outside

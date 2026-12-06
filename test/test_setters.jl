@@ -20,15 +20,15 @@ end
 @testset "state, control, variable" begin
     pre = PreModel()
     state!(pre, 2)
-    @test pre.state.name == "x" && pre.state.components == ["x₁", "x₂"]
+    @test name(state(pre)) == "x" && components(state(pre)) == ["x₁", "x₂"]
     @test_throws PreconditionError state!(pre, 3)
     state!(pre, 2, :y, [:a, :b]; replace=true)
-    @test pre.state.name == "y" && pre.state.components == ["a", "b"]
+    @test name(state(pre)) == "y" && components(state(pre)) == ["a", "b"]
     control!(pre, 1)
-    @test pre.control.components == ["u"]
+    @test components(control(pre)) == ["u"]
     @test_throws PreconditionError control!(pre, 1)
     variable!(pre, 1, "tf")
-    @test pre.variable.components == ["tf"]
+    @test components(variable(pre)) == ["tf"]
     # dimensions
     @test_throws IncorrectArgument state!(PreModel(), 0)
     @test_throws IncorrectArgument control!(PreModel(), -1)
@@ -44,18 +44,18 @@ end
     @test pre2.state.components == ["x"]
     # replacing keeps own names available
     state!(pre, 2, :y, [:a, :c]; replace=true)
-    @test pre.state.components == ["a", "c"]
+    @test components(state(pre)) == ["a", "c"]
 end
 
 @testset "time!" begin
     pre = PreModel()
     time!(pre; t0=0, tf=1)
-    @test pre.times.initial == FixedTime("t0", 0.0)
-    @test pre.times.final == FixedTime("tf", 1.0)
-    @test pre.time.name == "t"
+    @test OCM.initial_point(times(pre)) == FixedTime("t0", 0.0)
+    @test OCM.final_point(times(pre)) == FixedTime("tf", 1.0)
+    @test time_name(pre) == "t"
     @test_throws PreconditionError time!(pre; t0=0, tf=2)
     time!(pre; t0=0, tf=2, time_name=:s, replace=true)
-    @test pre.times.final.value == 2.0 && pre.time.name == "s"
+    @test OCM.final_point(times(pre)).value == 2.0 && time_name(pre) == "s"
     # exactly one of t0/ind0
     @test_throws IncorrectArgument time!(PreModel(); tf=1)
     @test_throws IncorrectArgument time!(PreModel(); t0=0, ind0=1, tf=1)
@@ -66,7 +66,7 @@ end
     @test_throws IncorrectArgument time!(pre; t0=0, indf=3)
     @test_throws IncorrectArgument time!(pre; ind0=1, indf=1)
     time!(pre; ind0=1, indf=2)
-    @test pre.times.initial == FreeTime("t0", 1) && pre.times.final == FreeTime("tf", 2)
+    @test OCM.initial_point(times(pre)) == FreeTime("t0", 1) && OCM.final_point(times(pre)) == FreeTime("tf", 2)
     # order of fixed times
     @test_throws IncorrectArgument time!(PreModel(); t0=1, tf=1)
     @test_throws IncorrectArgument time!(PreModel(); t0=0, tf=Inf)
@@ -78,37 +78,37 @@ end
     pre = PreModel()
     variable!(pre, 1, "tf")
     time!(pre; t0=0, indf=1)
-    @test pre.times.final == FreeTime("tf", 1)
+    @test OCM.final_point(times(pre)) == FreeTime("tf", 1)
 end
 
 @testset "dynamics!" begin
     pre = PreModel()
     dynamics!(pre, f!)
-    @test pre.dynamics == FullDynamics(f!)
+    @test dynamics_declaration(pre) == FullDynamics(f!)
     @test_throws PreconditionError dynamics!(pre, f!)
     h!(dx, t, x, u, v) = nothing
     dynamics!(pre, h!; replace=true)
-    @test pre.dynamics.f! === h!
+    @test dynamics_declaration(pre).f! === h!
     # partial requires state
     @test_throws PreconditionError dynamics!(PreModel(), 1, f!)
     state!(pre, 3)
     @test_throws PreconditionError dynamics!(pre, 1, f!)       # full is set
     dynamics!(pre, 1:2, f!; replace=true)                      # discards full
-    @test pre.dynamics isa PartialDynamics
+    @test dynamics_declaration(pre) isa PartialDynamics
     @test_throws IncorrectArgument dynamics!(pre, 2, f!)       # overlap
     @test_throws PreconditionError dynamics!(pre, 1:2, f!)     # same range
     dynamics!(pre, 1:2, h!; replace=true)
-    @test pre.dynamics.parts[1] == ((1:2) => h!)
+    @test dynamics_declaration(pre).parts[1] == ((1:2) => h!)
     @test_throws IncorrectArgument dynamics!(pre, 4, f!)       # outside
     @test_throws IncorrectArgument dynamics!(pre, 3:2, f!)     # empty
     @test_throws MethodError dynamics!(pre, 1:2:3, f!)         # not a unit range
     dynamics!(pre, 3, f!)
-    @test dynamics_parts(pre.dynamics, 3) == [(1:2) => h!, (3:3) => f!]
-    @test isempty(dynamics_issues(pre.dynamics, 3))
-    @test length(dynamics_issues(pre.dynamics, 4)) == 1        # row 4 missing
+    @test dynamics_parts(dynamics_declaration(pre), 3) == [(1:2) => h!, (3:3) => f!]
+    @test isempty(dynamics_issues(dynamics_declaration(pre), 3))
+    @test length(dynamics_issues(dynamics_declaration(pre), 4)) == 1        # row 4 missing
     # full on partial with replace
     dynamics!(pre, f!; replace=true)
-    @test pre.dynamics isa FullDynamics
+    @test dynamics_declaration(pre) isa FullDynamics
 end
 
 @testset "partial dynamics: assembly and issues" begin
@@ -132,14 +132,14 @@ end
 @testset "objective!" begin
     pre = PreModel()
     objective!(pre; mayer=g)
-    @test pre.objective.criterion == :min
-    @test has_term(pre.objective, MayerTerm) && !has_term(pre.objective, LagrangeTerm)
-    @test find_term(pre.objective, MayerTerm).g === g
+    @test objective(pre).criterion == :min
+    @test has_term(objective(pre), MayerTerm) && !has_term(objective(pre), LagrangeTerm)
+    @test find_term(objective(pre), MayerTerm).g === g
     @test_throws PreconditionError objective!(pre; lagrange=f0)
     objective!(pre, :max; mayer=g, lagrange=f0, replace=true)
-    @test pre.objective.criterion == :max
-    @test find_term(pre.objective, LagrangeTerm).f0 === f0
-    @test @inferred(find_term(pre.objective, LagrangeTerm)) isa LagrangeTerm
+    @test objective(pre).criterion == :max
+    @test find_term(objective(pre), LagrangeTerm).f0 === f0
+    @test @inferred(find_term(objective(pre), LagrangeTerm)) isa LagrangeTerm
     @test_throws IncorrectArgument objective!(PreModel(), :minimize; mayer=g)
     @test_throws IncorrectArgument objective!(PreModel())
 end
@@ -148,16 +148,16 @@ end
     pre = PreModel()
     @test_throws UndefKeywordError time_dependence!(pre)
     time_dependence!(pre; autonomous=true)
-    @test pre.time_dependence === Autonomous()
+    @test time_dependence(pre) === Autonomous()
     @test_throws PreconditionError time_dependence!(pre; autonomous=false)
     time_dependence!(pre; autonomous=false, replace=true)
-    @test pre.time_dependence === NonAutonomous()
-    @test pre.definition isa EmptyDefinition
+    @test time_dependence(pre) === NonAutonomous()
+    @test definition(pre) isa EmptyDefinition
     definition!(pre, :(x = 1))
-    @test pre.definition == ExpressionDefinition(:(x = 1))
+    @test definition(pre) == ExpressionDefinition(:(x = 1))
     @test_throws PreconditionError definition!(pre, :(x = 2))
     definition!(pre, :(x = 2); replace=true)
-    @test pre.definition.expr == :(x = 2)
+    @test definition(pre).expr == :(x = 2)
 end
 
 @testset "order is free except where a dimension is needed" begin
@@ -190,11 +190,11 @@ end
     dynamics!(pre, 1:2, a!)
     dynamics!(pre, 3, a!)
     state!(pre, 2; replace=true)
-    @test length(dynamics_issues(pre.dynamics, 2)) == 1
+    @test length(dynamics_issues(dynamics_declaration(pre), 2)) == 1
     @test_throws IncorrectArgument dynamics!(pre, 3, a!; replace=true)   # outside 1:2
     dynamics!(pre, 2, a!; replace=true)    # drops 3:3 (outside) and 1:2 (overlap)
-    @test pre.dynamics.parts == [(2:2) => a!]
+    @test dynamics_declaration(pre).parts == [(2:2) => a!]
     dynamics!(pre, 1, a!)
-    @test isempty(dynamics_issues(pre.dynamics, 2))
+    @test isempty(dynamics_issues(dynamics_declaration(pre), 2))
     @test occursin("empty range", dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].reason)
 end
