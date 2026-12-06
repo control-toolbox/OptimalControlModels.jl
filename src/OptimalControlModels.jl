@@ -73,6 +73,7 @@ export dim_path_constraints_nl, dim_boundary_constraints_nl, dim_state_constrain
     dim_control_constraints_box, dim_variable_constraints_box
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
 export definition, has_abstract_definition
+export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times

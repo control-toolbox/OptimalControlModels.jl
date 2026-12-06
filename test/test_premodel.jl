@@ -45,6 +45,13 @@ end
     end
 end
 
+@testset "finding 25: check_supported with a parameter" begin
+    ocp = build(pre_with())
+    @test occursin("extension argument :parameter", only(unsupported_members(ocp)).reason)
+    @test_throws IncorrectArgument check_supported(ocp)
+    @test check_supported(ocp; arguments=(:parameter,)) === nothing
+end
+
 @testset "finding 3: extension arguments" begin
     pre = pre_with()
     @test OCM.is_declared(pre, :parameter)

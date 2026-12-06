@@ -4,6 +4,8 @@ include(joinpath(@__DIR__, "extensions", "InteriorPointConstraints.jl"))
 using .InteriorPointConstraints: InteriorPoint, InteriorBlock
 using OptimalControlModels.Constraints: known_kinds
 
+problem_pre(s) = OptimalControlModels.TestKit.problem(s).pre
+
 function interior_pre()
     pre = PreModel()
     variable!(pre, 2, "w", ["tf", "τ"])
@@ -18,6 +20,26 @@ function interior_pre()
     constraint!(pre, :interior; time="τ", f=(val, xτ, v) -> (val .= xτ; nothing), lb=[1, -1], ub=[1, 1])
     time_dependence!(pre; autonomous=true)
     return pre
+end
+
+@testset "check_supported: a consumer of the reference API (finding 25)" begin
+    ocp = build(interior_pre())
+    @test dim_constraints(ocp, :interior) == 3 && dim_boundary_constraints_nl(ocp) == 0
+    issues = unsupported_members(ocp)
+    @test length(issues) == 1 && occursin("kind :interior", issues[1].reason)
+    err = try
+        check_supported(ocp); nothing
+    catch e
+        e
+    end
+    @test err isa IncorrectArgument && occursin(":interior", err.reason)
+    @test check_supported(ocp; kinds=(:interior, :path)) === nothing
+    @test isempty(unsupported_members(build(problem_pre(:goddard))))
+    # a consumer that handles fewer members than the reference API
+    ocp2 = build(problem_pre(:double_integrator_time))
+    @test length(unsupported_members(ocp2; terms=(OptimalControlModels.LagrangeTerm,))) == 1
+    @test length(unsupported_members(build(problem_pre(:partial_dynamics));
+        dynamics=(OptimalControlModels.FullDynamics,))) == 1
 end
 
 @testset "time points" begin
