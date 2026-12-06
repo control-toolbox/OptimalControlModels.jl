@@ -73,3 +73,20 @@ end
     @test_throws InconsistentModel build(pre)
     @test_throws IncorrectArgument constraint!(pre, :interior; f=(val, xτ, v) -> nothing, lb=0)
 end
+
+@testset "interior time points: checks" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    @test_throws IncorrectArgument time_point!(pre, :s; t=5.0)
+    time_point!(pre, :s; t=0.5)
+    time!(pre; t0=0, tf=0.2, replace=true)
+    @test any(occursin("outside [0.0, 0.2]", i.reason) for i in validate(pre))
+    pre = PreModel()
+    variable!(pre, 2, "w")
+    time!(pre; t0=0, indf=1)
+    @test_throws IncorrectArgument time_point!(pre, :τ; ind=1)
+    time_point!(pre, :τ; ind=2)
+    variable!(pre, 1, "w"; replace=true)
+    is = validate(pre)
+    @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
+end

@@ -144,6 +144,7 @@ ocp = build(pre)
 | Setter | Declares | Requires first |
 | --- | --- | --- |
 | `time!(pre; t0, tf, ind0, indf, time_name="t")` | initial and final times | `variable!` when `ind0` or `indf` is given |
+| `time_point!(pre, name; t)` or `time_point!(pre, name; ind)` | an interior time point, fixed (inside ``[t_0, t_f]`` when both are fixed) or free (its own component of ``v``) | `time!`, and `variable!` when `ind` is given |
 | `state!(pre, n, name="x", components)` | state | none |
 | `control!(pre, m, name="u", components)` | control | none |
 | `variable!(pre, q, name="v", components)` | variable | none |
@@ -300,8 +301,9 @@ a `Model`.
 ### Times
 
 The initial and final times are the first two entries of a registry of named time points,
-`times(ocp)`, so that interior time points can be added later and referred to by
-constraints or cost terms.
+`times(ocp)`. Interior time points, fixed or free, are added to it by `time_point!` and
+referred to by name by constraints or cost terms of extensions (the developer guide
+builds interior-point constraints this way).
 
 | Getter | Value |
 | --- | --- |
@@ -311,6 +313,8 @@ constraints or cost terms.
 | `initial_time_name(ocp)`, `final_time_name(ocp)` | `"t0"`, `"tf"` by default |
 | `has_fixed_initial_time`, `has_free_initial_time`, `has_fixed_final_time`, `has_free_final_time` | predicates |
 | `initial_time_index(ocp)`, `final_time_index(ocp)` | the index in ``v`` of a free time (a `PreconditionError` when it is fixed) |
+| `time_points(ocp)` | all time points, initial and final first, then the interior ones |
+| `time_point(ocp, name)` | the time point named `name` |
 
 ### Dynamics
 
@@ -428,7 +432,7 @@ The five kinds of v0.1 are ordinary implementations of this interface; a new kin
 and needs no change to existing code. The method called `finalize` in the plan is named
 `assemble`, to avoid any confusion with `Base.finalize` ([D3](#decisions)).
 
-## Not in v0.1
+## Not in v0.1 {#not-in-v01}
 
 The following are designed, so that adding them changes no existing code, but not
 implemented in the first release.
@@ -438,8 +442,9 @@ implemented in the first release.
    `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; `fix_parameter(ocp, λ̄)` returns the same
    problem with ``\lambda`` fixed to ``\bar\lambda`` (callbacks closed over
    ``\bar\lambda``), in the base shapes.
-2. **Interior time points**, fixed or free, added to the time-point registry, and the
-   constraints and cost terms that refer to them.
+2. **Constraints and cost terms at interior time points** in the package itself (the
+   registry and `time_point!` are in v0.1; the developer guide builds interior-point
+   constraints as an extension).
 3. **Integral constraints**, **mixed state–control box constraints**, **implicit
    dynamics**: new constraint kinds and dynamics forms.
 

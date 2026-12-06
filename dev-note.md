@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (phase 10 and its code review, PR #10)
+
+- **Interface gaps found by writing the interior-point extension**, filled in core in a first commit: `time_point!` (the registry of PLAN §3.2 had no setter), `time_point`, `time_points`; `declaration_keywords` (see PR #6 review); `check_bounds` made public for the `declare` methods of extensions. PLAN §11 gets a note; spec § Times and § Setters updated, § Not in v0.1 item 2 narrowed to constraints and costs at interior points in the package itself.
+- **The extension lives outside the package**, in `test/extensions/InteriorPointConstraints.jl`, loaded by the tests and included in the developer guide at docs build. Rejected: shipping it in `src/` (it would no longer show that an extension needs no edit of the package).
+- Review: a fixed interior point must lie in ``[t_0, t_f]`` when both are fixed, and a free time point needs its own component of the variable (checked by `time_point!` and by `validate`); the issues on interior points suggest `time_point!`, not `time!`.
+- `docs/src/developer.md` is generated from `docs/src-templates/developer.md` (gitignored), so its code is the tested file.
+
 ## 2026-12-06 (code review of PR #8, phase 8)
 
 - `check_conventions` passes NaN-filled buffers as views (as `Stacked` does) and reports rows left unwritten; separate sample values for the initial and final states; a full dynamics is not checked twice.

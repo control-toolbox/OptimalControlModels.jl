@@ -128,12 +128,26 @@ function validate(pre::PreModel)
     end
     if !isnothing(tm)
         q = isnothing(va) ? 0 : dimension(va)
-        for p in (initial_point(tm), final_point(tm), interior_points(tm)...)
-            p isa FreeTime || continue
+        p0, pf = initial_point(tm), final_point(tm)
+        used = Dict{Int,String}()   # index of the variable => free time using it
+        for p in (p0, pf, interior_points(tm)...)
+            fix = p === p0 || p === pf ? "time!(...; replace=true)" : "time_point!(pre, \"$(name(p))\"; ...; replace=true)"
+            if p isa FixedTime
+                if p !== p0 && p !== pf && p0 isa FixedTime && pf isa FixedTime
+                    a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
+                    a ≤ time_value(p, nothing) ≤ b || push!(issues, Issue("interior time $(name(p)) = $(time_value(p, nothing)) is outside [$a, $b]"; suggestion="move it with $fix", context="times"))
+                end
+                continue
+            end
+            i = time_index(p)
             if q == 0
-                push!(issues, Issue("time $(name(p)) is free but no variable is declared"; suggestion="declare the variable, or fix the time with time!(...; replace=true)", context="times"))
-            elseif !(1 ≤ time_index(p) ≤ q)
-                push!(issues, Issue("time $(name(p)) has index $(time_index(p)), outside the variable of dimension $q"; suggestion="update the index with time!(...; replace=true)", context="times"))
+                push!(issues, Issue("time $(name(p)) is free but no variable is declared"; suggestion="declare the variable, or fix the time with $fix", context="times"))
+            elseif !(1 ≤ i ≤ q)
+                push!(issues, Issue("time $(name(p)) has index $i, outside the variable of dimension $q"; suggestion="update the index with $fix", context="times"))
+            elseif haskey(used, i)
+                push!(issues, Issue("free times $(used[i]) and $(name(p)) share the index $i of the variable"; suggestion="give each free time its own component, with $fix", context="times"))
+            else
+                used[i] = name(p)
             end
         end
     end
