@@ -2,6 +2,12 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (README, coverage, code style)
+
+- **README on the model of OptimalControl.jl (jb, 2026-12-06).** Same table of badges and sections. Left out until there is something behind them: the stable documentation, the package evaluation and the downloads (added with the registration of v0.1.0), the citation (no DOI).
+- **Coverage and code style in CI, standalone.** `Coverage.yml` sends the coverage to Codecov; the job "Code style (Blue)" of `CI.yml` fails when the code is not formatted. Rejected: the shared workflows of CTActions, as for CompatHelper (the package stays independent); their formatter opens a pull request every day instead of checking each one.
+- **The whole code is formatted once**, in a commit of its own, with JuliaFormatter 2.14.12. `.JuliaFormatter.toml` gave the Blue style from the start, without a check.
+
 ## 2026-12-06 (project rule: OCM leads)
 
 - **OCM leads (jb, 2026-12-06, 16:04).** Asked whether OCM keeps the CTModels convention for dimension-1 arguments: CTModels callbacks receive vectors (CTDirect passes length-1 views), scalars appearing only at the user-facing edges (DSL, CTFlows wrappers, solution functions, initial guess); OCM passes scalars to callbacks throughout (PLAN §3.1). jb: this is what he wants, and the general rule is to do what is best in OCM. CTModels and CTParser will be updated and partly replaced by OCM; any adaptation needed to integrate with OptimalControl.jl is done in the OptimalControl.jl / control-toolbox hierarchy, keeping OCM clean and solver agnostic. Recorded in `CLAUDE.md` and as PLAN §2.5. Rejected: aligning OCM on CTModels' vector convention for compatibility.
