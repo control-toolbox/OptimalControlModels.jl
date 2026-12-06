@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (changelog)
+
+- **`CHANGELOG.md` and `BREAKING.md`.** Required by the conventions of control-toolbox (`CHG1`), and filled by its release procedure. Asked to jb at 00:20; recommended option taken after 15 minutes without an answer. Rejected: no such files in OCM, with an exception recorded here.
+- **Order of a release.** After the merge, the tag and the GitHub release come first, then one registration comment on a release issue.
+
 ## 2026-12-07 (findings 24, 25 and 28 before v0.1.0; v0.0.2-beta)
 
 - **Merged before the registration (jb).** Everything that can be merged before the General registry is merged, to publish a new beta. The three pull requests kept for after v0.1.0 only add functions (#21 `map_functions`, #22 the hooks of `check_conventions`, #24 `check_supported`), so they will be in v0.1.0. This replaces the decision of 2026-12-06 to merge them after it.
