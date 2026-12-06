@@ -111,7 +111,7 @@ end
 $(TYPEDEF)
 
 Registry of the named time points of a problem: the initial and final times first, then
-interior time points (not in v0.1), in order. The initial and final points are type
+interior time points, in order of declaration. The initial and final points are type
 parameters, so that their getters are type-stable.
 
 $(TYPEDFIELDS)

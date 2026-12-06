@@ -393,6 +393,26 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     return nothing
 end
 
+# Blocks and declarations, read on their own (in the REPL, or printed in a tuple).
+function Base.show(io::IO, ::MIME"text/plain", b::AbstractConstraintBlock)
+    k = block_kind(b)
+    print(io, "Constraints of kind :", kind_symbol(k), " (", _count(dimension(b), "row"), ")")
+    show_math(io, k, b, default_names())
+    return nothing
+end
+function Base.show(io::IO, b::AbstractConstraintBlock)
+    print(io, nameof(typeof(b)), "(:", kind_symbol(block_kind(b)), ", ", _count(dimension(b), "row"), ")")
+    return nothing
+end
+function Base.show(io::IO, ::MIME"text/plain", d::AbstractConstraintDeclaration)
+    print(io, "Constraint of kind :", kind_symbol(declaration_kind(d)), ", ", declaration_text(d))
+    return nothing
+end
+function Base.show(io::IO, d::AbstractConstraintDeclaration)
+    print(io, nameof(typeof(d)), "(:", kind_symbol(declaration_kind(d)), ")")
+    return nothing
+end
+
 function Base.show(io::IO, pre::PreModel)
     print(io, "PreModel(", _count(length(pre.constraints), "constraint"), ")")
     return nothing
