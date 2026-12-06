@@ -166,3 +166,15 @@ end
     is = validate(pre)
     @test any(occursin("time_point!(pre, \"τ\"", i.suggestion) for i in is)
 end
+
+@testset "reading an extension constraint by its label" begin
+    ocp = build(interior_pre())
+    l = :pass
+    kind, r = constraint_rows(ocp, l)
+    @test kind === :interior
+    b = constraint_block(ocp, :interior)
+    @test r == rows(b, l)
+    @test constraint_bounds(ocp, l) == (lower_bounds(b)[r], upper_bounds(b)[r])
+    @test constraint_function(ocp, l)([3.0, 4.0], nothing) === 3.0   # (xτ, v)
+    @test !has_default_label(ocp, l) && has_default_label(ocp, :interior_1)
+end

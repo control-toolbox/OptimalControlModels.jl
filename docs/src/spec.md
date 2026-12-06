@@ -178,7 +178,8 @@ The rules are the following.
    dynamics; a partial form replaces the piece on the same range, and drops the full
    dynamics, the pieces it overlaps and the pieces outside `1:n` (left by a change of
    dimension), so that a partial definition can always be repaired.
-5. **Objective.** `criterion` is `:min` or `:max`. At least one of `mayer` and
+5. **Objective.** `criterion` is `:min` or `:max` (`:MIN` and `:MAX` are accepted, and
+   stored in lower case). At least one of `mayer` and
    `lagrange` is given; both give a Bolza cost.
 6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
    default, so that an autonomous problem is never declared non-autonomous by omission,
@@ -225,7 +226,7 @@ setter that needs a dimension to check its input requires the argument that carr
 6. **Merging of box constraints.** Several box constraints of the same kind may bound the
    same component. At `build`, their bounds are intersected and a warning is issued
    (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,
-   do not warn again); every declaring label is kept, as an alias of the merged row.
+   warn only of the merges that the model did not have); every declaring label is kept, as an alias of the merged row.
    `rows(block, label)` follows the order of the declaration of the label. An empty
    intersection (a lower bound above an upper bound) is an inconsistency of the model.
 
@@ -305,8 +306,10 @@ A model keeps the declarations it was built from, so that reopening it loses not
    declared: `times`, `time_name`, `state`, `control`, `variable`,
    `extension_arguments`, `time_points`, `time_point(pre, name)`,
    `dynamics_declaration`, `objective`, `time_dependence`, `definition`,
-   `constraint_labels`, `constraint(pre, label)` (a copy), and `argument(pre, key)`,
-   `is_declared(pre, what)`.
+   `constraint_labels`, `constraint(pre, label)` (a copy), `expression`,
+   `state_dimension`, and `argument(pre, key)`, `is_declared(pre, what)`.
+   `control_dimension` and `variable_dimension` are 0 without control or variable, as for
+   a model. `has_default_label(pre, label)` is also defined.
 7. **Extension arguments and members.** `argument!(pre, key, a; replace)` declares an
    extension argument (a new subtype of `AbstractArgument`) with the checks of the
    setters; `dynamics!(pre, d::AbstractDynamics)` and
@@ -388,6 +391,10 @@ block's own and are not to be mutated. A block of an extension kind has the fiel
 | `dim_constraints(ocp, kind)` | its dimension (0 when absent) |
 | `constraint(ocp, label)` | the declaration of a label: kind, bounds, and `f` or `rg` |
 | `constraint_labels(ocp)` | all labels, in declaration order |
+| `constraint_rows(ocp, label)` | `(kind, indices)`: the components bounded, in the order declared, for a box; the rows in the block of the kind otherwise |
+| `constraint_bounds(ocp, label)` | `(lb, ub)`, the bounds in the model: for a box, after the intersection with the other boxes |
+| `constraint_function(ocp, label)` | the constraint as a function that returns its value, a scalar for one row: of `(t, x, u, v)` (path, boxes on the state and on the control) or `(x0, xf, v)` (boundary, boxes on the variable). Its number type is that of the arguments, promoted to a float type |
+| `has_default_label(ocp, label)` | whether the label was given by default, not by the user (not part of the equality of models) |
 
 On top of these, by kind: `path_constraints_nl`, `boundary_constraints_nl`,
 `state_constraints_box`, `control_constraints_box`, `variable_constraints_box` return the
@@ -409,8 +416,8 @@ also accept a model type, and are then compile-time constants.
 
 ### Definition
 
-`definition(ocp)` returns the abstract definition, and `has_abstract_definition(ocp)`
-whether it is not an `EmptyDefinition`.
+`definition(ocp)` returns the abstract definition, `has_abstract_definition(ocp)` whether
+it is not an `EmptyDefinition`, and `expression(ocp)` its expression, or `nothing`.
 
 ## Display
 
@@ -470,6 +477,7 @@ core code never lists the members of a family.
 | `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` | boxes, nonlinear |
 | `requires(kind)` | the parts that must be declared first, checked by `constraint!` and again by `build` and `validate` | `()` |
 | `kind_issues(kind, decls, pre)` | at `build` and in `validate`, once the requirements are met, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues | none |
+| `constraint_function(kind, d, ocp)` | the function of a declaration, returned by `constraint_function(ocp, label)` | the field `f` of the declaration, in place, made out of place (an error without this field) |
 | `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block | boxes, nonlinear |
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |
