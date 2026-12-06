@@ -184,7 +184,7 @@ function build(pre::PreModel; warn::Bool=true)
     PD = any(a -> parameter_dependence(a) isa WithParameter, values(ext)) ? WithParameter : NoParameter
     # validate succeeded: the required parts are declared
     n = dimension(pre.state::StateArgument)
-    dyn_decl = _copy(pre.dynamics::AbstractDynamics)
+    dyn_decl = copy(pre.dynamics::AbstractDynamics)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
     TI, S, C, V, DY = typeof(pre.times), typeof(pre.state), typeof(pre.control), typeof(pre.variable), typeof(dyn_decl)
@@ -218,7 +218,6 @@ function _merge_warnings(b::BoxBlock, pre)
     return nothing
 end
 
-_copy(d::AbstractDynamics) = d
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
 # that a model shares no mutable state with a pre-model (`copy` of a declaration has a
@@ -226,7 +225,6 @@ _copy(d::AbstractDynamics) = d
 function _copy_declarations(ds::OrderedDict{Symbol,Any})
     return OrderedDict{Symbol,Any}(k => copy(d) for (k, d) in ds)
 end
-_copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
 
 """
 $(TYPEDSIGNATURES)
@@ -242,7 +240,7 @@ function PreModel(ocp::Model)
     pre.control = ocp.control
     pre.variable = ocp.variable
     pre.extensions = OrderedDict{Symbol,AbstractArgument}(pairs(ocp.extensions))
-    pre.dynamics = _copy(ocp.dynamics_declaration)
+    pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
     pre.constraints = _copy_declarations(ocp.constraint_declarations)
     pre.time_dependence = time_dependence(ocp)
@@ -584,7 +582,10 @@ has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
 "Time-point registry of the pre-model, or `nothing`."
 times(pre::PreModel) = pre.times
 "Name of the time, or `nothing`."
-time_name(pre::PreModel) = isnothing(pre.time) ? nothing : name(pre.time)
+function time_name(pre::PreModel)
+    t = pre.time
+    return isnothing(t) ? nothing : name(t)
+end
 "State of the pre-model, or `nothing`."
 state(pre::PreModel) = pre.state
 "Control of the pre-model, or `nothing`."
