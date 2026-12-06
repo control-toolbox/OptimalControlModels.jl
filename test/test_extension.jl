@@ -14,10 +14,25 @@ function interior_pre()
     time_point!(pre, "τ"; ind=2)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing), lb=0, ub=0, label=:pass)
-    constraint!(pre, :interior; time="τ", f=(val, xτ, v) -> (val .= xτ; nothing), lb=[1, -1], ub=[1, 1])
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[1]; nothing),
+        lb=0,
+        ub=0,
+        label=:pass,
+    )
+    constraint!(
+        pre,
+        :interior;
+        time="τ",
+        f=(val, xτ, v) -> (val.=xτ; nothing),
+        lb=[1, -1],
+        ub=[1, 1],
+    )
     time_dependence!(pre; autonomous=true)
     return pre
 end
@@ -28,7 +43,8 @@ end
     issues = unsupported_members(ocp)
     @test length(issues) == 1 && occursin("kind :interior", issues[1].reason)
     err = try
-        check_supported(ocp); nothing
+        check_supported(ocp)
+        nothing
     catch e
         e
     end
@@ -38,8 +54,12 @@ end
     # a consumer that handles fewer members than the reference API
     ocp2 = build(problem_pre(:double_integrator_time))
     @test length(unsupported_members(ocp2; terms=(OptimalControlModels.LagrangeTerm,))) == 1
-    @test length(unsupported_members(build(problem_pre(:partial_dynamics));
-        dynamics=(OptimalControlModels.FullDynamics,))) == 1
+    @test length(
+        unsupported_members(
+            build(problem_pre(:partial_dynamics));
+            dynamics=(OptimalControlModels.FullDynamics,),
+        ),
+    ) == 1
 end
 
 @testset "time points" begin
@@ -93,7 +113,9 @@ end
     constraint!(pre, :interior; time=:t2, f=(val, xτ, v) -> nothing, lb=0)
     @test any(occursin("\"t2\", not declared", i.reason) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
-    @test_throws IncorrectArgument constraint!(pre, :interior; f=(val, xτ, v) -> nothing, lb=0)
+    @test_throws IncorrectArgument constraint!(
+        pre, :interior; f=(val, xτ, v) -> nothing, lb=0
+    )
 end
 
 @testset "interior time points: checks" begin
@@ -119,7 +141,9 @@ end
     @test check_supported(ocp; kinds=(String.(R)..., "interior")) === nothing
     @test check_supported(ocp; kinds=[R..., :interior]) === nothing
     @test length(unsupported_members(ocp; kinds=:interior)) == 0
-    @test isempty(unsupported_members(ocp; kinds=:interior, terms=OptimalControlModels.MayerTerm))
+    @test isempty(
+        unsupported_members(ocp; kinds=:interior, terms=OptimalControlModels.MayerTerm)
+    )
     @test_throws IncorrectArgument unsupported_members(ocp; kinds=1)
     @test_throws IncorrectArgument unsupported_members(ocp; terms=(:mayer,))
     @test_throws IncorrectArgument unsupported_members(ocp; kinds=(1, 2))

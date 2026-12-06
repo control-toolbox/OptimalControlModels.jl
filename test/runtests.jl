@@ -1,7 +1,8 @@
 using OptimalControlModels
 using OptimalControlModels: Basics, Arguments, Times
 # public, not exported
-using OptimalControlModels: Issue, AbstractModel, Model, name, dimension, components, arguments
+using OptimalControlModels:
+    Issue, AbstractModel, Model, name, dimension, components, arguments
 using Test
 using Logging
 using Aqua

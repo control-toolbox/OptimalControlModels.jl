@@ -13,8 +13,8 @@ using ..Dynamics
 using ..Objective
 
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
-export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
-    definition!
+export time!,
+    state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
 export is_declared, declared_names, argument, time_point!
 export argument!, remove_argument!, remove_control!, remove_variable!, remove_time_point!
 
@@ -232,7 +232,7 @@ end
 
 function _check_dimension(n, what::String, setter::String)
     n isa Integer || throw(
-        IncorrectArgument("the dimension of the $what must be an integer"; context=setter)
+        IncorrectArgument("the dimension of the $what must be an integer"; context=setter),
     )
     n ≥ 1 || throw(
         IncorrectArgument(
@@ -267,13 +267,15 @@ function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
     _check_dimension(n, string(what), setter)
     nm = string(nm)
     _check_name(nm, string(what), setter)
-    isnothing(comps) || comps isa Union{AbstractVector,Tuple} || throw(
-        IncorrectArgument(
-            "component names must be a vector or a tuple of names, got a $(typeof(comps))";
-            suggestion="write [\"a\", \"b\"], not \"ab\"",
-            context=setter,
-        ),
-    )
+    isnothing(comps) ||
+        comps isa Union{AbstractVector,Tuple} ||
+        throw(
+            IncorrectArgument(
+                "component names must be a vector or a tuple of names, got a $(typeof(comps))";
+                suggestion="write [\"a\", \"b\"], not \"ab\"",
+                context=setter,
+            ),
+        )
     comps = isnothing(comps) ? default_components(nm, n) : string.(collect(comps))
     for c in comps
         _check_name(c, "component of the $what", setter)
@@ -297,8 +299,17 @@ end
 
 # Parts of the pre-model that are not extension arguments: their keys are reserved.
 const _RESERVED = (
-    :time, :initial_time, :final_time, :state, :control, :variable, :dynamics, :objective,
-    :time_dependence, :definition, :constraints,
+    :time,
+    :initial_time,
+    :final_time,
+    :state,
+    :control,
+    :variable,
+    :dynamics,
+    :objective,
+    :time_dependence,
+    :definition,
+    :constraints,
 )
 
 """
@@ -328,7 +339,9 @@ end
 
 function _check_declared(pre::PreModel, what::Symbol, setter::String)
     is_declared(pre, what) || throw(
-        PreconditionError("$what is not declared"; suggestion="nothing to remove", context=setter)
+        PreconditionError(
+            "$what is not declared"; suggestion="nothing to remove", context=setter
+        ),
     )
     return nothing
 end
@@ -344,10 +357,15 @@ function remove_argument!(pre::PreModel, key::Symbol)
     key in _RESERVED && throw(
         IncorrectArgument(
             ":$key is not an extension argument";
-            suggestion=key === :control ? "use remove_control!" :
-                       key === :variable ? "use remove_variable!" :
-                       key === :constraints ? "use remove_constraint!" :
-                       "this part is replaced with its setter and replace=true, not removed",
+            suggestion=if key === :control
+                "use remove_control!"
+            elseif key === :variable
+                "use remove_variable!"
+            elseif key === :constraints
+                "use remove_constraint!"
+            else
+                "this part is replaced with its setter and replace=true, not removed"
+            end,
             context=setter,
         ),
     )
@@ -396,8 +414,11 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
     haskey(reg.interior, s) || throw(
         PreconditionError(
             "no interior time point \"$nm\"";
-            suggestion=isempty(interior) ? "no interior time point is declared" :
-                       "known: " * join((Times.name(p) for p in interior), ", "),
+            suggestion=if isempty(interior)
+                "no interior time point is declared"
+            else
+                "known: " * join((Times.name(p) for p in interior), ", ")
+            end,
             context=setter,
         ),
     )
@@ -436,7 +457,10 @@ Declare the state, of dimension `n ≥ 1`, name `name` and component names `comp
 (default `[name]` when `n == 1`, `[name₁, …, nameₙ]` otherwise).
 """
 function state!(
-    pre::PreModel, n::Integer, name::Union{String,Symbol}="x", components=nothing;
+    pre::PreModel,
+    n::Integer,
+    name::Union{String,Symbol}="x",
+    components=nothing;
     replace::Bool=false,
 )
     return _argument(StateArgument, pre, :state, n, name, components, replace, "state!")
@@ -449,10 +473,15 @@ Declare the control, of dimension `m ≥ 1`. A problem without control does not 
 this setter.
 """
 function control!(
-    pre::PreModel, m::Integer, name::Union{String,Symbol}="u", components=nothing;
+    pre::PreModel,
+    m::Integer,
+    name::Union{String,Symbol}="u",
+    components=nothing;
     replace::Bool=false,
 )
-    return _argument(ControlArgument, pre, :control, m, name, components, replace, "control!")
+    return _argument(
+        ControlArgument, pre, :control, m, name, components, replace, "control!"
+    )
 end
 
 """
@@ -462,7 +491,10 @@ Declare the variable (optimised, constant in time), of dimension `q ≥ 1`. A pr
 without variable does not call this setter.
 """
 function variable!(
-    pre::PreModel, q::Integer, name::Union{String,Symbol}="v", components=nothing;
+    pre::PreModel,
+    q::Integer,
+    name::Union{String,Symbol}="v",
+    components=nothing;
     replace::Bool=false,
 )
     return _argument(
@@ -474,14 +506,15 @@ function _time_point(pre, nm, value, index, which, setter)
     if isnothing(value) == isnothing(index)
         throw(
             IncorrectArgument(
-                "give exactly one of t$which (fixed) and ind$which (free)";
-                context=setter,
+                "give exactly one of t$which (fixed) and ind$which (free)"; context=setter
             ),
         )
     end
     if !isnothing(value)
-        value isa Real || throw(IncorrectArgument("t$which must be a real number"; context=setter))
-        isfinite(value) || throw(IncorrectArgument("t$which must be finite"; context=setter))
+        value isa Real ||
+            throw(IncorrectArgument("t$which must be a real number"; context=setter))
+        isfinite(value) ||
+            throw(IncorrectArgument("t$which must be finite"; context=setter))
         return FixedTime(nm, value)
     end
     _require(pre, :variable, setter, "a free time is a component of the variable")
@@ -498,8 +531,13 @@ end
 # A finite time converted to the float type T: an overflow is an error.
 function _to_float(T, x, nm, setter)
     y = T(x)
-    isfinite(y) || throw(IncorrectArgument("$nm = $x overflows $T, the float type of the fixed times";
-        suggestion="give the times in a wider type", context=setter))
+    isfinite(y) || throw(
+        IncorrectArgument(
+            "$nm = $x overflows $T, the float type of the fixed times";
+            suggestion="give the times in a wider type",
+            context=setter,
+        ),
+    )
     return y
 end
 
@@ -528,7 +566,11 @@ function time!(
     p0 isa FixedTime && (p0 = FixedTime(p0.name, _to_float(T, p0.value, "t0", setter)))
     pf isa FixedTime && (pf = FixedTime(pf.name, _to_float(T, pf.value, "tf", setter)))
     if p0 isa FixedTime && pf isa FixedTime && !(p0.value < pf.value)
-        throw(IncorrectArgument("t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter))
+        throw(
+            IncorrectArgument(
+                "t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter
+            ),
+        )
     end
     if p0 isa FreeTime && pf isa FreeTime && p0.index == pf.index
         throw(IncorrectArgument("ind0 and indf must differ"; context=setter))
@@ -543,18 +585,33 @@ function time!(
     for p in values(interior)
         if p isa FixedTime && p0 isa FixedTime && pf isa FixedTime
             a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
-            a ≤ p.value ≤ b || throw(IncorrectArgument(
-                "the interior time point $(Times.name(p)) = $(p.value) is outside [$a, $b]";
-                suggestion="move it with time_point!(...; replace=true) or remove it first", context=setter))
-        elseif p isa FreeTime && any(o -> o isa FreeTime && time_index(o) == time_index(p), (p0, pf))
-            throw(IncorrectArgument(
-                "index $(time_index(p)) of the variable is already the free time $(Times.name(p))";
-                suggestion="give each free time its own component", context=setter))
+            a ≤ p.value ≤ b || throw(
+                IncorrectArgument(
+                    "the interior time point $(Times.name(p)) = $(p.value) is outside [$a, $b]";
+                    suggestion="move it with time_point!(...; replace=true) or remove it first",
+                    context=setter,
+                ),
+            )
+        elseif p isa FreeTime &&
+            any(o -> o isa FreeTime && time_index(o) == time_index(p), (p0, pf))
+            throw(
+                IncorrectArgument(
+                    "index $(time_index(p)) of the variable is already the free time $(Times.name(p))";
+                    suggestion="give each free time its own component",
+                    context=setter,
+                ),
+            )
         end
     end
     # the fixed interior points kept take the float type of the fixed initial or final time
     if p0 isa FixedTime || pf isa FixedTime
-        interior = map(p -> p isa FixedTime ? FixedTime(p.name, _to_float(T, p.value, p.name, setter)) : p, interior)
+        interior = map(
+            p -> if p isa FixedTime
+                FixedTime(p.name, _to_float(T, p.value, p.name, setter))
+            else
+                p
+            end, interior
+        )
     end
     pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
@@ -569,25 +626,41 @@ time-point registry: fixed with `t`, or free with `ind`, the index of the time i
 variable. Requires `time!`; the names `t0` and `tf` of the initial and final points are
 reserved. Constraints and cost terms of extension kinds refer to time points by name.
 """
-function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=nothing, replace::Bool=false)
+function time_point!(
+    pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=nothing, replace::Bool=false
+)
     setter = "time_point!"
     _require(pre, :time, setter, "interior points come after the initial and final times")
     reg = pre.times::TimeRegistry
     nm = string(name)
     _check_name(nm, "time point", setter)
     nm in (Times.name(initial_point(reg)), Times.name(final_point(reg))) && throw(
-        IncorrectArgument("\"$nm\" is the name of the initial or final time"; suggestion="use time! to change it", context=setter)
+        IncorrectArgument(
+            "\"$nm\" is the name of the initial or final time";
+            suggestion="use time! to change it",
+            context=setter,
+        ),
     )
     if haskey(reg.interior, Symbol(nm)) && !replace
-        throw(PreconditionError("time point \"$nm\" is already declared"; suggestion="call with replace=true to redefine it", context=setter))
+        throw(
+            PreconditionError(
+                "time point \"$nm\" is already declared";
+                suggestion="call with replace=true to redefine it",
+                context=setter,
+            ),
+        )
     end
-    isnothing(t) == isnothing(ind) && throw(IncorrectArgument("give exactly one of t (fixed) and ind (free)"; context=setter))
+    isnothing(t) == isnothing(ind) && throw(
+        IncorrectArgument("give exactly one of t (fixed) and ind (free)"; context=setter),
+    )
     p = if !isnothing(t)
-        (t isa Real && isfinite(t)) || throw(IncorrectArgument("t must be a finite real number"; context=setter))
+        (t isa Real && isfinite(t)) ||
+            throw(IncorrectArgument("t must be a finite real number"; context=setter))
         p0, pf = initial_point(reg), final_point(reg)
         if p0 isa FixedTime && pf isa FixedTime
             a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
-            a ≤ t ≤ b || throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
+            a ≤ t ≤ b ||
+                throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
         end
         # the float type of the fixed initial or final time, so that fixed times share one type
         fixed = Tuple(typeof(o.value) for o in (p0, pf) if o isa FixedTime)
@@ -596,10 +669,19 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
     else
         _require(pre, :variable, setter, "a free time is a component of the variable")
         q = dimension(pre.variable::VariableArgument)
-        (ind isa Integer && 1 ≤ ind ≤ q) || throw(IncorrectArgument("ind = $ind is not an index of the variable, of dimension $q"; context=setter))
+        (ind isa Integer && 1 ≤ ind ≤ q) || throw(
+            IncorrectArgument(
+                "ind = $ind is not an index of the variable, of dimension $q";
+                context=setter,
+            ),
+        )
         for o in (initial_point(reg), final_point(reg), interior_points(reg)...)
             (o isa FreeTime && time_index(o) == ind && Times.name(o) != nm) && throw(
-                IncorrectArgument("index $ind of the variable is already the free time $(Times.name(o))"; suggestion="give each free time its own component", context=setter)
+                IncorrectArgument(
+                    "index $ind of the variable is already the free time $(Times.name(o))";
+                    suggestion="give each free time its own component",
+                    context=setter,
+                ),
             )
         end
         FreeTime(nm, Int(ind))
@@ -654,22 +736,26 @@ Declare the dynamics on the rows `rg` (a unit range, or an integer `i` for `i:i`
 `f!(dx, t, x, u, v)` writes these rows into `dx`, of length `length(rg)`. The pieces must
 not overlap, and must cover `1:n` at build. Requires the state.
 """
-function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false)
+function dynamics!(
+    pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false
+)
     setter = "dynamics!"
     _check_callback(f!, "the dynamics", setter)
     _require(pre, :state, setter, "the rows are checked against its dimension")
     r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
     n = dimension(pre.state::StateArgument)
     isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
-    (first(r) ≥ 1 && last(r) ≤ n) || throw(
-        IncorrectArgument("rows $r are outside 1:$n"; context=setter)
-    )
+    (first(r) ≥ 1 && last(r) ≤ n) ||
+        throw(IncorrectArgument("rows $r are outside 1:$n"; context=setter))
     pre.dynamics = _partial(pre.dynamics, replace, setter)
     parts = (pre.dynamics::PartialDynamics).parts
     if replace
         # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
         # overlapping r are dropped, so that a partial definition can always be repaired
-        filter!(p -> first(p) == r || (last(first(p)) ≤ n && isempty(intersect(first(p), r))), parts)
+        filter!(
+            p -> first(p) == r || (last(first(p)) ≤ n && isempty(intersect(first(p), r))),
+            parts,
+        )
     end
     k = findfirst(p -> first(p) == r, parts)
     if !isnothing(k)
@@ -704,21 +790,26 @@ Declare the objective: `criterion` is `:min` or `:max`; `mayer` is `g(x0, xf, v)
 give a Bolza cost.
 """
 function objective!(
-    pre::PreModel, criterion::Symbol=:min; mayer=nothing, lagrange=nothing,
+    pre::PreModel,
+    criterion::Symbol=:min;
+    mayer=nothing,
+    lagrange=nothing,
     replace::Bool=false,
 )
     setter = "objective!"
     _check_once(pre, :objective, replace, setter)
     criterion in (:min, :max) || throw(
-        IncorrectArgument("criterion must be :min or :max, got :$criterion"; context=setter)
-    )
-    isnothing(mayer) && isnothing(lagrange) && throw(
         IncorrectArgument(
-            "no cost given";
-            suggestion="give mayer, lagrange, or both",
-            context=setter,
+            "criterion must be :min or :max, got :$criterion"; context=setter
         ),
     )
+    isnothing(mayer) &&
+        isnothing(lagrange) &&
+        throw(
+            IncorrectArgument(
+                "no cost given"; suggestion="give mayer, lagrange, or both", context=setter
+            ),
+        )
     isnothing(mayer) || _check_callback(mayer, "mayer", setter)
     isnothing(lagrange) || _check_callback(lagrange, "lagrange", setter)
     ts = (
@@ -737,13 +828,18 @@ extension, or `MayerTerm(g)`, `LagrangeTerm(f0)`): `criterion` is `:min` or `:ma
 most one term of each type.
 """
 function objective!(
-    pre::PreModel, criterion::Symbol, term::AbstractObjectiveTerm,
-    terms::AbstractObjectiveTerm...; replace::Bool=false,
+    pre::PreModel,
+    criterion::Symbol,
+    term::AbstractObjectiveTerm,
+    terms::AbstractObjectiveTerm...;
+    replace::Bool=false,
 )
     setter = "objective!"
     _check_once(pre, :objective, replace, setter)
     criterion in (:min, :max) || throw(
-        IncorrectArgument("criterion must be :min or :max, got :$criterion"; context=setter)
+        IncorrectArgument(
+            "criterion must be :min or :max, got :$criterion"; context=setter
+        ),
     )
     ts = (term, terms...)
     tn = [Base.typename(typeof(x)).wrapper for x in ts]
