@@ -52,6 +52,16 @@ deploy_decision = Documenter.deploy_folder(
 # check of navigation, links and rendering. The committed value is `false`.
 draft = false
 
+# Developer guide: the code of the interior-point example is the file used by the tests
+# (test/extensions/), inserted into the page so that page and tests cannot diverge.
+let template = read(joinpath(@__DIR__, "src-templates", "developer.md"), String)
+    code = read(joinpath(@__DIR__, "..", "test", "extensions", "InteriorPointConstraints.jl"), String)
+    write(
+        joinpath(@__DIR__, "src", "developer.md"),
+        replace(template, "<!-- INTERIOR_POINT_CODE -->" => rstrip(code)),
+    )
+end
+
 makedocs(;
     draft=draft,
     remotes=nothing,
@@ -70,6 +80,7 @@ makedocs(;
         "Tutorial" => "tutorial.md",
         "Editing models" => "editing.md",
         "Specification" => "spec.md",
+        "Developer guide" => "developer.md",
         "API reference" => "api.md",
     ],
 )

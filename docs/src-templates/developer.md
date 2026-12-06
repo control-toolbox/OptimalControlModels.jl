@@ -1,0 +1,97 @@
+# Developer guide
+
+The extension interfaces are public but not exported: they are reached as
+`OptimalControlModels.Constraints.declare`, and so on. Each family (argument kinds,
+dynamics forms, cost terms, constraint kinds, definitions) is an abstract type whose
+concrete subtypes come with methods; core code never lists the members of a family, so a
+new member is new types and methods, in a new file or another package.
+
+## Adding a constraint kind: interior-point constraints
+
+An interior-point constraint bounds a function of the state at a time point ``\tau``
+between the initial and final times,
+
+```math
+l \le h\bigl(x(\tau), v\bigr) \le u,
+```
+
+where ``\tau`` is fixed or free (a component of the variable). Time points are declared
+with `time_point!(pre, name; t)` or `time_point!(pre, name; ind)`, and constraints refer
+to them by name.
+
+The kind below is defined outside the package; no file of OptimalControlModels is edited.
+It implements the methods of the [kind interface](spec.md#constraint-kind-interface):
+
+1. `constraint_kind(::Val{:interior})`, `kind_symbol`, `requires`, `signature`: the
+   symbol, the requirements and the callback shape `h!(val, xτ, v)`, a new shape;
+2. a declaration type, and `declare` (with the helper `check_bounds` for the bounds) and
+   `declaration_keywords`, used by `update_constraint!`;
+3. `kind_issues`, the inconsistencies found by `build` and `validate` (here: a time point
+   that does not exist);
+4. a block type, `assemble` and `empty_block`: unlike the path constraints, the
+   functions are not stacked, since each label is evaluated at its own time point;
+5. `show_math`, for the display.
+
+```julia
+<!-- INTERIOR_POINT_CODE -->
+```
+
+With this module loaded, the new kind is used like the built-in ones:
+
+```@example dev
+using OptimalControlModels
+include(joinpath(pkgdir(OptimalControlModels), "test", "extensions", "InteriorPointConstraints.jl"))
+
+pre = PreModel()
+variable!(pre, 2, "w", ["tf", "τ"])
+time!(pre; t0=0, indf=1)
+time_point!(pre, :t1; t=0.5)
+time_point!(pre, "τ"; ind=2)
+state!(pre, 2)
+control!(pre, 1)
+dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
+constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing),
+            lb=0, ub=0, label=:pass)
+time_dependence!(pre; autonomous=true)
+ocp = build(pre)
+```
+
+Getters, editing and the round trip need nothing more:
+
+```@example dev
+blk = constraint_block(ocp, :interior)
+blk.times, dimension(blk), build(PreModel(ocp)) == ocp
+```
+
+```@example dev
+ocp2 = update_constraint(ocp, :pass; time="τ")
+constraint_block(ocp2, :interior).times
+```
+
+Writing this example showed three gaps of the interfaces, filled before it: the setter
+`time_point!` (and the getters `time_point`, `time_points`), `declaration_keywords`, and
+the public helper `check_bounds` (see `dev-note.md`).
+
+## Adding a cost term
+
+A cost term is a subtype of `OptimalControlModels.Objective.AbstractObjectiveTerm`. The
+objective holds a tuple of terms, and `find_term(objective, T)` finds a term of type `T`
+in a type-stable way. A cost at an interior time point, for instance, is a struct holding
+the name of the time point and a function `φ(xτ, v)`; a consumer reads it with
+`find_term(objective(ocp), InteriorCost)`. The setter `objective!` takes `mayer` and
+`lagrange`; a package adding terms adds its own setter that builds the
+`ObjectiveFunction` with its terms and stores it in `pre.objective`.
+
+## Adding an argument kind: the parameter λ
+
+The parameter is designed but not implemented in v0.1 ([specification](spec.md#not-in-v01)).
+An argument kind is a subtype of `OptimalControlModels.Arguments.AbstractArgument`
+(`name`, `components`, `dimension`). Extension arguments are stored, in order, in
+`pre.extensions`, keyed by their kind symbol; they come after `v` in every callback, only
+when declared, so models without them are unaffected. The steps are: the argument type and
+its setter `parameter!`; the slot in the argument layout (`ArgumentLayout`, whose
+`path_slots` and `endpoint_slots` give `(t, x, u, v, λ)` and `(x0, xf, v, λ)`); the trait
+`ParameterDependence`, already a type parameter of `Model` (`has_parameter`); and
+`fix_parameter(ocp, λ̄)`, which returns the same problem with the callbacks closed over
+``\bar\lambda``.
