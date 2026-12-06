@@ -194,7 +194,7 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 
 1. Name: OptimalControlModels.jl, short OCM.
 2. No dependency on any control-toolbox package; traits are defined in OCM.
-3. Abstract definitions are stored in an opaque `definition` slot; the parser to the functional API is a later study.
+3. Abstract definitions are stored in an opaque `definition` slot; the parser to the functional API is planned in `PLAN-abstract.md` (proposal, dev-note 2026-12-07).
 4. Built models can be reopened and edited.
 5. Redefinition uses `replace=true` on setters.
 6. Repeated box constraints are merged (intersection, warning at build, label aliases; dev-note 2026-12-06, P6).

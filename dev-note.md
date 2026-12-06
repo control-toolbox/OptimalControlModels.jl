@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (plan of the abstract syntax)
+
+- **Request (jb).** A full plan, without implementation, for a parser from the abstract syntax to the functional API, from a blank page, that replaces CTParser; interior points and parameters left out for now; assess macros, `eval` and the update of models. The plan is `PLAN-abstract.md`; its decisions (§13) wait for jb.
+- **Finding: names can be resolved at run time without `eval`.** A prototype (not kept in the repository) gives the same speed as closures written by hand, without allocation, for about 20 ms of compilation per statement instead of 8 (Julia 1.10 and 1.13). The resolution must not be specialised on the statement: without this care, 190 ms.
+
 ## 2026-12-07 (findings 24, 25 and 28 before v0.1.0; v0.0.2-beta)
 
 - **Merged before the registration (jb).** Everything that can be merged before the General registry is merged, to publish a new beta. The three pull requests kept for after v0.1.0 only add functions (#21 `map_functions`, #22 the hooks of `check_conventions`, #24 `check_supported`), so they will be in v0.1.0. This replaces the decision of 2026-12-06 to merge them after it.
