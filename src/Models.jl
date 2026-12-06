@@ -226,6 +226,23 @@ function Base.:(==)(a::Model, b::Model)
            a.definition == b.definition
 end
 
+function Base.hash(m::Model, h::UInt)
+    h = hash(:Model, h)
+    for x in (
+        time_dependence(m), m.time.name, m.times, m.state, m.control, m.variable,
+        m.dynamics_declaration, m.objective, m.definition,
+    )
+        h = hash(x, h)
+    end
+    for (k, d) in m.extensions
+        h = hash(d, hash(k, h))
+    end
+    for (k, d) in m.constraint_declarations
+        h = hash(d, hash(k, h))
+    end
+    return h
+end
+
 # ---------------------------------------------------------------------------------------
 # Traits
 # ---------------------------------------------------------------------------------------

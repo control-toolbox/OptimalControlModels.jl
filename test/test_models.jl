@@ -20,6 +20,7 @@ end
             end
             # round trip
             @test build_quiet(PreModel(ocp)) == ocp
+            @test hash(build_quiet(PreModel(ocp))) == hash(ocp)
             # reopening does not share mutable state
             pre = PreModel(ocp)
             constraint!(pre, :path; f=(r, t, x, u, v) -> nothing, lb=0, label=:extra)
