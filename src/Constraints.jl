@@ -4,8 +4,9 @@ Constraints: the kind interface, the five kinds of the reference API (`:state`,
 merging of box constraints.
 
 A kind is a type reached from its symbol by `constraint_kind(::Val{s})`. It implements
-`declare`, `requires`, `assemble`, `kind_issues`, `signature` and `show_math`; core code
-never lists the kinds.
+the kind interface (`kind_symbol`, `accepted_keywords`, `declare`, `declaration_keywords`,
+`assemble`, `empty_block`, and optionally `requires`, `kind_issues`, `signature`;
+`show_math` in `Display`); core code never lists the kinds.
 """
 module Constraints
 
@@ -23,8 +24,8 @@ export AbstractShape, PathShape, EndpointShape
 export AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration
 export AbstractConstraintBlock, BoxBlock, NonlinearBlock
 export constraint_kind, kind_symbol, declare, requires, assemble, kind_issues, signature,
-    show_math, empty_block, known_kinds, box_argument, constraint_range
-export constraint!, declaration_kind, declaration_keywords, check_bounds
+    empty_block, known_kinds, box_argument, constraint_range, accepted_keywords
+export constraint!, declaration_kind, declaration_keywords, check_bounds, block_kind
 
 # ---------------------------------------------------------------------------------------
 # Kinds and shapes
@@ -34,8 +35,9 @@ export constraint!, declaration_kind, declaration_keywords, check_bounds
 $(TYPEDEF)
 
 Abstract type of the constraint kinds. A kind implements the kind interface:
-`constraint_kind(::Val{s})`, `kind_symbol`, `declare`, `requires`, `assemble`,
-`kind_issues`, `signature`, `empty_block` and `show_math`.
+`constraint_kind(::Val{s})`, `kind_symbol`, `accepted_keywords`, `declare`,
+`declaration_keywords`, `assemble` and `empty_block`; `requires`, `kind_issues`,
+`signature` (nonlinear kinds) and `show_math` (in `Display`) have defaults or fallbacks.
 """
 abstract type AbstractConstraintKind end
 
@@ -109,6 +111,17 @@ end
 
 constraint_kind(s::Symbol) = constraint_kind(Val(s))
 
+# A method of the kind interface missing for a kind: an error that names it.
+function _missing_method(f::Symbol, kind)
+    throw(
+        IncorrectArgument(
+            "the constraint kind $(typeof(kind)) has no method $f";
+            suggestion="add a method of $f for $(typeof(kind)) (see the kind interface in the specification)",
+            context="kind interface",
+        ),
+    )
+end
+
 """
     kind_symbol(kind)
 
@@ -125,13 +138,38 @@ kind_symbol(::BoundaryConstraint) = :boundary
     requires(kind)
 
 The parts of the pre-model (symbols of `is_declared`) that must be declared before a
-constraint of this kind.
+constraint of this kind. Checked by `constraint!`, and again by `build` and `validate`.
+Default: none.
 """
-function requires end
+requires(::AbstractConstraintKind) = ()
 requires(::StateBox) = (:state,)
 requires(::ControlBox) = (:control,)
 requires(::VariableBox) = (:variable,)
-requires(::AbstractNonlinearKind) = ()
+
+"""
+    accepted_keywords(kind)
+
+The keywords of `constraint!` (besides `label`) accepted by `kind`, as a tuple of
+symbols. `constraint!` and `update_constraint!` reject any other keyword before calling
+`declare`, so that `declare` only receives these.
+"""
+accepted_keywords(kind::AbstractConstraintKind) = _missing_method(:accepted_keywords, kind)
+accepted_keywords(::AbstractBoxKind) = (:rg, :lb, :ub)
+accepted_keywords(::AbstractNonlinearKind) = (:f, :lb, :ub, :codim_f)
+
+function _check_keywords(kind, ks, context)
+    acc = accepted_keywords(kind)
+    bad = Symbol[k for k in ks if !(k in acc)]
+    isempty(bad) || throw(
+        IncorrectArgument(
+            string("keyword", length(bad) > 1 ? "s " : " ", join(string.(bad), ", "),
+                " not accepted by a constraint of kind :", kind_symbol(kind));
+            suggestion="use label or one of " * join(string.(acc), ", "),
+            context=context,
+        ),
+    )
+    return nothing
+end
 
 """
     box_argument(kind)
@@ -151,13 +189,6 @@ The callback shape of a nonlinear kind: `PathShape()` or `EndpointShape()`.
 function signature end
 signature(::PathConstraint) = PathShape()
 signature(::BoundaryConstraint) = EndpointShape()
-
-"""
-    show_math(io, kind, block)
-
-Display of a block of constraints of this kind (methods in `Display`).
-"""
-function show_math end
 
 # ---------------------------------------------------------------------------------------
 # Declarations
@@ -207,16 +238,40 @@ end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
 
-# Bounds are compared with `isequal`, consistent with `hash` (-0.0 and 0.0 differ).
-function Base.:(==)(a::BoxDeclaration, b::BoxDeclaration)
-    return a.kind == b.kind && a.rg == b.rg && isequal(a.lb, b.lb) && isequal(a.ub, b.ub)
-end
-function Base.:(==)(a::NonlinearDeclaration, b::NonlinearDeclaration)
-    return a.kind == b.kind && a.f === b.f && isequal(a.lb, b.lb) && isequal(a.ub, b.ub)
+# Generic equality, hash and copy of declarations, field by field, so that a declaration
+# type of an extension gets them right without writing them. Fields are compared with
+# `isequal` (functions by identity, arrays elementwise, -0.0 and 0.0 differ), consistent
+# with `hash`; two declarations of different type constructors are never equal.
+_typename(d) = Base.typename(typeof(d))
+
+function Base.:(==)(a::AbstractConstraintDeclaration, b::AbstractConstraintDeclaration)
+    _typename(a) === _typename(b) || return false
+    for i in 1:nfields(a)
+        isequal(getfield(a, i), getfield(b, i)) || return false
+    end
+    return true
 end
 
-Base.copy(d::BoxDeclaration) = BoxDeclaration(d.kind, d.rg, copy(d.lb), copy(d.ub))
-Base.copy(d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, d.f, copy(d.lb), copy(d.ub))
+function Base.hash(d::AbstractConstraintDeclaration, h::UInt)
+    h = hash(_typename(d).name, hash(:AbstractConstraintDeclaration, h))
+    for i in 1:nfields(d)
+        h = hash(getfield(d, i), h)
+    end
+    return h
+end
+
+_copy_field(x::AbstractArray) = copy(x)
+_copy_field(x) = x
+
+"""
+    copy(d::AbstractConstraintDeclaration)
+
+A copy of the declaration with its array fields copied, built with the default
+constructor `typeof(d)(fields...)`. A declaration type whose constructor differs adds a
+method of `copy`.
+"""
+Base.copy(d::AbstractConstraintDeclaration) =
+    typeof(d)((_copy_field(getfield(d, i)) for i in 1:nfields(d))...)
 
 """
     declaration_keywords(d)
@@ -224,7 +279,8 @@ Base.copy(d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, d.f, copy(d.lb
 The keywords of `constraint!` that give back the declaration `d` with `declare`, as a
 `NamedTuple`. `update_constraint!` merges new values into them.
 """
-function declaration_keywords end
+declaration_keywords(d::AbstractConstraintDeclaration) =
+    _missing_method(:declaration_keywords, declaration_kind(d))
 declaration_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
 declaration_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
 
@@ -235,12 +291,6 @@ The kind of the declaration `d`; by default its field `kind`. A declaration type
 extension without this field adds a method.
 """
 declaration_kind(d::AbstractConstraintDeclaration) = d.kind
-function Base.hash(d::BoxDeclaration, h::UInt)
-    return hash(d.ub, hash(d.lb, hash(d.rg, hash(d.kind, hash(:BoxDeclaration, h)))))
-end
-function Base.hash(d::NonlinearDeclaration, h::UInt)
-    return hash(d.ub, hash(d.lb, hash(objectid(d.f), hash(d.kind, hash(:NonlinearDeclaration, h)))))
-end
 
 function _vector(b, what, context)
     b isa Real && return [b]
@@ -305,33 +355,17 @@ function _argument_dimension(pre::PreModel, what::Symbol)
     return isnothing(a) ? 0 : dimension(a)
 end
 
-function _no_other_keywords(kw, context)
-    isempty(kw) || throw(
-        IncorrectArgument(
-            string("unknown keyword ", join(String[string(k) for k in keys(kw)], ", ")::String);
-            suggestion="use rg, f, lb, ub, codim_f, label",
-            context=context,
-        ),
-    )
-    return nothing
-end
-
 """
-    declare(kind, pre; rg, f, lb, ub, codim_f)
+    declare(kind, pre; kw...)
 
 Check and normalise the keywords of `constraint!` for `kind`, against the pre-model
-`pre`, and return a declaration.
+`pre`, and return a declaration. Only the keywords of `accepted_keywords(kind)` are
+passed (`constraint!` and `update_constraint!` reject the others).
 """
-function declare end
+declare(kind::AbstractConstraintKind, pre::PreModel; kw...) = _missing_method(:declare, kind)
 
-function declare(
-    kind::AbstractBoxKind, pre::PreModel; rg=nothing, f=nothing, lb=nothing, ub=nothing,
-    codim_f=nothing, kw...,
-)
+function declare(kind::AbstractBoxKind, pre::PreModel; rg=nothing, lb=nothing, ub=nothing)
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
-    _no_other_keywords(kw, ctx)
-    isnothing(f) || throw(IncorrectArgument("f is not accepted by a box constraint"; suggestion="use :path or :boundary", context=ctx))
-    isnothing(codim_f) || throw(IncorrectArgument("codim_f is not accepted by a box constraint"; context=ctx))
     n = _argument_dimension(pre, box_argument(kind))
     r = isnothing(rg) ? nothing : _range(rg, n, ctx)
     l, u = check_bounds(lb, ub, ctx)
@@ -347,12 +381,10 @@ function declare(
 end
 
 function declare(
-    kind::AbstractNonlinearKind, pre::PreModel; rg=nothing, f=nothing, lb=nothing,
-    ub=nothing, codim_f=nothing, kw...,
+    kind::AbstractNonlinearKind, pre::PreModel; f=nothing, lb=nothing, ub=nothing,
+    codim_f=nothing,
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
-    _no_other_keywords(kw, ctx)
-    isnothing(rg) || throw(IncorrectArgument("rg is not accepted by a nonlinear constraint"; context=ctx))
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
     l, u = check_bounds(lb, ub, ctx)
     if !isnothing(codim_f)
@@ -407,6 +439,14 @@ keywords of each kind. `label` is unique; by default `Symbol(kind, "_", k)`.
 function constraint!(pre::PreModel, s::Symbol; label::Union{Nothing,Symbol}=nothing, kw...)
     kind = constraint_kind(s)
     ctx = "constraint!(pre, :$s)"
+    kind_symbol(kind) === s || throw(
+        IncorrectArgument(
+            "the kind $(typeof(kind)) registered under :$s has the symbol :$(kind_symbol(kind))";
+            suggestion="make constraint_kind(Val(s)) and kind_symbol agree (kind symbols are global names)",
+            context=ctx,
+        ),
+    )
+    _check_keywords(kind, keys(kw), ctx)
     _check_requires(pre, kind, ctx)
     lab = isnothing(label) ? default_label(pre, s) : label
     haskey(pre.constraints, lab) && throw(
@@ -475,14 +515,28 @@ struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintB
     rows::Dict{Symbol,Vector{Int}}
 end
 
+"""
+    dimension(block)
+
+Number of rows of a block; by default the length of its field `lb`.
+"""
 dimension(b::AbstractConstraintBlock) = length(b.lb)
+
+"""
+    block_kind(block)
+
+The kind of a block; by default its field `kind`. A block type of an extension without
+this field adds a method.
+"""
+block_kind(b::AbstractConstraintBlock) = b.kind
 
 """
     empty_block(kind)
 
-The block of a kind with no constraint, of dimension 0.
+The block of a kind with no constraint, of dimension 0, returned by the getters of a
+model without this kind.
 """
-function empty_block end
+empty_block(kind::AbstractConstraintKind) = _missing_method(:empty_block, kind)
 function empty_block(kind::AbstractBoxKind)
     return BoxBlock(kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}())
 end
@@ -501,7 +555,7 @@ Merge the declarations `decls` (a vector of `label => declaration` pairs, in dec
 order) of one kind into one immutable block. Called by `build` once `kind_issues` found
 nothing.
 """
-function assemble end
+assemble(kind::AbstractConstraintKind, decls, pre::PreModel) = _missing_method(:assemble, kind)
 
 function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
     T = _eltype(decls)
@@ -554,10 +608,12 @@ end
     kind_issues(kind, decls, pre)
 
 Inconsistencies of the declarations `decls` of one kind with the pre-model `pre`, as a
-vector of `Issue`: requirements, ranges and bounds against the current dimensions, empty
-merged boxes. Run by `build` and `validate` before `assemble`.
+vector of `Issue`: for the box kinds, ranges and bounds against the current dimensions,
+empty merged boxes. Run by `build` and `validate` before `assemble`, only once the
+requirements of the kind (`requires`) are met: core checks them for every kind. Default:
+no issue.
 """
-function kind_issues end
+kind_issues(::AbstractConstraintKind, decls, pre::PreModel) = Issue[]
 
 function _requires_issues(kind, decls, pre)
     issues = Issue[]
@@ -575,8 +631,7 @@ function _requires_issues(kind, decls, pre)
 end
 
 function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
-    issues = _requires_issues(kind, decls, pre)
-    isempty(issues) || return issues
+    issues = Issue[]
     n = _argument_dimension(pre, box_argument(kind))
     T = _eltype(decls)
     lo, hi, who = Dict{Int,T}(), Dict{Int,T}(), Dict{Int,Vector{Symbol}}()
@@ -610,10 +665,6 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
     return issues
 end
 
-function kind_issues(kind::AbstractNonlinearKind, decls::AbstractVector{<:Pair}, pre::PreModel)
-    return _requires_issues(kind, decls, pre)
-end
-
 # ---------------------------------------------------------------------------------------
 # All kinds
 # ---------------------------------------------------------------------------------------
@@ -632,14 +683,30 @@ function _by_kind(pre::PreModel)
     return groups
 end
 
+# Declarations of one symbol made with two kind types: two packages register the symbol.
+function _clash_issues(s, decls)
+    ts = unique(Any[typeof(declaration_kind(d)) for (_, d) in decls])
+    length(ts) > 1 || return Issue[]
+    return [Issue(
+        "constraints $(join(":" .* string.(first.(decls)), ", ")) of kind :$s were declared with different kind types $(join(string.(ts), ", "))";
+        suggestion="two packages register the kind symbol :$s; load only one, or rename a kind",
+        context="constraints",
+    )]
+end
+
 """
 $(TYPEDSIGNATURES)
 
-Inconsistencies of all the constraints of the pre-model.
+Inconsistencies of all the constraints of the pre-model: for each kind, its
+requirements, then, once they are met, `kind_issues`.
 """
 function constraints_issues(pre::PreModel)
     issues = Issue[]
-    for (_, (kind, decls)) in _by_kind(pre)
+    for (s, (kind, decls)) in _by_kind(pre)
+        clash = _clash_issues(s, decls)
+        isempty(clash) || (append!(issues, clash); continue)
+        req = _requires_issues(kind, decls, pre)
+        isempty(req) || (append!(issues, req); continue)
         append!(issues, kind_issues(kind, decls, pre))
     end
     return issues

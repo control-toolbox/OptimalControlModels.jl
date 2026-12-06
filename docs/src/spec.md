@@ -419,19 +419,38 @@ registered under a symbol, so that core code never lists the members of a family
 
 ### Constraint-kind interface
 
-| Method | Role |
-| --- | --- |
-| `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind |
-| `declare(kind, pre; kw...)` | checks and normalises the keywords, returns a declaration |
-| `requires(kind)` | the arguments that must be declared first |
-| `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`) |
-| `declaration_kind(d)` | the kind of a declaration (by default its field `kind`) |
-| `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` |
-| `kind_issues(kind, decls, pre)` | at `build` and in `validate`, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues |
-| `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block |
-| `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent |
-| `signature(kind)` | the callback shape (path, endpoint, or a new one) |
-| `show_math(io, kind, block)` | the display of the block |
+| Method | Role | Default |
+| --- | --- | --- |
+| `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind | required |
+| `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`, checked by `constraint!`) | required |
+| `accepted_keywords(kind)` | the keywords of `constraint!` besides `label`; core rejects the others, in `constraint!` and `update_constraint!` | boxes `(:rg, :lb, :ub)`, nonlinear `(:f, :lb, :ub, :codim_f)` |
+| `declare(kind, pre; kw...)` | checks and normalises the accepted keywords, returns a declaration | boxes, nonlinear |
+| `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` | boxes, nonlinear |
+| `requires(kind)` | the parts that must be declared first, checked by `constraint!` and again by `build` and `validate` | `()` |
+| `kind_issues(kind, decls, pre)` | at `build` and in `validate`, once the requirements are met, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues | none |
+| `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block | boxes, nonlinear |
+| `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
+| `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |
+| `declaration_kind(d)` | the kind of a declaration | its field `kind` |
+| `==`, `hash`, `copy` of a declaration | equality (fields compared with `isequal`: functions by identity), consistent hash, copy of the array fields | field by field, with the default constructor |
+| `block_kind(block)`, `dimension(block)` | the kind and the number of rows of a block | its fields `kind` and `length(lb)` |
+| `show_math(io, kind, block, names)` | the display of the block (in `Display`) | the name of the block type |
+
+A method that is required and missing is reported by an `IncorrectArgument` naming it.
+A new kind therefore writes 7 methods (`constraint_kind`, `kind_symbol`,
+`accepted_keywords`, `declare`, `declaration_keywords`, `assemble`, `empty_block`); a
+nonlinear kind that reuses `AbstractNonlinearKind` writes 3 (`constraint_kind`,
+`kind_symbol`, `signature`). A kind symbol is a global name: two packages registering the
+same symbol clash, and declarations of one symbol made with two kind types are reported
+by `validate` and `build`.
+
+The display hooks are in `OptimalControlModels.Display`: `show_math` for blocks,
+`term_text(term, names)` for cost terms, `dynamics_text(d, names, n)` for dynamics forms,
+`definition_text(d)` for definitions, `declaration_text(d)` for declarations in the
+display of a pre-model, and `shape_arguments(shape, names)` for callback shapes. The
+names of the problem are passed explicitly, as a `DisplayNames`, read with
+`argument_name`, `component_names`, `path_arguments` and `endpoint_arguments`. Each hook
+has a fallback, so that a model with members unknown to the display still prints.
 
 The five kinds of v0.1 are ordinary implementations of this interface; a new kind
 (interior-point constraints, integral constraints, …) is a new type with these methods,

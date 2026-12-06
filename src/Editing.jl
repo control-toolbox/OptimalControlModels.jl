@@ -40,8 +40,9 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Change the given fields (`lb`, `ub`, `f`, `rg`, `codim_f`, or the keywords of an
-extension kind) of the constraint `label` in place, with the checks of `constraint!`. The
+Change the given fields (the keywords of `constraint!` accepted by its kind,
+`accepted_keywords`: `lb`, `ub`, `f`, `rg`, `codim_f` for the built-in kinds) of the
+constraint `label` in place, with the checks of `constraint!`. The
 kind, the label and the position of the constraint are kept. Giving `lb` (or `ub`) alone
 keeps the other bound, unless that bound is infinite (a one-sided constraint), in which
 case it follows the new dimension.
@@ -50,16 +51,9 @@ function update_constraint!(pre::PreModel, label::Symbol; kw...)
     context = "update_constraint!(pre, :$label)"
     _check_label(pre, label, context)
     d = pre.constraints[label]
+    kind = declaration_kind(d)
+    Constraints._check_keywords(kind, keys(kw), context)
     old = declaration_keywords(d)
-    for k in keys(kw)
-        k in keys(old) || k === :codim_f || throw(
-            IncorrectArgument(
-                "unknown keyword $k";
-                suggestion="use one of " * join(string.((keys(old)..., :codim_f)), ", "),
-                context=context,
-            ),
-        )
-    end
     new_kw = merge(old, values(kw))
     # a one-sided bound left out follows the new dimension
     for (b, other) in ((:lb, :ub), (:ub, :lb))
@@ -68,7 +62,7 @@ function update_constraint!(pre::PreModel, label::Symbol; kw...)
         end
     end
     new = try
-        declare(declaration_kind(d), pre; new_kw...)
+        declare(kind, pre; new_kw...)
     catch e
         e isa IncorrectArgument || rethrow()
         throw(IncorrectArgument(e.reason; suggestion=e.suggestion, context=context))

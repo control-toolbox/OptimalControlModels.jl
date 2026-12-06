@@ -35,7 +35,9 @@ using .Constraints
 using .Models
 using .Editing
 using .Display
-using .Display: term_text, declaration_text
+using .Display: show_math, term_text, declaration_text, dynamics_text, definition_text,
+    DisplayNames, default_names, path_arguments, endpoint_arguments, shape_arguments,
+    argument_name, component_names
 
 # User API
 export OCMException, IncorrectArgument, PreconditionError, InconsistentModel
@@ -87,13 +89,15 @@ export definition, has_abstract_definition
 @compat public is_declared, declared_names, argument
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 @compat public Constraints, Models, Editing, Display, TestKit
-@compat public term_text, declaration_text
+@compat public show_math, term_text, declaration_text, dynamics_text, definition_text,
+    DisplayNames, default_names, path_arguments, endpoint_arguments, shape_arguments,
+    argument_name, component_names
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
-    declare, requires, assemble, kind_issues, signature, show_math, empty_block,
+    declare, requires, assemble, kind_issues, signature, empty_block,
     declaration_kind, declaration_keywords, check_bounds, known_kinds, box_argument,
-    constraint_range
+    constraint_range, accepted_keywords, block_kind
 
 end # module
