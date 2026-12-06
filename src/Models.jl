@@ -696,10 +696,14 @@ has one row, a vector otherwise. It takes the arguments of the callbacks of its 
 `(t, x, u, v)` for a path constraint, `(x0, xf, v)` for a boundary constraint. The function
 of a box takes `(t, x, u, v)` when the argument bounded depends on time (state, control),
 and `(x0, xf, v)` otherwise (variable). Extension arguments come last.
+
+The callbacks write in a vector whose number type is that of the arguments, promoted to a
+floating-point type: with data of a higher precision inside a callback, pass arguments of
+this precision.
 """
 function constraint_function(ocp::Model, label::Symbol)
     d = _declaration(ocp.constraint_declarations, label, "constraint_function")
-    return _constraint_function(d, ocp)
+    return constraint_function(declaration_kind(d), d, ocp)
 end
 
 # f!(val, args...), in place, as a function of args that returns val, of length D (in the
@@ -714,7 +718,11 @@ function (c::_Value{D})(args::Vararg{Any,N}) where {D,N}
     return D == 1 ? val[1] : val
 end
 _number_type(::Nothing) = Bool
-_number_type(a) = eltype(a)
+_number_type(a::Number) = typeof(a)
+function _number_type(a)   # an abstract element type: that of the values
+    T = eltype(a)
+    return isconcretetype(T) ? T : mapreduce(typeof, promote_type, a; init=Bool)
+end
 
 # components `indices` of the argument number `position`
 struct _Components{R} <: Function
@@ -724,11 +732,22 @@ end
 
 (c::_Components)(args::Vararg{Any,N}) where {N} = args[c.position][c.indices]
 
-function _constraint_function(d::AbstractConstraintDeclaration, ocp)
+"""
+    constraint_function(kind, d, ocp)
+
+The function of the declaration `d`, of kind `kind`, returned by
+`constraint_function(ocp, label)`. By default, the field `f` of the declaration, in place,
+made out of place. A kind of an extension whose declarations have no field `f` adds a
+method.
+"""
+function constraint_function(
+    kind::AbstractConstraintKind, d::AbstractConstraintDeclaration, ocp::Model
+)
+    hasproperty(d, :f) || Constraints._missing_method(:constraint_function, kind)
     return _Value{dimension(d),typeof(d.f)}(d.f)
 end
-function _constraint_function(d::BoxDeclaration, ocp)
-    what = box_argument(declaration_kind(d))
+function constraint_function(kind::AbstractBoxKind, d::BoxDeclaration, ocp::Model)
+    what = box_argument(kind)
     a = argument(ocp, what)
     rg = constraint_range(d, dimension(a))
     # (t, x, u, v, e...) or (x0, xf, v, e...)
@@ -775,6 +794,20 @@ for (f, k) in (
     end
 end
 
+# Labels may be given as strings, as in the setters and the editing functions.
+for f in (
+    :constraint,
+    :constraint_rows,
+    :constraint_bounds,
+    :constraint_function,
+    :has_default_label,
+)
+    @eval $f(ocp::Model, label::AbstractString) = $f(ocp, Constraints._label(label))
+end
+function has_default_label(pre::PreModel, l::AbstractString)
+    return has_default_label(pre, Constraints._label(l))
+end
+
 # ---------------------------------------------------------------------------------------
 # Definition
 # ---------------------------------------------------------------------------------------
@@ -793,7 +826,7 @@ Also for a pre-model. A definition type of an extension adds a method when it ha
 expression.
 """
 expression(::AbstractDefinition) = nothing
-expression(d::ExpressionDefinition) = copy(d.expr)
+expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
 expression(ocp::Model) = expression(ocp.definition)
 expression(pre::PreModel) = expression(pre.definition)
 
@@ -858,6 +891,9 @@ constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 function constraint(pre::PreModel, label::Symbol)
     d = get(pre.constraints, label, nothing)
     return isnothing(d) ? nothing : copy(d)
+end
+function constraint(pre::PreModel, label::AbstractString)
+    return constraint(pre, Constraints._label(label))
 end
 
 end # module

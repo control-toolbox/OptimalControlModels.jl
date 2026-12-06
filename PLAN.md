@@ -107,7 +107,7 @@ Getters are grouped by object, so that any consumer can read every part of a pro
 5. **Constraints, generic:** `constraints`, `constraint_kinds`, `has_constraints(ocp, kind)`, `constraint_block(ocp, kind)`, `dim_constraints(ocp, kind)`, `constraint(ocp, label)`, `constraint_labels`; by label, `constraint_rows`, `constraint_bounds`, `constraint_function`, `has_default_label` (`dev-note.md`, 2026-12-06, features of CTModels restored).
 6. **Constraints, by kind:** `path_constraints_nl`, `boundary_constraints_nl`, `state_constraints_box`, `control_constraints_box`, `variable_constraints_box` and their `dim_*`, written on top of the generic getters.
 7. **Traits and predicates:** as in §3.1.
-8. **Definition:** `definition`, `has_abstract_definition`.
+8. **Definition:** `definition`, `has_abstract_definition`, `expression` (same entry of `dev-note.md`; also `state_dimension`, `control_dimension`, `variable_dimension` of a pre-model).
 
 OCM owns its getters as generic functions (`state`, `control`, `variable`, `times`, `name`, `dimension`, `components`, `criterion`, `objective`, `dynamics`, …). Other packages add methods to them for their own objects instead of defining functions with the same names.
 

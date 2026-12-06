@@ -6,7 +6,7 @@ merging of box constraints.
 A kind is a type reached from its symbol by `constraint_kind(::Val{s})`. It implements
 the kind interface (`kind_symbol`, `accepted_keywords`, `declare`, `declaration_keywords`,
 `assemble`, `empty_block`, and optionally `requires`, `kind_issues`, `signature`;
-`show_math` in `Display`); core code never lists the kinds.
+`constraint_function` in `Models`, `show_math` in `Display`); core code never lists the kinds.
 """
 module Constraints
 
@@ -48,7 +48,8 @@ $(TYPEDEF)
 Abstract type of the constraint kinds. A kind implements the kind interface:
 `constraint_kind(::Val{s})`, `kind_symbol`, `accepted_keywords`, `declare`,
 `declaration_keywords`, `assemble` and `empty_block`; `requires`, `kind_issues`,
-`signature` (nonlinear kinds) and `show_math` (in `Display`) have defaults or fallbacks.
+`signature` (nonlinear kinds), `constraint_function` (in `Models`) and `show_math` (in
+`Display`) have defaults or fallbacks.
 """
 abstract type AbstractConstraintKind end
 

@@ -393,7 +393,7 @@ block's own and are not to be mutated. A block of an extension kind has the fiel
 | `constraint_labels(ocp)` | all labels, in declaration order |
 | `constraint_rows(ocp, label)` | `(kind, indices)`: the components bounded, in the order declared, for a box; the rows in the block of the kind otherwise |
 | `constraint_bounds(ocp, label)` | `(lb, ub)`, the bounds in the model: for a box, after the intersection with the other boxes |
-| `constraint_function(ocp, label)` | the constraint as a function that returns its value, a scalar for one row: of `(t, x, u, v)` (path, boxes on the state and on the control) or `(x0, xf, v)` (boundary, boxes on the variable) |
+| `constraint_function(ocp, label)` | the constraint as a function that returns its value, a scalar for one row: of `(t, x, u, v)` (path, boxes on the state and on the control) or `(x0, xf, v)` (boundary, boxes on the variable). Its number type is that of the arguments, promoted to a float type |
 | `has_default_label(ocp, label)` | whether the label was given by default, not by the user (not part of the equality of models) |
 
 On top of these, by kind: `path_constraints_nl`, `boundary_constraints_nl`,
@@ -477,6 +477,7 @@ core code never lists the members of a family.
 | `declaration_keywords(d)` | the keywords of `constraint!` that give back the declaration, used by `update_constraint!` | boxes, nonlinear |
 | `requires(kind)` | the parts that must be declared first, checked by `constraint!` and again by `build` and `validate` | `()` |
 | `kind_issues(kind, decls, pre)` | at `build` and in `validate`, once the requirements are met, the inconsistencies of the declarations of the kind with the pre-model, as a vector of issues | none |
+| `constraint_function(kind, d, ocp)` | the function of a declaration, returned by `constraint_function(ocp, label)` | the field `f` of the declaration, in place, made out of place (an error without this field) |
 | `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block | boxes, nonlinear |
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |

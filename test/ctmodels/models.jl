@@ -239,6 +239,15 @@ end
     # the number type is that of the arguments
     @test constraint_function(ocp, :p)(t, big.(x), u, v) isa BigFloat
     @test constraint_function(ocp, :p)(0, [1, 2], 3, v) === 4.0
+    @test constraint_function(ocp, :p)(0.0f0, Float32[1, 2], 3.0f0, nothing) === 4.0f0
+    @test constraint_function(ocp, :p)(t, Any[1, 2.5], u, v) === 1.5
+    @test constraint_function(ocp, :p)(t, Real[big(1), 2.5], u, v) isa BigFloat
+    # labels as strings
+    @test constraint_rows(ocp, "x") == (:state, [2, 1])
+    @test constraint_bounds(ocp, "x") == constraint_bounds(ocp, :x)
+    @test constraint_function(ocp, "u")(t, x, u, v) === 0.5
+    @test constraint(ocp, "x") == constraint(ocp, :x) == constraint(pre, "x")
+    @test !has_default_label(ocp, "x") && !has_default_label(pre, "x")
     for f in (constraint_function, constraint_rows, constraint_bounds)
         @test_throws PreconditionError f(ocp, :nope)
     end
