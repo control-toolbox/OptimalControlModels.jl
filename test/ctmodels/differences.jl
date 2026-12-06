@@ -9,7 +9,9 @@
     # a variable of dimension 0 (CTModels: the same as no variable)
     @test_throws IncorrectArgument variable!(PreModel(), 0)
     # bounds that bound nothing, or that no value satisfies
-    @test_throws IncorrectArgument constraint!(ct_pre(), :state; lb=[-Inf, -Inf], ub=[Inf, Inf])
+    @test_throws IncorrectArgument constraint!(
+        ct_pre(), :state; lb=[-Inf, -Inf], ub=[Inf, Inf]
+    )
     @test_throws IncorrectArgument constraint!(ct_pre(), :state; rg=1, lb=Inf)
     @test_throws IncorrectArgument constraint!(ct_pre(), :state; rg=1, ub=-Inf)
     # a constraint without rows
@@ -53,7 +55,7 @@ end
     pre = PreModel()
     time_dependence!(pre; autonomous=true)
     objective!(pre; mayer=(x0, xf, v) -> 0.0)
-    dynamics!(pre, (r, t, x, u, v) -> (r .= x; nothing))
+    dynamics!(pre, (r, t, x, u, v) -> (r.=x; nothing))
     state!(pre, 2)
     constraint!(pre, :state; rg=1, lb=0, label="string")
     variable!(pre, 1)

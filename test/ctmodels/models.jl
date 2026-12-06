@@ -71,13 +71,14 @@ end
         @test all(c -> c isa String, components(a))
     end
     # messages of the getters of something absent
-    message(f, ocp) = try
-        f(ocp)
-        ""
-    catch e
-        @test e isa PreconditionError
-        sprint(showerror, e)
-    end
+    message(f, ocp) =
+        try
+            f(ocp)
+            ""
+        catch e
+            @test e isa PreconditionError
+            sprint(showerror, e)
+        end
     pre = ct_pre(; q=2, time=(ind0=1, indf=2), objective=false)
     objective!(pre; lagrange=(t, x, u, v) -> 0.0)
     ocp = build(pre)
@@ -119,7 +120,7 @@ end
     for step! in (
         pre -> time!(pre; t0=0.0, tf=1.0),
         pre -> state!(pre, 2),
-        pre -> dynamics!(pre, (r, t, x, u, v) -> (r .= x; nothing)),
+        pre -> dynamics!(pre, (r, t, x, u, v) -> (r.=x; nothing)),
         pre -> objective!(pre, :min; mayer=(x0, xf, v) -> 0.0),
         pre -> time_dependence!(pre; autonomous=false),
     )
@@ -134,8 +135,8 @@ end
 
 @testset "test_model: constraints by label" begin
     pre = ct_pre(; n=2, m=2, q=2)
-    path!(r, t, x, u, v) = (r .= x .+ u .+ v .+ t; nothing)
-    boundary!(r, x0, xf, v) = (r .= x0 .+ v .* (xf .- x0); nothing)
+    path!(r, t, x, u, v) = (r.=x .+ u .+ v .+ t; nothing)
+    boundary!(r, x0, xf, v) = (r.=x0 .+ v .* (xf .- x0); nothing)
     path1!(r, t, x, u, v) = (r[1]=x[1] + u[1] + v[1] + t; nothing)
     boundary1!(r, x0, xf, v) = (r[1]=x0[1] + v[1] * (xf[1] - x0[1]); nothing)
     constraint!(pre, :path; f=path!, lb=[-0, -1], ub=[1, 2], label=:path)
@@ -189,7 +190,7 @@ end
 
 @testset "test_constraint_rows" begin
     pre = ct_pre(; n=2, m=1, q=2)
-    two!(r, args...) = (r .= 0; nothing)
+    two!(r, args...) = (r.=0; nothing)
     constraint!(pre, :path; f=two!, lb=[0, 0], ub=[1, 1], label=:c2)
     constraint!(pre, :boundary; f=two!, lb=0, ub=0, label=:b1)
     constraint!(pre, :state; rg=2, lb=-1, ub=1, label=:x2_box)
@@ -232,8 +233,21 @@ end
 @testset "test_model: inference and allocations" begin
     ocp = build(ct_pre(; n=2, m=1, q=1))
     for f in (
-        state, control, variable, times, dynamics, objective, constraints, time_dependence,
-        is_autonomous, has_control, has_variable, criterion, mayer, initial_time, final_time,
+        state,
+        control,
+        variable,
+        times,
+        dynamics,
+        objective,
+        constraints,
+        time_dependence,
+        is_autonomous,
+        has_control,
+        has_variable,
+        criterion,
+        mayer,
+        initial_time,
+        final_time,
     )
         @test (@inferred f(ocp)) !== missing
     end
@@ -246,21 +260,22 @@ end
 @testset "test_ocp" begin
     g(x0, xf, v) = sum(xf .- x0 .- v)
     f0(t, x, u, v) = sum(x .+ u .+ v .+ t)
-    f!(r, t, x, u, v) = (r .= x .+ u .+ v .+ t; nothing)
-    path_a!(r, t, x, u, v) = (r .= x .+ u .+ v .+ t; nothing)
+    f!(r, t, x, u, v) = (r.=x .+ u .+ v .+ t; nothing)
+    path_a!(r, t, x, u, v) = (r.=x .+ u .+ v .+ t; nothing)
     path_b!(r, t, x, u, v) = (r[1]=x[1] + u[1] + v[1] + t; nothing)
-    boundary_a!(r, x0, xf, v) = (r .= x0 .+ v .* (xf .- x0); nothing)
+    boundary_a!(r, x0, xf, v) = (r.=x0 .+ v .* (xf .- x0); nothing)
     boundary_b!(r, x0, xf, v) = (r[1]=x0[1] - 1.0 + v[1] * (xf[1] - x0[1]); nothing)
     x0, xf, v = [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
     t, x, u = 7.0, [8.0, 9.0], [10.0, 11.0]
     for (tm, free0, freef) in (
-        ((ind0=1, indf=2), true, true),
-        ((t0=0.0, tf=10.0), false, false),
-        ((t0=0.0, indf=2), false, true),
-        ((ind0=1, tf=10.0), true, false),
-    ), (crit, cost) in (
-        (:min, (mayer=g,)), (:max, (lagrange=f0,)), (:min, (mayer=g, lagrange=f0)),
-    )
+            ((ind0=1, indf=2), true, true),
+            ((t0=0.0, tf=10.0), false, false),
+            ((t0=0.0, indf=2), false, true),
+            ((ind0=1, tf=10.0), true, false),
+        ),
+        (crit, cost) in
+        ((:min, (mayer=g,)), (:max, (lagrange=f0,)), (:min, (mayer=g, lagrange=f0)))
+
         pre = PreModel()
         variable!(pre, 2)
         time!(pre; tm...)
@@ -303,9 +318,16 @@ end
         @test dim_path_constraints_nl(ocp) == 3
         @test dim_boundary_constraints_nl(ocp) == 3
         for (b, args, value) in (
-            (path_constraints_nl(ocp), (t, x, u, v), [x .+ u .+ v .+ t; x[1] + u[1] + v[1] + t]),
-            (boundary_constraints_nl(ocp), (x0, xf, v),
-                [x0 .+ v .* (xf .- x0); x0[1] - 1 + v[1] * (xf[1] - x0[1])]),
+            (
+                path_constraints_nl(ocp),
+                (t, x, u, v),
+                [x .+ u .+ v .+ t; x[1] + u[1] + v[1] + t],
+            ),
+            (
+                boundary_constraints_nl(ocp),
+                (x0, xf, v),
+                [x0 .+ v .* (xf .- x0); x0[1] - 1 + v[1] * (xf[1] - x0[1])],
+            ),
         )
             @test lower_bounds(b) == [0, 1, 3]
             @test upper_bounds(b) == [1, 2, 3]

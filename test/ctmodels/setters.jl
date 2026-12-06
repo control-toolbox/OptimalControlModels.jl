@@ -118,7 +118,8 @@ end
     @test_throws IncorrectArgument Times.time_value(p, [1.0])
     @test_throws IncorrectArgument Times.time_value(p, Float64[])
     reg = Times.TimeRegistry(Times.FixedTime("t0", 0.0), Times.FreeTime("tf", 1))
-    @test Times.is_fixed(Times.initial_point(reg)) && !Times.is_free(Times.initial_point(reg))
+    @test Times.is_fixed(Times.initial_point(reg)) &&
+        !Times.is_free(Times.initial_point(reg))
     @test Times.is_free(Times.final_point(reg)) && !Times.is_fixed(Times.final_point(reg))
 end
 
@@ -225,7 +226,7 @@ end
 
 @testset "test_constraints: declarations" begin
     new() = ct_pre(; n=2, m=1, q=1)
-    f!(r, args...) = (r .= 0; nothing)
+    f!(r, args...) = (r.=0; nothing)
     # what must be declared first
     @test_throws PreconditionError constraint!(PreModel(), :state; lb=[0], ub=[1])
     @test_throws PreconditionError constraint!(ct_pre(; m=0), :control; rg=1, lb=-1, ub=1)
@@ -242,7 +243,10 @@ end
         (:state, (lb=[0, 1], ub=[2])),
         (:boundary, (f=f!, lb=[0, 0, 1], ub=[0, 1, 2], codim_f=2)),
         (:boundary, (lb=[0, 0], ub=[0, 1])),
-        ((k, (; b => [0, 1, 2])) for k in (:state, :control, :variable) for b in (:lb, :ub))...,
+        (
+            (k, (; b => [0, 1, 2])) for k in (:state, :control, :variable) for
+            b in (:lb, :ub)
+        )...,
         (:dummy, (lb=[0], ub=[1])),
         (:dummy, (rg=1:2, lb=[0, 1], ub=[1, 2])),
         (:dummy, (f=f!, lb=[0, 1], ub=[1, 2])),
@@ -297,22 +301,39 @@ end
         # declarations (label, rg, lb, ub), then the block: components, bounds, labels
         for (decls, idx, lb, ub, labels) in (
             ([], Int[], Float64[], Float64[], Vector{Symbol}[]),
-            ([(:s, 1:3, [0, 1, 2], [1, 2, 3])], [1, 2, 3], [0, 1, 2], [1, 2, 3],
-                [[:s], [:s], [:s]]),
+            (
+                [(:s, 1:3, [0, 1, 2], [1, 2, 3])],
+                [1, 2, 3],
+                [0, 1, 2],
+                [1, 2, 3],
+                [[:s], [:s], [:s]],
+            ),
             ([(:s, 2:3, [0, 1], [1, 2])], [2, 3], [0, 1], [1, 2], [[:s], [:s]]),
             ([(:a, 1, 0, 2), (:b, 1, 0.5, 1.5)], [1], [0.5], [1.5], [[:a, :b]]),
-            ([(:a, 1:2, [0, 1], [1, 2]), (:b, 2:3, [0.5, 1.5], [1.5, 2.5])], [1, 2, 3],
-                [0, 1, 1.5], [1, 1.5, 2.5], [[:a], [:a, :b], [:b]]),
+            (
+                [(:a, 1:2, [0, 1], [1, 2]), (:b, 2:3, [0.5, 1.5], [1.5, 2.5])],
+                [1, 2, 3],
+                [0, 1, 1.5],
+                [1, 1.5, 2.5],
+                [[:a], [:a, :b], [:b]],
+            ),
             ([(:c3, 3, 0, 4), (:c1, 1, -1, 2)], [1, 3], [-1, 0], [2, 4], [[:c1], [:c3]]),
-            ([(:a, 1, -1, 1), (:b, 2, 0, 1), (:c, 2, 0.5, 2)], [1, 2], [-1, 0.5], [1, 1],
-                [[:a], [:b, :c]]),
+            (
+                [(:a, 1, -1, 1), (:b, 2, 0, 1), (:c, 2, 0.5, 2)],
+                [1, 2],
+                [-1, 0.5],
+                [1, 1],
+                [[:a], [:b, :c]],
+            ),
         )
             pre = ct_pre(; n=dims.state, m=dims.control, q=dims.variable)
             for (l, rg, lo, hi) in decls
                 constraint!(pre, kind; rg=rg, lb=lo, ub=hi, label=l)
             end
             merged = count(ls -> length(ls) > 1, labels)
-            ocp = @test_logs fill((:warn, r"box constraints merged on component"), merged)... build(pre)
+            ocp = @test_logs fill(
+                (:warn, r"box constraints merged on component"), merged
+            )... build(pre)
             b = box(ocp)
             @test component_indices(b) == idx
             @test lower_bounds(b) == lb

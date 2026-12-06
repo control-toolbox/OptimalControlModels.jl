@@ -25,7 +25,7 @@ function ct_pre(;
     q=0,
     time=(t0=0.0, tf=1.0),
     autonomous=false,
-    dynamics=(r, t, x, u, v) -> (r .= x; nothing),
+    dynamics=(r, t, x, u, v) -> (r.=x; nothing),
     objective=true,
 )
     pre = PreModel()
