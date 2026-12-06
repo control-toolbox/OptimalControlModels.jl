@@ -13,7 +13,7 @@ quiet(f) = with_logger(f, NullLogger())
     @test constraint(pre, :r_min).rg == 2:2
     # position kept
     @test constraint_labels(pre) == [:endpoints, :r_min, :m_box, :u_box, :tf_min]
-    newf(c, x0, xf, v) = (c .= 0; nothing)
+    newf(c, x0, xf, v) = (c.=0; nothing)
     update_constraint!(pre, :endpoints; f=newf)
     @test constraint(pre, :endpoints).f === newf
     # checks of constraint!
@@ -37,7 +37,7 @@ end
     @test control_constraints_box(ocp4).lb == [-2.0]
     @test control_constraints_box(ocp).lb == [-1.0]
     # rebuild with any edit, including replace=true
-    g!(dx, t, x, u, v) = (dx[1] = x[2]; dx[2] = 2u; nothing)
+    g!(dx, t, x, u, v) = (dx[1]=x[2]; dx[2]=2u; nothing)
     ocp5 = rebuild(ocp) do pre
         dynamics!(pre, g!; replace=true)
         objective!(pre, :min; mayer=(x0, xf, v) -> 2v, replace=true)
@@ -88,7 +88,9 @@ end
         e
     end
     @test err.context == "update_constraint!(pre, :m_box)"
-    update_constraint!(pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3)
+    update_constraint!(
+        pre, :endpoints; f=(c, x0, xf, v) -> nothing, lb=zeros(3), ub=zeros(3), codim_f=3
+    )
     @test dimension(constraint(pre, :endpoints)) == 3
     err = try
         remove_constraint!(PreModel(), :x)
@@ -98,8 +100,8 @@ end
     @test err.suggestion == "no constraint is declared"
 end
 
-using OptimalControlModels: map_functions, map_functions!, NonlinearDeclaration,
-    BoxDeclaration, assemble_dynamics
+using OptimalControlModels:
+    map_functions, map_functions!, NonlinearDeclaration, BoxDeclaration, assemble_dynamics
 
 # map_functions: a callable wrapper, so that wrapped callbacks can be told apart
 struct Tagged{F}
@@ -122,8 +124,8 @@ struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration 
     @test constraint_labels(pre2) == constraint_labels(pre)
     for l in constraint_labels(pre)
         d, d2 = constraint(pre, l), constraint(pre2, l)
-        d isa NonlinearDeclaration && @test d2.f isa Tagged && d2.f.f === d.f &&
-            d2.lb == d.lb && d2.ub == d.ub
+        d isa NonlinearDeclaration &&
+            @test d2.f isa Tagged && d2.f.f === d.f && d2.lb == d.lb && d2.ub == d.ub
         d isa BoxDeclaration && @test d2 == d
     end
     @test variable_constraints_box(ocp2).lb == variable_constraints_box(ocp).lb
@@ -137,7 +139,8 @@ struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration 
     f(dx, 0.0, [1.0, 2.0, 3.0], [4.0, 5.0], nothing)
     assemble_dynamics(pre.dynamics, 3)(dx2, 0.0, [1.0, 2.0, 3.0], [4.0, 5.0], nothing)
     @test dx2 == dx
-    @test only(OptimalControlModels.terms(pre.objective)) isa OptimalControlModels.LagrangeTerm
+    @test only(OptimalControlModels.terms(pre.objective)) isa
+        OptimalControlModels.LagrangeTerm
     @test only(OptimalControlModels.terms(pre.objective)).f0 isa Tagged
     @test build(pre) isa Model
     # empty pre-model: nothing to map
@@ -146,16 +149,19 @@ struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration 
     @test_throws IncorrectArgument map_functions(Tagged, UnknownTerm())
     @test_throws IncorrectArgument map_functions(Tagged, UnknownDynamics())
     @test_throws IncorrectArgument map_functions(Tagged, UnknownDeclaration())
-    @test_throws IncorrectArgument map_functions(Tagged,
-        OptimalControlModels.ObjectiveFunction(:min, (UnknownTerm(),)))
+    @test_throws IncorrectArgument map_functions(
+        Tagged, OptimalControlModels.ObjectiveFunction(:min, (UnknownTerm(),))
+    )
     # all or nothing: a declaration without a method leaves the pre-model unchanged
     pre = problem(:free_times).pre
     dyn, labels = pre.dynamics, constraint_labels(pre)
     pre.constraints[:unknown] = UnknownDeclaration()
     @test_throws IncorrectArgument map_functions!(Tagged, pre)
     @test pre.dynamics === dyn
-    @test !any(constraint(pre, l) isa NonlinearDeclaration && constraint(pre, l).f isa Tagged
-               for l in labels)
+    @test !any(
+        constraint(pre, l) isa NonlinearDeclaration && constraint(pre, l).f isa Tagged for
+        l in labels
+    )
     # no shared bounds with the declarations read before
     pre = problem(:free_times).pre
     old = [constraint(pre, l) for l in constraint_labels(pre)]

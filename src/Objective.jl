@@ -61,9 +61,13 @@ end
 map_functions(w, t::MayerTerm) = MayerTerm(w(t.g))
 map_functions(w, t::LagrangeTerm) = LagrangeTerm(w(t.f0))
 function map_functions(w, t::AbstractObjectiveTerm)
-    throw(IncorrectArgument("map_functions has no method for the objective term $(typeof(t))";
-        suggestion="define map_functions(w, t::$(nameof(typeof(t)))), returning t itself if it holds no callback",
-        context="map_functions"))
+    return throw(
+        IncorrectArgument(
+            "map_functions has no method for the objective term $(typeof(t))";
+            suggestion="define map_functions(w, t::$(nameof(typeof(t)))), returning t itself if it holds no callback",
+            context="map_functions",
+        ),
+    )
 end
 function map_functions(w, o::ObjectiveFunction)
     return ObjectiveFunction(o.criterion, map(t -> map_functions(w, t), o.terms))
@@ -75,27 +79,36 @@ criterion(o::ObjectiveFunction) = o.criterion
 terms(o::ObjectiveFunction) = o.terms
 
 @inline _find(::Type, ::Tuple{}) = nothing
-@inline _find(::Type{T}, t::Tuple) where {T} = first(t) isa T ? first(t) : _find(T, Base.tail(t))
+@inline _find(::Type{T}, t::Tuple) where {T} =
+    first(t) isa T ? first(t) : _find(T, Base.tail(t))
 
 """
 $(TYPEDSIGNATURES)
 
 The first term of type `T` of the objective, or `nothing`.
 """
-find_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm} = _find(T, o.terms)
+function find_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm}
+    return _find(T, o.terms)
+end
 
 """
 $(TYPEDSIGNATURES)
 
 Whether the objective has a term of type `T`.
 """
-has_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm} = !isnothing(find_term(o, T))
+function has_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm}
+    return !isnothing(find_term(o, T))
+end
 
 Base.:(==)(a::MayerTerm, b::MayerTerm) = a.g === b.g
 Base.:(==)(a::LagrangeTerm, b::LagrangeTerm) = a.f0 === b.f0
-Base.:(==)(a::ObjectiveFunction, b::ObjectiveFunction) = a.criterion == b.criterion && a.terms == b.terms
+function Base.:(==)(a::ObjectiveFunction, b::ObjectiveFunction)
+    return a.criterion == b.criterion && a.terms == b.terms
+end
 Base.hash(t::MayerTerm, h::UInt) = hash(objectid(t.g), hash(:MayerTerm, h))
 Base.hash(t::LagrangeTerm, h::UInt) = hash(objectid(t.f0), hash(:LagrangeTerm, h))
-Base.hash(o::ObjectiveFunction, h::UInt) = hash(o.terms, hash(o.criterion, hash(:ObjectiveFunction, h)))
+function Base.hash(o::ObjectiveFunction, h::UInt)
+    return hash(o.terms, hash(o.criterion, hash(:ObjectiveFunction, h)))
+end
 
 end # module

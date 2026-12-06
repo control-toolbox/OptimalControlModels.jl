@@ -29,7 +29,8 @@ struct Stacked{R<:Tuple,F<:Tuple}
     function Stacked(ranges::R, fs::F) where {R<:Tuple,F<:Tuple}
         length(ranges) == length(fs) || throw(
             IncorrectArgument(
-                "$(length(ranges)) ranges for $(length(fs)) functions"; context="Stacked"
+                "$(length(ranges)) ranges for $(length(fs)) functions";
+                context="Stacked",
             ),
         )
         return new{R,F}(ranges, fs)
@@ -87,9 +88,13 @@ function map_functions(w, d::PartialDynamics)
     return PartialDynamics(Pair{UnitRange{Int},Any}[rg => w(f) for (rg, f) in d.parts])
 end
 function map_functions(w, d::AbstractDynamics)
-    throw(IncorrectArgument("map_functions has no method for the dynamics form $(typeof(d))";
-        suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
-        context="map_functions"))
+    return throw(
+        IncorrectArgument(
+            "map_functions has no method for the dynamics form $(typeof(d))";
+            suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
+            context="map_functions",
+        ),
+    )
 end
 
 """
@@ -125,7 +130,14 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
     covered = zeros(Int, n)
     for (rg, _) in d.parts
         if isempty(rg)
-            push!(issues, Issue("dynamics piece on the empty range $rg"; suggestion="remove it", context="dynamics"))
+            push!(
+                issues,
+                Issue(
+                    "dynamics piece on the empty range $rg";
+                    suggestion="remove it",
+                    context="dynamics",
+                ),
+            )
             continue
         end
         if first(rg) < 1 || last(rg) > n

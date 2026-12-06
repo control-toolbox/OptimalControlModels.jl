@@ -12,10 +12,25 @@ function interior_pre()
     time_point!(pre, "τ"; ind=2)
     state!(pre, 2)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; dx[2]=u; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
-    constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing), lb=0, ub=0, label=:pass)
-    constraint!(pre, :interior; time="τ", f=(val, xτ, v) -> (val .= xτ; nothing), lb=[1, -1], ub=[1, 1])
+    constraint!(
+        pre,
+        :interior;
+        time=:t1,
+        f=(val, xτ, v) -> (val[1]=xτ[1]; nothing),
+        lb=0,
+        ub=0,
+        label=:pass,
+    )
+    constraint!(
+        pre,
+        :interior;
+        time="τ",
+        f=(val, xτ, v) -> (val.=xτ; nothing),
+        lb=[1, -1],
+        ub=[1, 1],
+    )
     time_dependence!(pre; autonomous=true)
     return pre
 end
@@ -62,7 +77,7 @@ end
     constraint_block(ocp4, :interior).functions[:interior_1](val4, [1.0, 0.5], [2.0, 1.0])
     @test val4 == val
     @test constraint_block(ocp4, :interior).functions[:interior_1] !==
-          constraint_block(ocp, :interior).functions[:interior_1]
+        constraint_block(ocp, :interior).functions[:interior_1]
     ocp3 = remove_constraint(ocp, :pass)
     @test dim_constraints(ocp3, :interior) == 2
     text = sprint(show, MIME"text/plain"(), ocp)
@@ -78,7 +93,9 @@ end
     constraint!(pre, :interior; time=:t2, f=(val, xτ, v) -> nothing, lb=0)
     @test any(occursin("\"t2\", not declared", i.reason) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
-    @test_throws IncorrectArgument constraint!(pre, :interior; f=(val, xτ, v) -> nothing, lb=0)
+    @test_throws IncorrectArgument constraint!(
+        pre, :interior; f=(val, xτ, v) -> nothing, lb=0
+    )
 end
 
 @testset "interior time points: checks" begin

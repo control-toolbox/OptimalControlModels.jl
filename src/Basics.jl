@@ -12,8 +12,8 @@ export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
 export ParameterDependence, WithParameter, NoParameter
-export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
-    has_parameter
+export is_autonomous,
+    is_nonautonomous, has_control, is_control_free, has_variable, has_parameter
 export name, dimension, components
 
 # ---------------------------------------------------------------------------------------
