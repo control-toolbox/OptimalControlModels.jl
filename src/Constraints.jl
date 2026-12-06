@@ -212,6 +212,9 @@ function Base.:(==)(a::NonlinearDeclaration, b::NonlinearDeclaration)
     return a.kind == b.kind && a.f === b.f && isequal(a.lb, b.lb) && isequal(a.ub, b.ub)
 end
 
+Base.copy(d::BoxDeclaration) = BoxDeclaration(d.kind, d.rg, copy(d.lb), copy(d.ub))
+Base.copy(d::NonlinearDeclaration) = NonlinearDeclaration(d.kind, d.f, copy(d.lb), copy(d.ub))
+
 """
     declaration_kind(d)
 
@@ -574,7 +577,7 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
             push!(get!(who, c, Symbol[]), label)
         end
     end
-    a = getfield(pre, box_argument(kind))
+    a = argument(pre, box_argument(kind))::AbstractArgument   # requirement checked above
     for c in sort!(collect(keys(lo)))
         lo[c] > hi[c] && push!(
             issues,

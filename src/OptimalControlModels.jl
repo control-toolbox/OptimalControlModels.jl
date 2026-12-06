@@ -72,7 +72,7 @@ export definition, has_abstract_definition
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
     is_free, time_index, initial_point, final_point, interior_points
 @compat public Dynamics, Objective, PreModels
-@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked, dynamics_parts,
+@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked,
     assemble_dynamics, dynamics_issues
 @compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction, find_term,
     has_term, terms
