@@ -171,3 +171,14 @@ end
     @test all(is_declared(pre, w) for w in (:time, :state, :control, :dynamics, :objective, :time_dependence))
     @test !is_declared(pre, :variable)
 end
+
+@testset "hash consistent with ==" begin
+    @test hash(FullDynamics(f!)) == hash(FullDynamics(f!))
+    @test hash(PartialDynamics([(1:2) => f!])) == hash(PartialDynamics([(1:2) => f!]))
+    @test length(Set([MayerTerm(g), MayerTerm(g)])) == 1
+    @test hash(ExpressionDefinition(:(x = 1))) == hash(ExpressionDefinition(:(x = 1)))
+    pre1, pre2 = PreModel(), PreModel()
+    objective!(pre1; mayer=g, lagrange=f0)
+    objective!(pre2; mayer=g, lagrange=f0)
+    @test pre1.objective == pre2.objective && hash(pre1.objective) == hash(pre2.objective)
+end

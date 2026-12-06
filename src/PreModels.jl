@@ -45,6 +45,7 @@ struct ExpressionDefinition <: AbstractDefinition
     expr::Expr
 end
 Base.:(==)(a::ExpressionDefinition, b::ExpressionDefinition) = a.expr == b.expr
+Base.hash(d::ExpressionDefinition, h::UInt) = hash(d.expr, hash(:ExpressionDefinition, h))
 
 # ---------------------------------------------------------------------------------------
 # PreModel

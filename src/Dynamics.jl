@@ -137,7 +137,16 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
     return issues
 end
 
+# Equality and hash compare functions by identity.
 Base.:(==)(a::FullDynamics, b::FullDynamics) = a.f! === b.f!
+Base.hash(d::FullDynamics, h::UInt) = hash(objectid(d.f!), hash(:FullDynamics, h))
+function Base.hash(d::PartialDynamics, h::UInt)
+    h = hash(:PartialDynamics, h)
+    for (r, f) in d.parts
+        h = hash(objectid(f), hash(r, h))
+    end
+    return h
+end
 function Base.:(==)(a::PartialDynamics, b::PartialDynamics)
     length(a.parts) == length(b.parts) || return false
     return all(p[1] == q[1] && p[2] === q[2] for (p, q) in zip(a.parts, b.parts))

@@ -81,5 +81,8 @@ has_term(o::ObjectiveFunction, ::Type{T}) where {T<:AbstractObjectiveTerm} = !is
 Base.:(==)(a::MayerTerm, b::MayerTerm) = a.g === b.g
 Base.:(==)(a::LagrangeTerm, b::LagrangeTerm) = a.f0 === b.f0
 Base.:(==)(a::ObjectiveFunction, b::ObjectiveFunction) = a.criterion == b.criterion && a.terms == b.terms
+Base.hash(t::MayerTerm, h::UInt) = hash(objectid(t.g), hash(:MayerTerm, h))
+Base.hash(t::LagrangeTerm, h::UInt) = hash(objectid(t.f0), hash(:LagrangeTerm, h))
+Base.hash(o::ObjectiveFunction, h::UInt) = hash(o.terms, hash(o.criterion, hash(:ObjectiveFunction, h)))
 
 end # module
