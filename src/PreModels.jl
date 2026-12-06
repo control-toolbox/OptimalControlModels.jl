@@ -244,11 +244,40 @@ function _check_dimension(n, what::String, setter::String)
     return nothing
 end
 
+# A callback must be callable: numbers, arrays, strings and symbols are rejected (a
+# function forgotten, or arguments in the wrong order).
+function _check_callback(f, what::String, setter::String)
+    f isa Union{Number,AbstractArray,AbstractString,Symbol,Nothing} && throw(
+        IncorrectArgument(
+            "$what must be a function, got a $(typeof(f))";
+            suggestion="give an in-place function (check the order of the arguments)",
+            context=setter,
+        ),
+    )
+    return nothing
+end
+
+function _check_name(nm::String, what::String, setter::String)
+    isempty(nm) && throw(IncorrectArgument("empty name for the $what"; context=setter))
+    return nothing
+end
+
 function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
     _check_once(pre, what, replace, setter)
     _check_dimension(n, string(what), setter)
     nm = string(nm)
+    _check_name(nm, string(what), setter)
+    isnothing(comps) || comps isa Union{AbstractVector,Tuple} || throw(
+        IncorrectArgument(
+            "component names must be a vector or a tuple of names, got a $(typeof(comps))";
+            suggestion="write [\"a\", \"b\"], not \"ab\"",
+            context=setter,
+        ),
+    )
     comps = isnothing(comps) ? default_components(nm, n) : string.(collect(comps))
+    for c in comps
+        _check_name(c, "component of the $what", setter)
+    end
     length(comps) == n || throw(
         IncorrectArgument(
             "$(length(comps)) component names given for a $what of dimension $n";
@@ -453,7 +482,7 @@ function _time_point(pre, nm, value, index, which, setter)
     if !isnothing(value)
         value isa Real || throw(IncorrectArgument("t$which must be a real number"; context=setter))
         isfinite(value) || throw(IncorrectArgument("t$which must be finite"; context=setter))
-        return FixedTime(nm, float(value))
+        return FixedTime(nm, value)
     end
     _require(pre, :variable, setter, "a free time is a component of the variable")
     q = dimension(pre.variable::VariableArgument)
@@ -464,6 +493,14 @@ function _time_point(pre, nm, value, index, which, setter)
         ),
     )
     return FreeTime(nm, Int(index))
+end
+
+# A finite time converted to the float type T: an overflow is an error.
+function _to_float(T, x, nm, setter)
+    y = T(x)
+    isfinite(y) || throw(IncorrectArgument("$nm = $x overflows $T, the float type of the fixed times";
+        suggestion="give the times in a wider type", context=setter))
+    return y
 end
 
 """
@@ -486,6 +523,10 @@ function time!(
     _check_once(pre, :time, replace, setter)
     p0 = _time_point(pre, "t0", t0, ind0, "0", setter)
     pf = _time_point(pre, "tf", tf, indf, "f", setter)
+    # fixed times of one problem share one floating-point type
+    T = float(promote_type((typeof(p.value) for p in (p0, pf) if p isa FixedTime)..., Bool))
+    p0 isa FixedTime && (p0 = FixedTime(p0.name, _to_float(T, p0.value, "t0", setter)))
+    pf isa FixedTime && (pf = FixedTime(pf.name, _to_float(T, pf.value, "tf", setter)))
     if p0 isa FixedTime && pf isa FixedTime && !(p0.value < pf.value)
         throw(IncorrectArgument("t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter))
     end
@@ -493,6 +534,7 @@ function time!(
         throw(IncorrectArgument("ind0 and indf must differ"; context=setter))
     end
     tn = string(time_name)
+    _check_name(tn, "time", setter)
     _check_new_names(pre, [tn], :time, setter)
     reg = pre.times
     # the interior points kept are checked against the new initial and final times, as
@@ -509,6 +551,10 @@ function time!(
                 "index $(time_index(p)) of the variable is already the free time $(Times.name(p))";
                 suggestion="give each free time its own component", context=setter))
         end
+    end
+    # the fixed interior points kept take the float type of the fixed initial or final time
+    if p0 isa FixedTime || pf isa FixedTime
+        interior = map(p -> p isa FixedTime ? FixedTime(p.name, _to_float(T, p.value, p.name, setter)) : p, interior)
     end
     pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
@@ -528,6 +574,7 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
     _require(pre, :time, setter, "interior points come after the initial and final times")
     reg = pre.times::TimeRegistry
     nm = string(name)
+    _check_name(nm, "time point", setter)
     nm in (Times.name(initial_point(reg)), Times.name(final_point(reg))) && throw(
         IncorrectArgument("\"$nm\" is the name of the initial or final time"; suggestion="use time! to change it", context=setter)
     )
@@ -542,7 +589,10 @@ function time_point!(pre::PreModel, name::Union{String,Symbol}; t=nothing, ind=n
             a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
             a ≤ t ≤ b || throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
         end
-        FixedTime(nm, float(t))
+        # the float type of the fixed initial or final time, so that fixed times share one type
+        fixed = Tuple(typeof(o.value) for o in (p0, pf) if o isa FixedTime)
+        T = isempty(fixed) ? float(typeof(t)) : float(promote_type(fixed...))
+        FixedTime(nm, _to_float(T, t, nm, setter))
     else
         _require(pre, :variable, setter, "a free time is a component of the variable")
         q = dimension(pre.variable::VariableArgument)
@@ -565,6 +615,7 @@ Declare the full dynamics: `f!(dx, t, x, u, v)` writes ``f(t, x, u, v)`` into `d
 """
 function dynamics!(pre::PreModel, f!; replace::Bool=false)
     _check_once(pre, :dynamics, replace, "dynamics!")
+    _check_callback(f!, "the dynamics", "dynamics!")
     pre.dynamics = FullDynamics(f!)
     return nothing
 end
@@ -605,6 +656,7 @@ not overlap, and must cover `1:n` at build. Requires the state.
 """
 function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false)
     setter = "dynamics!"
+    _check_callback(f!, "the dynamics", setter)
     _require(pre, :state, setter, "the rows are checked against its dimension")
     r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
     n = dimension(pre.state::StateArgument)
@@ -667,6 +719,8 @@ function objective!(
             context=setter,
         ),
     )
+    isnothing(mayer) || _check_callback(mayer, "mayer", setter)
+    isnothing(lagrange) || _check_callback(lagrange, "lagrange", setter)
     ts = (
         (isnothing(mayer) ? () : (MayerTerm(mayer),))...,
         (isnothing(lagrange) ? () : (LagrangeTerm(lagrange),))...,

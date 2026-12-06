@@ -164,9 +164,12 @@ The rules are the following.
 2. **Times.** `time!` takes exactly one of `t0` (a fixed initial time) and `ind0` (the
    index in ``v`` of a free initial time), and exactly one of `tf` and `indf`.
    Indices lie in `1:q`, and `ind0 ≠ indf` when both times are free. When both times
-   are fixed, `t0 < tf`.
-3. **Dimensions.** `n`, `m` and `q` are at least 1; `components` has length equal to the
-   dimension.
+   are fixed, `t0 < tf`, and they are promoted to one floating-point type.
+3. **Dimensions and names.** `n`, `m` and `q` are at least 1; `components` is a vector or
+   a tuple of names, of length equal to the dimension (a single string is rejected).
+   Names (of the time, the arguments, their components, the time points) are not empty.
+   Callbacks are functions: a number, an array, a string or a symbol given in place of
+   a callback is rejected.
 4. **Dynamics.** Full dynamics and partial dynamics exclude each other. The pieces of a
    partial definition have nonempty ranges in `1:n` that do not overlap; at `build`
    they must cover `1:n`. `dynamics!(pre, i, f!)` is `dynamics!(pre, i:i, f!)`: the
@@ -191,7 +194,7 @@ setter that needs a dimension to check its input requires the argument that carr
 ### Constraints
 
 `constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` declares one constraint of kind
-`kind`, a `Symbol`. The kinds of v0.1 are the following.
+`kind`, a `Symbol` (or a string). The kinds of v0.1 are the following.
 
 | Kind | Form | Keywords | Requires first |
 | --- | --- | --- | --- |
@@ -203,22 +206,27 @@ setter that needs a dimension to check its input requires the argument that carr
 
 1. **Bounds.** At least one of `lb` and `ub` is given; the other defaults to an
    infinite bound. Both have the dimension of the constraint, and `lb ≤ ub`
-   componentwise. A constraint with `lb == ub` is an equality.
+   componentwise; `lb = +Inf` and `ub = -Inf` are rejected, and so is a constraint with
+   no finite bound. The bounds are stored as floats of the type of the values (promoted).
+   A constraint with `lb == ub` is an equality.
 2. **Box constraints.** `rg` is an integer or a range of integers inside the dimension
    of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
    are not accepted.
 3. **Nonlinear constraints.** `f` is required and `rg` is not accepted. The dimension of
    the constraint is the length of the bounds; `codim_f`, when given, must be equal to
    it.
-4. **Labels.** `label` is a `Symbol`, unique among the constraints of the pre-model. By
+4. **Labels.** `label` is a `Symbol` (or a string), unique among the constraints of the
+   pre-model. By
    default, the label is `Symbol(kind, "_", k)` with the smallest integer `k ≥ 1` that
    gives a free label (`:state_1`, `:path_2`, …).
 5. **Unknown kinds.** A kind with no registered implementation throws an
    `IncorrectArgument` that lists the known kinds.
 6. **Merging of box constraints.** Several box constraints of the same kind may bound the
-   same component. At `build`, their bounds are intersected and a warning is issued;
-   every declaring label is kept, as an alias of the merged row. An empty intersection
-   (a lower bound above an upper bound) is an inconsistency of the model.
+   same component. At `build`, their bounds are intersected and a warning is issued
+   (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,
+   do not warn again); every declaring label is kept, as an alias of the merged row.
+   `rows(block, label)` follows the order of the declaration of the label. An empty
+   intersection (a lower bound above an upper bound) is an inconsistency of the model.
 
 ### Abstract definition
 

@@ -74,7 +74,8 @@ end
 """
 $(TYPEDSIGNATURES)
 
-A new model: `f` applied to `PreModel(ocp)`, then built. `ocp` is unchanged.
+A new model: `f` applied to `PreModel(ocp)`, then built (`warn=false`: merged boxes were
+reported when `ocp` was built). `ocp` is unchanged.
 
 ```julia
 ocp2 = rebuild(ocp) do pre
@@ -85,7 +86,11 @@ end
 function rebuild(f, ocp::Model)
     pre = PreModel(ocp)
     f(pre)
-    return build(pre)
+    new = build(pre; warn=false)
+    # merges already in `ocp` were reported when it was built; new ones are reported now
+    known = Models._merges(ocp)
+    foreach(b -> Models._merge_warnings(b, pre, known), values(new.constraints))
+    return new
 end
 
 """
@@ -108,5 +113,12 @@ $(TYPEDSIGNATURES)
 A new model with the constraint `label` updated (keywords of `update_constraint!`).
 """
 update_constraint(ocp::Model, label::Symbol; kw...) = rebuild(pre -> update_constraint!(pre, label; kw...), ocp)
+
+# Labels and kinds may be given as strings, as names and time points are.
+remove_constraint!(pre::PreModel, label::AbstractString) = remove_constraint!(pre, Constraints._label(label))
+update_constraint!(pre::PreModel, label::AbstractString; kw...) = update_constraint!(pre, Constraints._label(label); kw...)
+add_constraint(ocp::Model, kind::AbstractString; kw...) = add_constraint(ocp, Symbol(kind); kw...)
+remove_constraint(ocp::Model, label::AbstractString) = remove_constraint(ocp, Constraints._label(label))
+update_constraint(ocp::Model, label::AbstractString; kw...) = update_constraint(ocp, Constraints._label(label); kw...)
 
 end # module
