@@ -111,7 +111,7 @@ A model may also hold members added by extensions (constraint kinds, cost terms,
 dynamics forms, arguments) that a consumer written for the reference API does not know,
 and that the reference getters do not see: a model whose constraints are all of an
 extension kind has every `dim_*` equal to 0. A consumer states what it handles and
-checks the model first ([consumer contract](spec.md#consumer-contract)):
+checks the model first ([consumer contract](spec.md#Consumer-contract)):
 `check_supported(ocp)` throws an `IncorrectArgument` listing the members outside the
 reference API, and its keywords `kinds`, `terms`, `dynamics`, `arguments` state
 what the consumer handles; each keyword replaces the reference API for its family (splat
