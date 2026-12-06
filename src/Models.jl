@@ -224,7 +224,7 @@ $(TYPEDSIGNATURES)
 Freeze the pre-model into a `Model`. Every inconsistency is reported at once, in a
 single `InconsistentModel` exception. With `warn=true` (the default), merged box
 constraints are reported by a warning; the editing functions on models (`rebuild`,
-`add_constraint`, …) pass `warn=false`, since the first build already warned.
+`add_constraint`, …) report only the merges that the model edited did not have.
 """
 function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
@@ -266,31 +266,34 @@ function build(pre::PreModel; warn::Bool=true)
 end
 
 # Rows declared by several labels (merged box constraints): one warning per row, except
-# for the merges in `known` (pairs kind symbol => sorted labels, see `_merges`).
-_merge_warnings(b::AbstractConstraintBlock, pre, known=Set()) = nothing
-function _merge_warnings(b::BoxBlock, pre, known=Set())
-    kind = block_kind(b)
-    a = argument(pre, box_argument(kind))
-    for (i, ls) in enumerate(row_labels(b))
-        length(ls) > 1 &&
-            !((kind_symbol(kind) => sort(ls)) in known) &&
-            @warn "box constraints merged on component $(components(a)[component_indices(b)[i]]) of the $(box_argument(kind)): bounds intersected" labels =
-                ls
+# for those that `known` has (see `_merges`): same kind and component, and at least these
+# labels (a constraint removed from a merge does not make a new one).
+_merge_warnings(b::AbstractConstraintBlock, pre, known=()) = nothing
+function _merge_warnings(b::BoxBlock, pre, known=())
+    what = box_argument(block_kind(b))
+    a = argument(pre, what)
+    for m in _merges(b)
+        any(known) do k
+            return k.kind === m.kind && k.component == m.component && m.labels ⊆ k.labels
+        end && continue
+        @warn "box constraints merged on component $(components(a)[m.component]) of the $what: bounds intersected" labels =
+            m.labels
     end
     return nothing
 end
 
-# The merges of a model's box blocks, as pairs kind symbol => sorted labels.
-function _merges(ocp)
-    m = Set{Pair{Symbol,Vector{Symbol}}}()
-    for b in values(ocp.constraints)
-        b isa BoxBlock || continue
-        for ls in row_labels(b)
-            length(ls) > 1 && push!(m, kind_symbol(block_kind(b)) => sort(ls))
-        end
-    end
-    return m
+# The merges of a block: the kind, the component and the labels of each row declared by
+# several labels. The component is part of it: the same labels can be merged on one
+# component, then on another one after an edit.
+_merges(::AbstractConstraintBlock) = []
+function _merges(b::BoxBlock)
+    kind = kind_symbol(block_kind(b))
+    return [
+        (kind=kind, component=c, labels=ls) for
+        (c, ls) in zip(component_indices(b), row_labels(b)) if length(ls) > 1
+    ]
 end
+_merges(ocp::Model) = [m for b in values(ocp.constraints) for m in _merges(b)]
 
 # Declarations are copied (bounds vectors included) when a model is built or reopened, so
 # that a model shares no mutable state with a pre-model (`copy` of a declaration has a
