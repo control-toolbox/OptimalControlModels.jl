@@ -15,7 +15,7 @@ using ..Objective
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!
-export is_declared, declared_names
+export is_declared, declared_names, argument
 
 # ---------------------------------------------------------------------------------------
 # Definitions
@@ -124,16 +124,30 @@ end
 """
 $(TYPEDSIGNATURES)
 
+The argument `what` (`:state`, `:control`, `:variable`, or the kind symbol of an
+extension argument) of the pre-model, or `nothing` when it is not declared.
+"""
+function argument(pre::PreModel, what::Symbol)::Union{Nothing,AbstractArgument}
+    what === :state && return pre.state
+    what === :control && return pre.control
+    what === :variable && return pre.variable
+    return get(pre.extensions, what, nothing)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
 Names declared in the pre-model, as `name => origin` pairs, leaving out the declaration
 `except` (`:time`, `:state`, …), which is being replaced.
 """
 function declared_names(pre::PreModel; except::Symbol=:none)
     names = Pair{String,String}[]
-    if except !== :time && !isnothing(pre.time)
-        push!(names, name(pre.time) => "time")
+    ta = pre.time
+    if except !== :time && !isnothing(ta)
+        push!(names, name(ta) => "time")
     end
     for what in (:state, :control, :variable)
-        a = getfield(pre, what)
+        a = argument(pre, what)
         (what === except || isnothing(a)) && continue
         for nm in argument_names(a)
             push!(names, nm => string(what))
@@ -296,7 +310,7 @@ function _time_point(pre, nm, value, index, which, setter)
         return FixedTime(nm, float(value))
     end
     _require(pre, :variable, setter, "a free time is a component of the variable")
-    q = dimension(pre.variable)
+    q = dimension(pre.variable::VariableArgument)
     index isa Integer && 1 ≤ index ≤ q || throw(
         IncorrectArgument(
             "ind$which = $index is not an index of the variable, of dimension $q";
@@ -361,7 +375,7 @@ function dynamics!(pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}
     setter = "dynamics!"
     _require(pre, :state, setter, "the rows are checked against its dimension")
     r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
-    n = dimension(pre.state)
+    n = dimension(pre.state::StateArgument)
     isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
     (first(r) ≥ 1 && last(r) ≤ n) || throw(
         IncorrectArgument("rows $r are outside 1:$n"; context=setter)

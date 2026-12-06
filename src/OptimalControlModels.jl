@@ -21,6 +21,8 @@ include("Dynamics.jl")
 include("Objective.jl")
 include("PreModels.jl")
 include("Constraints.jl")
+include("Models.jl")
+include("TestKit.jl")
 
 using .Basics
 using .Arguments
@@ -29,6 +31,7 @@ using .Dynamics
 using .Objective
 using .PreModels
 using .Constraints
+using .Models
 
 # User API
 export Dimension, ctNumber
@@ -40,9 +43,26 @@ export ParameterDependence, WithParameter, NoParameter
 export is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable,
     has_parameter
 export name, dimension, components
-export PreModel
+export AbstractModel, Model, PreModel, build, validate
 export time!, state!, control!, variable!, dynamics!, objective!, time_dependence!,
     definition!, constraint!
+export arguments, time_name, state, control, variable
+export state_dimension, state_name, state_components
+export control_dimension, control_name, control_components
+export variable_dimension, variable_name, variable_components
+export times, initial_time, final_time, initial_time_name, final_time_name,
+    has_fixed_initial_time, has_free_initial_time, has_fixed_final_time,
+    has_free_final_time, initial_time_index, final_time_index
+export dynamics, dynamics_parts
+export objective, criterion, mayer, lagrange, has_mayer_cost, has_lagrange_cost
+export constraints, constraint_kinds, has_constraints, constraint_block, dim_constraints,
+    constraint, constraint_labels
+export path_constraints_nl, boundary_constraints_nl, state_constraints_box,
+    control_constraints_box, variable_constraints_box
+export dim_path_constraints_nl, dim_boundary_constraints_nl, dim_state_constraints_box,
+    dim_control_constraints_box, dim_variable_constraints_box
+export time_dependence, control_dependence, variable_dependence, parameter_dependence
+export definition, has_abstract_definition
 
 # Developer API: public, not exported
 @compat public Basics, Arguments, Times
@@ -55,7 +75,7 @@ export time!, state!, control!, variable!, dynamics!, objective!, time_dependenc
 @compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 @compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
-@compat public Constraints
+@compat public Constraints, Models, TestKit
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,

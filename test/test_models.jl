@@ -1,0 +1,158 @@
+using OptimalControlModels.TestKit: TestKit, problem, problems
+using OptimalControlModels.Constraints: BoxBlock, NonlinearBlock
+
+# Getters of the expected-values tables, by name; `n_dynamics_parts` is derived.
+getter(s::Symbol) = s === :n_dynamics_parts ? (ocp -> length(dynamics_parts(ocp))) :
+                    getfield(OptimalControlModels, s)
+
+build_quiet(pre) = with_logger(NullLogger()) do
+    build(pre)
+end
+
+@testset "test problems: build, getters, round trip" begin
+    for p in problems()
+        tp = problem(p)
+        ocp = build_quiet(tp.pre)
+        @testset "$p" begin
+            @test ocp isa Model && ocp isa AbstractModel
+            for (g, val) in pairs(tp.expected)
+                @test getter(g)(ocp) == val
+            end
+            # round trip
+            @test build_quiet(PreModel(ocp)) == ocp
+            # reopening does not share mutable state
+            pre = PreModel(ocp)
+            constraint!(pre, :path; f=(r, t, x, u, v) -> nothing, lb=0, label=:extra)
+            @test !(:extra in constraint_labels(ocp))
+        end
+    end
+end
+
+@testset "build: every issue at once" begin
+    pre = PreModel()
+    state!(pre, 3)
+    dynamics!(pre, 1, (dx, t, x, u, v) -> nothing)
+    constraint!(pre, :state; rg=3, lb=1, label=:a)
+    constraint!(pre, :state; rg=3, ub=0, label=:b)
+    err = try
+        build(pre)
+    catch e
+        e
+    end
+    @test err isa InconsistentModel
+    rs = [i.reason for i in err.issues]
+    @test any(occursin("time is not declared", r) for r in rs)
+    @test any(occursin("objective is not declared", r) for r in rs)
+    @test any(occursin("time_dependence is not declared", r) for r in rs)
+    @test any(occursin("rows [2, 3]", r) for r in rs)
+    @test any(occursin("empty intersection", r) for r in rs)
+    @test length(err.issues) == length(validate(pre)) == 5
+    @test occursin("5 inconsistencies", sprint(showerror, err))
+end
+
+@testset "build: dimension changes checked again" begin
+    pre = problem(:double_integrator_time).pre
+    variable!(pre, 1, "w"; replace=true)
+    @test isempty(validate(pre))
+    pre.variable = nothing    # simulate a removal
+    @test any(occursin("free but no variable", i.reason) for i in validate(pre))
+    pre = problem(:free_times).pre
+    variable!(pre, 1, "T"; replace=true)    # index 2 is now outside
+    @test any(occursin("outside the variable", i.reason) for i in validate(pre))
+    @test_throws InconsistentModel build(pre)
+    pre = problem(:partial_dynamics).pre
+    state!(pre, 4; replace=true)
+    @test any(occursin("rows [4]", i.reason) for i in validate(pre))
+end
+
+@testset "getters: values" begin
+    ocp = build_quiet(problem(:goddard).pre)
+    @test_throws PreconditionError final_time(ocp)
+    @test final_time(ocp, 2.5) == 2.5
+    @test final_time(ocp, [2.5]) == 2.5
+    @test initial_time(ocp) == 0.0 && initial_time(ocp, nothing) == 0.0
+    @test_throws PreconditionError initial_time_index(ocp)
+    @test initial_time_name(ocp) == "t0" && final_time_name(ocp) == "tf"
+    @test has_fixed_initial_time(ocp) && !has_fixed_final_time(ocp)
+    @test_throws PreconditionError lagrange(ocp)
+    @test mayer(ocp)([1, 0, 1], [1.2, 0, 0.6], 0.2) == 1.2
+    @test state(ocp).name == "x" && control(ocp).name == "u" && variable(ocp).name == "tf"
+    @test arguments(ocp)[1].name == "t" && length(arguments(ocp)) == 4
+    blk = state_constraints_box(ocp)
+    @test blk isa BoxBlock
+    @test blk.indices == [1, 2, 3] && blk.lb == [1.0, 0.0, 0.6] && blk.ub == [Inf, 0.1, 1.0]
+    @test constraint(ocp, :v_box).ub == [0.1]
+    @test_throws PreconditionError constraint(ocp, :nope)
+    @test !has_constraints(ocp, :path)
+    @test path_constraints_nl(ocp) isa NonlinearBlock
+    @test dim_constraints(ocp, :path) == 0
+    @test !has_abstract_definition(ocp)
+    @test definition(ocp) isa OptimalControlModels.EmptyDefinition
+    # dynamics
+    dx = zeros(3)
+    dynamics(ocp)(dx, 0.0, [1.0, 0.0, 1.0], 0.5, 1.0)
+    @test dx ≈ [0.0, -1 + 3.5 * 0.5, -2 * 3.5 * 0.5]
+    # traits as compile-time constants
+    @test is_autonomous(typeof(ocp)) && has_control(typeof(ocp)) && has_variable(typeof(ocp))
+    @test !has_parameter(ocp)
+    @test time_dependence(ocp) === Autonomous()
+    @test control_dependence(ocp) === WithControl()
+    @test variable_dependence(ocp) === WithVariable()
+    # merging aliases
+    ocp = build_quiet(problem(:all_constraints).pre)
+    blk = state_constraints_box(ocp)
+    @test blk.labels == [[:x_box], [:x_box, :x2_box]]
+    @test blk.lb == [-10.0, -1.0] && blk.ub == [10.0, 10.0]
+    @test_logs (:warn, r"merged") build(problem(:all_constraints).pre)
+    p = path_constraints_nl(ocp)
+    @test p.labels == [[:mixed], [:u_nl], [:u_nl]]
+    val = zeros(3)
+    p.f!(val, 0.0, [0.5, 0.0], [0.25, 0.75], [0.0, 0.0])
+    @test val == [0.75, 0.25, 0.75]
+end
+
+# Wrappers with constant kind symbols, as a consumer writes them.
+get_path(ocp) = constraint_block(ocp, :path)
+get_state_box(ocp) = constraint_block(ocp, :state)
+
+@testset "type stability" begin
+    for p in problems()
+        ocp = build_quiet(problem(p).pre)
+        @inferred state_dimension(ocp)
+        @inferred control_dimension(ocp)
+        @inferred variable_dimension(ocp)
+        @inferred criterion(ocp)
+        @inferred has_mayer_cost(ocp)
+        @inferred has_lagrange_cost(ocp)
+        @inferred is_autonomous(ocp)
+        @inferred has_control(ocp)
+        @inferred has_variable(ocp)
+        @inferred has_free_final_time(ocp)
+        @inferred dynamics(ocp)
+        @inferred constraints(ocp)
+        @inferred path_constraints_nl(ocp)
+        @inferred boundary_constraints_nl(ocp)
+        @inferred state_constraints_box(ocp)
+        @inferred control_constraints_box(ocp)
+        @inferred variable_constraints_box(ocp)
+        @inferred dim_path_constraints_nl(ocp)
+        @inferred get_path(ocp)
+        @inferred get_state_box(ocp)
+        @inferred initial_time(ocp, ones(max(1, variable_dimension(ocp))))
+        has_mayer_cost(ocp) && @inferred mayer(ocp)
+        has_lagrange_cost(ocp) && @inferred lagrange(ocp)
+    end
+end
+
+@testset "no allocation in assembled functions" begin
+    for p in problems()
+        ocp = build_quiet(problem(p).pre)
+        n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+        arg(d) = d == 0 ? nothing : d == 1 ? 0.5 : fill(0.5, d)
+        x, u, v = arg(n), arg(m), arg(q)
+        dx = zeros(n)
+        @test allocs(dynamics(ocp), dx, 0.0, x, u, v) == 0
+        pb = path_constraints_nl(ocp)
+        @test allocs(pb.f!, zeros(dimension(pb)), 0.0, x, u, v) == 0
+    end
+end

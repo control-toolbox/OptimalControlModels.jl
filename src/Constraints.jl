@@ -269,7 +269,7 @@ Components bounded by a box declaration, for an argument of dimension `n`.
 constraint_range(d::BoxDeclaration, n::Integer) = isnothing(d.rg) ? (1:n) : d.rg
 
 function _argument_dimension(pre::PreModel, what::Symbol)
-    a = getfield(pre, what)
+    a = argument(pre, what)
     return isnothing(a) ? 0 : dimension(a)
 end
 
@@ -460,7 +460,7 @@ function assemble end
 
 function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
     T = _eltype(decls)
-    a = getfield(pre, box_argument(kind))
+    a = argument(pre, box_argument(kind))::AbstractArgument   # kind_issues checked it
     n = dimension(a)
     pos = Dict{Int,Int}()
     idx, lb, ub, labs = Int[], T[], T[], Vector{Symbol}[]
