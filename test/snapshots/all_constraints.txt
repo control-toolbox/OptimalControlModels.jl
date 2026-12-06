@@ -1,0 +1,41 @@
+Optimal control problem (non-autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R², components x₁, x₂
+  control    u(t) ∈ R², components u₁, u₂
+  variable   v ∈ R², components v₁, v₂
+  objective  maximise g(x(t0), x(tf), v) + ∫ f⁰(t, x(t), u(t), v) dt
+  dynamics   dx/dt = f(t, x(t), u(t), v)
+  constraints
+    state (2 rows)
+      :x_box           -10.0 ≤ x₁(t) ≤ 10.0
+      :x_box, :x2_box  -1.0 ≤ x₂(t) ≤ 10.0
+    control (1 row)
+      :u2_pos  0.0 ≤ u₂(t)
+    variable (2 rows)
+      :v_box  0.0 ≤ v₁ ≤ 1.0
+      :v_box  0.0 ≤ v₂ ≤ 1.0
+    path (3 rows)
+      :mixed  c(t, x(t), u(t), v) ≤ 1.0
+      :u_nl   [-1.0, -1.0] ≤ c(t, x(t), u(t), v)[2] ≤ [1.0, 1.0]
+    boundary (2 rows)
+      :x0  b(x(t0), x(tf), v)[2] = [0.0, 0.0]
+
+Model(n = 2, m = 2, q = 2, 7 constraints)
+
+Pre-model of an optimal control problem (non-autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R², components x₁, x₂
+  control    u(t) ∈ R², components u₁, u₂
+  variable   v ∈ R², components v₁, v₂
+  objective  maximise g(x(t0), x(tf), v) + ∫ f⁰(t, x(t), u(t), v) dt
+  dynamics   dx/dt = f(t, x(t), u(t), v)
+  constraints
+    :x_box   state, all components, [-10.0, -10.0] ≤ · ≤ [10.0, 10.0]
+    :x2_box  state, components 2:2, -1.0 ≤ · ≤ 20.0
+    :u2_pos  control, components 2:2, 0.0 ≤ ·
+    :v_box   variable, components 1:2, [0.0, 0.0] ≤ · ≤ [1.0, 1.0]
+    :mixed   path, nonlinear, · ≤ 1.0
+    :u_nl    path, nonlinear, [-1.0, -1.0] ≤ · ≤ [1.0, 1.0]
+    :x0      boundary, nonlinear, · = [0.0, 0.0]
+
+PreModel(7 constraints)

@@ -1,0 +1,34 @@
+Optimal control problem (non-autonomous)
+  time       t ∈ [t0, tf], t0 = 1.0, tf = 3.0
+  state      x(t) ∈ R
+  control    u(t) ∈ R
+  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
+  dynamics   dx/dt = f(t, x(t), u(t))
+  constraints
+    path (1 row)
+      :path_1  -1.0 ≤ c(t, x(t), u(t)) ≤ 1.0
+  definition expression
+      begin
+          (t ∈ [1, 3], time)
+          (x ∈ R, state)
+          (u ∈ R, control)
+      end
+
+Model(n = 1, m = 1, q = 0, 1 constraint)
+
+Pre-model of an optimal control problem (non-autonomous)
+  time       t ∈ [t0, tf], t0 = 1.0, tf = 3.0
+  state      x(t) ∈ R
+  control    u(t) ∈ R
+  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
+  dynamics   dx/dt = f(t, x(t), u(t))
+  constraints
+    :path_1  path, nonlinear, -1.0 ≤ · ≤ 1.0
+  definition expression
+      begin
+          (t ∈ [1, 3], time)
+          (x ∈ R, state)
+          (u ∈ R, control)
+      end
+
+PreModel(1 constraint)
