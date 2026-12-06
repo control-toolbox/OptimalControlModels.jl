@@ -348,7 +348,8 @@ function time!(
     end
     tn = string(time_name)
     _check_new_names(pre, [tn], :time, setter)
-    interior = isnothing(pre.times) ? AbstractTimePoint[] : copy(interior_points(pre.times))
+    reg = pre.times
+    interior = reg isa TimeRegistry ? copy(interior_points(reg)) : AbstractTimePoint[]
     pre.times = TimeRegistry(p0, pf, interior)
     pre.time = TimeArgument(tn)
     return nothing
