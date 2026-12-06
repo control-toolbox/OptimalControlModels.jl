@@ -1,0 +1,305 @@
+"""
+Test problems, with the values their getters must return, for any package that consumes
+models. Each problem is a function returning a `TestProblem`: a fresh pre-model and the
+expected getter values.
+"""
+module TestKit
+
+using DocStringExtensions
+using ..Basics
+using ..PreModels
+using ..Constraints: constraint!
+
+export TestProblem, problems, problem
+
+"""
+$(TYPEDEF)
+
+A test problem: its name, a fresh pre-model, and the expected values of getters, as a
+`NamedTuple` keyed by getter name (for instance `state_dimension = 2`).
+
+$(TYPEDFIELDS)
+"""
+struct TestProblem
+    "name of the problem"
+    name::Symbol
+    "a fresh pre-model, ready to build"
+    pre::PreModel
+    "expected getter values, keyed by getter name"
+    expected::NamedTuple
+end
+
+# ---------------------------------------------------------------------------------------
+# Problems
+# ---------------------------------------------------------------------------------------
+
+function double_integrator_energy()
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2, "x", ["q", "v"])
+    control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    objective!(pre, :min; lagrange=(t, x, u, v) -> u^2 / 2)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0[1]; r[2] = x0[2]; r[3] = xf[1]; r[4] = xf[2]; nothing),
+        lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :double_integrator_energy,
+        pre,
+        (
+            state_dimension=2, control_dimension=1, variable_dimension=0,
+            state_name="x", state_components=["q", "v"], control_components=["u"],
+            time_name="t", initial_time=0.0, final_time=1.0,
+            has_free_initial_time=false, has_free_final_time=false,
+            criterion=:min, has_mayer_cost=false, has_lagrange_cost=true,
+            is_autonomous=true, has_control=true, has_variable=false,
+            constraint_kinds=(:boundary,), dim_boundary_constraints_nl=4,
+            dim_path_constraints_nl=0, dim_state_constraints_box=0,
+            dim_control_constraints_box=0, dim_variable_constraints_box=0,
+            constraint_labels=[:endpoints],
+        ),
+    )
+end
+
+function double_integrator_time()
+    pre = PreModel()
+    variable!(pre, 1, "tf")
+    time!(pre; t0=0, indf=1)
+    state!(pre, 2)
+    control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> v)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
+        lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0])
+    constraint!(pre, :control; lb=-1, ub=1)
+    constraint!(pre, :variable; lb=0.05)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :double_integrator_time,
+        pre,
+        (
+            state_dimension=2, control_dimension=1, variable_dimension=1,
+            state_components=["x₁", "x₂"], variable_components=["tf"],
+            initial_time=0.0, has_free_initial_time=false, has_free_final_time=true,
+            final_time_index=1, criterion=:min, has_mayer_cost=true,
+            has_lagrange_cost=false, is_autonomous=true, has_control=true,
+            has_variable=true, constraint_kinds=(:boundary, :control, :variable),
+            dim_boundary_constraints_nl=4, dim_control_constraints_box=1,
+            dim_variable_constraints_box=1, dim_state_constraints_box=0,
+            constraint_labels=[:boundary_1, :control_1, :variable_1],
+        ),
+    )
+end
+
+function goddard()
+    Cd, β, Tmax, b = 310.0, 500.0, 3.5, 2.0
+    r0, v0, m0, mf, vmax = 1.0, 0.0, 1.0, 0.6, 0.1
+    function f!(dx, t, x, u, v)
+        r, w, m = x[1], x[2], x[3]
+        D = Cd * w^2 * exp(-β * (r - 1))
+        dx[1] = w
+        dx[2] = -D / m - 1 / r^2 + Tmax * u / m
+        dx[3] = -b * Tmax * u
+        return nothing
+    end
+    pre = PreModel()
+    variable!(pre, 1, "tf")
+    time!(pre; t0=0, indf=1)
+    state!(pre, 3, "x", ["r", "v", "m"])
+    control!(pre, 1)
+    dynamics!(pre, f!)
+    objective!(pre, :max; mayer=(x0, xf, v) -> xf[1])
+    constraint!(pre, :boundary; f=(c, x0, xf, v) -> (c[1:3] .= x0; c[4] = xf[3]; nothing),
+        lb=[r0, v0, m0, mf], ub=[r0, v0, m0, mf], label=:endpoints)
+    constraint!(pre, :state; rg=1, lb=r0, label=:r_min)
+    constraint!(pre, :state; rg=2, lb=0, ub=vmax, label=:v_box)
+    constraint!(pre, :state; rg=3, lb=mf, ub=m0, label=:m_box)
+    constraint!(pre, :control; lb=0, ub=1, label=:u_box)
+    constraint!(pre, :variable; lb=0.01, label=:tf_min)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :goddard,
+        pre,
+        (
+            state_dimension=3, control_dimension=1, variable_dimension=1,
+            state_components=["r", "v", "m"], criterion=:max, has_mayer_cost=true,
+            has_lagrange_cost=false, has_free_final_time=true, final_time_index=1,
+            constraint_kinds=(:boundary, :state, :control, :variable),
+            dim_boundary_constraints_nl=4, dim_state_constraints_box=3,
+            dim_control_constraints_box=1, dim_variable_constraints_box=1,
+            constraint_labels=[:endpoints, :r_min, :v_box, :m_box, :u_box, :tf_min],
+        ),
+    )
+end
+
+function free_times()
+    pre = PreModel()
+    variable!(pre, 2, "w", ["t0", "tf"])
+    time!(pre; ind0=1, indf=2, time_name=:s)
+    state!(pre, 1, "y")
+    control!(pre, 1, "c")
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = u; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> v[2] - v[1], lagrange=(t, x, u, v) -> x^2)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; r[2] = xf; nothing), lb=[0, 1], ub=[0, 1])
+    constraint!(pre, :variable; rg=2, lb=0.1, ub=10)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :free_times,
+        pre,
+        (
+            state_dimension=1, state_components=["y"], control_components=["c"],
+            variable_dimension=2, variable_components=["t0", "tf"], time_name="s",
+            has_free_initial_time=true, has_free_final_time=true,
+            initial_time_index=1, final_time_index=2, has_mayer_cost=true,
+            has_lagrange_cost=true, constraint_kinds=(:boundary, :variable),
+        ),
+    )
+end
+
+function control_free()
+    pre = PreModel()
+    variable!(pre, 1, "a")
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = v * x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> (xf - 2)^2)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1)
+    constraint!(pre, :variable; lb=-5, ub=5)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :control_free,
+        pre,
+        (
+            state_dimension=1, control_dimension=0, control_name="",
+            control_components=String[], variable_dimension=1, has_control=false,
+            is_control_free=true, has_variable=true, dim_control_constraints_box=0,
+        ),
+    )
+end
+
+function variable_only()
+    pre = PreModel()
+    variable!(pre, 2, "p")
+    time!(pre; t0=0, tf=2)
+    state!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = v[1] * x[2]; dx[2] = -v[2] * x[1]; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> sum(abs2, xf) + sum(abs2, v))
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r .= x0; nothing), lb=[1, 0], ub=[1, 0])
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :variable_only,
+        pre,
+        (
+            state_dimension=2, control_dimension=0, variable_dimension=2,
+            variable_components=["p₁", "p₂"], has_control=false, has_variable=true,
+            constraint_kinds=(:boundary,),
+        ),
+    )
+end
+
+function partial_dynamics()
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 3)
+    control!(pre, 2)
+    dynamics!(pre, 3, (dx, t, x, u, v) -> (dx[1] = u[2]; nothing))
+    dynamics!(pre, 1:2, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u[1]; nothing))
+    objective!(pre, :min; lagrange=(t, x, u, v) -> sum(abs2, u))
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:3] .= x0; r[4:6] .= xf; nothing),
+        lb=[0, 0, 0, 1, 0, 1], ub=[0, 0, 0, 1, 0, 1])
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :partial_dynamics,
+        pre,
+        (state_dimension=3, control_dimension=2, n_dynamics_parts=2),
+    )
+end
+
+function all_constraints()
+    pre = PreModel()
+    variable!(pre, 2)
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    control!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx .= u .+ v; nothing))
+    objective!(pre, :max; mayer=(x0, xf, v) -> xf[1], lagrange=(t, x, u, v) -> -sum(abs2, u))
+    constraint!(pre, :state; lb=[-10, -10], ub=[10, 10], label=:x_box)
+    constraint!(pre, :state; rg=2, lb=-1, ub=20, label=:x2_box)   # merged with :x_box
+    constraint!(pre, :control; rg=2, lb=0, label=:u2_pos)
+    constraint!(pre, :variable; rg=1:2, lb=[0, 0], ub=[1, 1], label=:v_box)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = x[1] + u[1]; nothing), ub=1, label=:mixed)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = u[1]; r[2] = u[2]; nothing), lb=[-1, -1], ub=[1, 1], label=:u_nl)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r .= x0; nothing), lb=[0, 0], ub=[0, 0], label=:x0)
+    time_dependence!(pre; autonomous=false)
+    return TestProblem(
+        :all_constraints,
+        pre,
+        (
+            criterion=:max, has_mayer_cost=true, has_lagrange_cost=true,
+            is_autonomous=false,
+            constraint_kinds=(:state, :control, :variable, :path, :boundary),
+            dim_state_constraints_box=2, dim_control_constraints_box=1,
+            dim_variable_constraints_box=2, dim_path_constraints_nl=3,
+            dim_boundary_constraints_nl=2,
+            constraint_labels=[:x_box, :x2_box, :u2_pos, :v_box, :mixed, :u_nl, :x0],
+        ),
+    )
+end
+
+function nonautonomous()
+    pre = PreModel()
+    time!(pre; t0=1, tf=3)
+    state!(pre, 1)
+    control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = t * u; nothing))
+    objective!(pre, :min; lagrange=(t, x, u, v) -> t * u^2)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = x - t; nothing), lb=-1, ub=1)
+    time_dependence!(pre; autonomous=false)
+    definition!(pre, :(begin
+        t ∈ [1, 3], time
+        x ∈ R, state
+        u ∈ R, control
+    end))
+    return TestProblem(
+        :nonautonomous,
+        pre,
+        (
+            initial_time=1.0, final_time=3.0, is_autonomous=false,
+            is_nonautonomous=true, has_abstract_definition=true,
+            dim_path_constraints_nl=1,
+        ),
+    )
+end
+
+const _PROBLEMS = (
+    double_integrator_energy=double_integrator_energy,
+    double_integrator_time=double_integrator_time,
+    goddard=goddard,
+    free_times=free_times,
+    control_free=control_free,
+    variable_only=variable_only,
+    partial_dynamics=partial_dynamics,
+    all_constraints=all_constraints,
+    nonautonomous=nonautonomous,
+)
+
+"""
+$(TYPEDSIGNATURES)
+
+The names of the test problems.
+"""
+problems() = collect(keys(_PROBLEMS))
+
+"""
+$(TYPEDSIGNATURES)
+
+A fresh instance of the test problem `name`.
+"""
+function problem(name::Symbol)
+    haskey(_PROBLEMS, name) || throw(
+        IncorrectArgument("unknown test problem :$name"; suggestion="see TestKit.problems()", context="TestKit.problem")
+    )
+    return _PROBLEMS[name]()
+end
+
+end # module

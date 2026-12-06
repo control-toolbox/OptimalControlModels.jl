@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (code review of PR #5, phase 5)
+
+- **`validate` lives in `OCM.Models`**, next to `build`, which runs the same checks (`build` = `validate` + assembly). Rejected: `PreModels` as in PLAN §8 (it would need the constraint checks, which come after it). `PLAN.md` §8 updated.
+- **Test problems written in phase 5** (`TestKit`, problems only), because the exit criterion of phase 5 is the round trip on all test problems; the checkers are phase 8. As CLAUDE.md allows (phase 8 problems alongside earlier phases).
+- **No shared mutable state** between a model and pre-models: declarations (with their bound vectors) are copied at `build` and `PreModel(ocp)`, and `constraint(ocp, label)` returns a copy. Blocks and argument objects returned by getters are documented as read-only (copying them at each call would allocate in hot paths).
+- `constraint_block(ocp, kind)` with an unknown kind throws `IncorrectArgument` listing the known kinds; `arguments(ocp)` is documented as not type-stable once extension arguments exist.
+
 ## 2026-12-06 (code review of PR #4, phase 4)
 
 - Bounds of declarations compared with `isequal` in `==`, so that `==` and `hash` agree (`-0.0` and `0.0`).

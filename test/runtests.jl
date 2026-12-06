@@ -1,6 +1,7 @@
 using OptimalControlModels
 using OptimalControlModels: Basics, Arguments, Times
 using Test
+using Logging
 using Aqua
 
 const OCM = OptimalControlModels
@@ -17,6 +18,7 @@ end
     @testset "Times" include("test_times.jl")
     @testset "Setters" include("test_setters.jl")
     @testset "Constraints" include("test_constraints.jl")
+    @testset "Models" include("test_models.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end
