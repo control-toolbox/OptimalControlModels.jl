@@ -97,7 +97,11 @@ export constraints,
     constraint_block,
     dim_constraints,
     constraint,
-    constraint_labels
+    constraint_labels,
+    constraint_rows,
+    constraint_bounds,
+    constraint_function,
+    has_default_label
 export lower_bounds, upper_bounds, row_labels, rows, component_indices, block_function
 export path_constraints_nl,
     boundary_constraints_nl,
@@ -110,7 +114,7 @@ export dim_path_constraints_nl,
     dim_control_constraints_box,
     dim_variable_constraints_box
 export time_dependence, control_dependence, variable_dependence, parameter_dependence
-export definition, has_abstract_definition
+export definition, has_abstract_definition, expression
 export unsupported_members, check_supported
 
 # Developer API: public, not exported

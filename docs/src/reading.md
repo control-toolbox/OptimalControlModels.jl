@@ -88,6 +88,15 @@ block_function(c)(val, 1.0, 2.0, 1.5)
 val, lower_bounds(c) .== upper_bounds(c)
 ```
 
+One constraint is read by its label, whatever its kind:
+
+```@example read
+l = first(constraint_labels(ocp))
+constraint_rows(ocp, l), constraint_bounds(ocp, l)
+```
+
+`constraint_function(ocp, l)` is the constraint as a function that returns its value.
+
 The element type of the bounds is that of the values declared (promoted to a float type),
 so it may differ from one block to another. The getters of an absent kind return a block
 of dimension 0, so that every model is read the same way:

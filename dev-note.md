@@ -6,6 +6,35 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 - **Consumer contract (finding 25).** `unsupported_members(ocp; kinds, terms, dynamics, arguments)` returns, as issues, the members of a model outside what a consumer handles (constraint kinds by symbol, cost terms and dynamics forms by type, extension arguments by key); `check_supported(ocp; …)` throws an `IncorrectArgument` listing them. The defaults are the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`, `REFERENCE_DYNAMICS`, public; no extension argument), so `check_supported(ocp)` is the check of a consumer written for the reference API; each keyword replaces its default (splat it to add to it), and takes one member or a collection (kinds and argument keys as symbols or strings). Spec: new section "Consumer contract" under the getters; the reading page uses it. Exported (user API, alongside the getters). Rejected: making the reference getters throw on extension members (they stay total and cheap; the consumer decides), and a trait on the model type (the members are open families, a list is what a consumer can state).
 
+## 2026-12-06 (recap of the coverage of CTModels)
+
+- **Request (jb, 2026-12-06).** A full and honest recap in `legacy.md` of what is covered, with the count of everything, the reason of each test that does not pass, and what is new and better. jb also confirmed three differences: keywords equal to `nothing`, `variable!(pre, 0)`, and the rejected bounds, empty constraints, `ind0 == indf` and infinite times.
+- **Replay of the tests of CTModels.** Its 26 test files on the description of problems run unmodified on OCM, through a layer that translates names and forms: 873 assertions of 1312 pass, and each of the 439 others has its reason (`legacy.md`, §1). The scripts are in `test/ctmodels/replay`, so that the count can be made again; they are run by hand, and CTModels stays out of the dependencies, tests included.
+- **Found by the replay, and fixed.** The parts of a problem (arguments, times, objective, assembled functions) were displayed with the types of all their fields; they have a display on one line. The result of `constraint_rows` was not inferred.
+
+## 2026-12-06 (features of CTModels restored; legacy.md)
+
+- **Decision of jb (2026-12-06).** A feature of CTModels is restored when it is better with it, never for legacy reasons alone; every difference in the description of problems is listed with its reason in `legacy.md`, which will also serve for CTParser.
+- **Restored.** By label: `constraint_rows`, `constraint_bounds` (after the merge of the boxes), `constraint_function` (out of place), `has_default_label`. `expression`. The dimensions of a pre-model. The criteria `:MIN` and `:MAX`, stored as `:min` and `:max`.
+- **Form.** `constraint(ocp, label)` still returns the declaration, used to edit a model. Rejected: the tuple `(kind, f, lb, ub)` of CTModels. Default labels are recorded in the pre-model and in the model, and do not count in the equality of models. Rejected: labels made by `gensym`, which cannot be typed and make equal problems differ.
+- **Not restored: keywords equal to `nothing` where the kind of constraint does not use them.** Ignoring them would weaken the check that finds misplaced keywords, for the sole benefit of the programs that generate calls. Also left out: `variable!(pre, 0)`, the aliases, the Hamiltonians, `build_examodel`.
+
+## 2026-12-06 (warning on merged boxes after an edit)
+
+- **Bug fixed (found by the review of #27).** `rebuild` and the editing functions on models report only the merges of boxes that the model did not have. A merge was identified by its kind and labels, so two labels already merged on one component were merged on another one without a warning. It is now identified by its kind, component and labels; a merge that loses a label is not a new one.
+
+## 2026-12-06 (README, coverage, code style)
+
+- **README on the model of OptimalControl.jl (jb, 2026-12-06).** Same table of badges and sections. Left out until there is something behind them: the stable documentation, the package evaluation and the downloads (added with the registration of v0.1.0), the citation (no DOI).
+- **Coverage and code style in CI, standalone.** `Coverage.yml` sends the coverage to Codecov; the job "Code style (Blue)" of `CI.yml` fails when the code is not formatted. Rejected: the shared workflows of CTActions, as for CompatHelper (the package stays independent); their formatter opens a pull request every day instead of checking each one.
+- **The whole code is formatted once**, in a commit of its own, with JuliaFormatter 2.14.12. `.JuliaFormatter.toml` gave the Blue style from the start, without a check.
+
+## 2026-12-06 (coverage of CTModels)
+
+- **Request (jb, 2026-12-06).** Check that OCM covers the API, types and contracts of CTModels, say what is lost, and port its functional tests as an additional coverage (for instance the name validation).
+- **Tests ported, not run from CTModels.** `test/ctmodels` holds the tests of the problem-description part of CTModels v0.21.4, adapted to the conventions of OCM, the list of its 123 exported names with their place in OCM, and the differences. Rejected: CTModels as a test dependency (strong rule: no control-toolbox package), or its test files run unchanged (they read internal fields, and pass vectors where OCM passes scalars).
+- **Both packages run side by side, once, outside the repository.** Name validation: same answer, down to the type of the exception, on 71824 pairs of setter calls. Times, constraints, merged boxes, pieces of dynamics: the same values wherever both accept; the differences are in `test/ctmodels/differences.jl`, apart from the types of some exceptions.
+
 ## 2026-12-06 (project rule: OCM leads)
 
 - **OCM leads (jb, 2026-12-06, 16:04).** Asked whether OCM keeps the CTModels convention for dimension-1 arguments: CTModels callbacks receive vectors (CTDirect passes length-1 views), scalars appearing only at the user-facing edges (DSL, CTFlows wrappers, solution functions, initial guess); OCM passes scalars to callbacks throughout (PLAN §3.1). jb: this is what he wants, and the general rule is to do what is best in OCM. CTModels and CTParser will be updated and partly replaced by OCM; any adaptation needed to integrate with OptimalControl.jl is done in the OptimalControl.jl / control-toolbox hierarchy, keeping OCM clean and solver agnostic. Recorded in `CLAUDE.md` and as PLAN §2.5. Rejected: aligning OCM on CTModels' vector convention for compatibility.

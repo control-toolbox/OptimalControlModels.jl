@@ -54,3 +54,38 @@ end
     text = sprint(OptimalControlModels.Display.show_math, blk.kind, blk)
     @test occursin("0.0 ≤ x₂(t) ≤ 1.0", text)   # default component names
 end
+
+@testset "parts of a problem" begin
+    pre = PreModel()
+    variable!(pre, 1)
+    time!(pre; t0=0, indf=1)
+    state!(pre, 2)
+    control!(pre, 1)
+    time_point!(pre, "t1"; t=0.5)
+    dynamics!(pre, 1, (r, t, x, u, v) -> (r[1] = x[2]))
+    dynamics!(pre, 2, (r, t, x, u, v) -> (r[1] = u))
+    objective!(pre, :max; mayer=(x0, xf, v) -> v, lagrange=(t, x, u, v) -> u^2)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1] = u), lb=0, label=:c)
+    constraint!(pre, :state; rg=1:2, lb=[0, 0], label=:b)
+    time_dependence!(pre; autonomous=true)
+    ocp = build(pre)
+    for (part, text) in (
+        ocp.time => "TimeArgument(t)",
+        state(ocp) => "StateArgument(x ∈ R², components x₁, x₂)",
+        control(ocp) => "ControlArgument(u ∈ R)",
+        times(ocp) => "TimeRegistry(t0 = 0.0, tf = free (index 1), t1 = 0.5)",
+        OCM.initial_point(times(ocp)) => "FixedTime(t0 = 0.0)",
+        OCM.final_point(times(ocp)) => "FreeTime(tf = free (index 1))",
+        objective(ocp) => "ObjectiveFunction(maximise MayerTerm + LagrangeTerm)",
+        OCM.terms(objective(ocp))[1] => "MayerTerm",
+        OCM.FixedTime("t0", 0.1f0) => "FixedTime(t0 = 0.1)",
+        OCM.FullDynamics(sin) => "FullDynamics",
+        OCM.dynamics_declaration(ocp) => "PartialDynamics(rows 1, 2)",
+        dynamics(ocp) => "Stacked(2 functions, rows 1, 2)",
+        constraint_function(ocp, :c) => "constraint function (1 row)",
+        constraint_function(ocp, :b) => "constraint function (components 1:2 of argument 2)",
+    )
+        @test sprint(show, part) == text
+        @test sprint(show, MIME"text/plain"(), part) == text
+    end
+end
