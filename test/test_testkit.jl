@@ -1,6 +1,12 @@
 using OptimalControlModels.TestKit:
-    TestKit, TestProblem, problem, problems, check_getters, check_round_trip,
-    check_conventions, check_problem
+    TestKit,
+    TestProblem,
+    problem,
+    problems,
+    check_getters,
+    check_round_trip,
+    check_conventions,
+    check_problem
 
 @testset "every problem passes every checker" begin
     @test length(problems()) == 9
@@ -21,7 +27,7 @@ end
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     state!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[2] = x; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[2]=x; nothing))
     objective!(pre; mayer=(x0, xf, v) -> [xf])
     time_dependence!(pre; autonomous=true)
     issues = check_conventions(build(pre))
@@ -32,7 +38,7 @@ end
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     state!(pre, 2)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x[2]; nothing))
     objective!(pre; mayer=(x0, xf, v) -> xf[1])
     time_dependence!(pre; autonomous=true)
     issues = check_conventions(build(pre))
@@ -40,8 +46,8 @@ end
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     state!(pre, 2)
-    dynamics!(pre, 1, (dx::Vector{Float64}, t, x, u, v) -> (dx[1] = x[2]; nothing))
-    dynamics!(pre, 2, (dx, t, x, u, v) -> (dx[1] = 0; nothing))
+    dynamics!(pre, 1, (dx::Vector{Float64}, t, x, u, v) -> (dx[1]=x[2]; nothing))
+    dynamics!(pre, 2, (dx, t, x, u, v) -> (dx[1]=0; nothing))
     objective!(pre; mayer=(x0, xf, v) -> xf[1])
     time_dependence!(pre; autonomous=true)
     ocp = build(pre)

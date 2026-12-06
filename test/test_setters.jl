@@ -1,17 +1,36 @@
-using OptimalControlModels.PreModels: PreModel, is_declared, declared_names,
-    EmptyDefinition, ExpressionDefinition, AbstractDefinition
-using OptimalControlModels.Dynamics: FullDynamics, PartialDynamics, Stacked,
-    dynamics_parts, assemble_dynamics, dynamics_issues
+using OptimalControlModels.PreModels:
+    PreModel,
+    is_declared,
+    declared_names,
+    EmptyDefinition,
+    ExpressionDefinition,
+    AbstractDefinition
+using OptimalControlModels.Dynamics:
+    FullDynamics,
+    PartialDynamics,
+    Stacked,
+    dynamics_parts,
+    assemble_dynamics,
+    dynamics_issues
 using OptimalControlModels.Objective: MayerTerm, LagrangeTerm, find_term, has_term
 using OptimalControlModels.Times: FixedTime, FreeTime
 
-f!(dx, t, x, u, v) = (dx .= 0; nothing)
+f!(dx, t, x, u, v) = (dx.=0; nothing)
 g(x0, xf, v) = 0.0
 f0(t, x, u, v) = 0.0
 
 @testset "fresh pre-model" begin
     pre = PreModel()
-    for w in (:time, :state, :control, :variable, :dynamics, :objective, :time_dependence, :definition)
+    for w in (
+        :time,
+        :state,
+        :control,
+        :variable,
+        :dynamics,
+        :objective,
+        :time_dependence,
+        :definition,
+    )
         @test !is_declared(pre, w)
     end
     @test isempty(declared_names(pre))
@@ -20,10 +39,10 @@ end
 @testset "state, control, variable" begin
     pre = PreModel()
     state!(pre, 2)
-    @test name(state(pre)) == "x" && components(state(pre)) == ("x₁", "x₂",)
+    @test name(state(pre)) == "x" && components(state(pre)) == ("x₁", "x₂")
     @test_throws PreconditionError state!(pre, 3)
     state!(pre, 2, :y, [:a, :b]; replace=true)
-    @test name(state(pre)) == "y" && components(state(pre)) == ("a", "b",)
+    @test name(state(pre)) == "y" && components(state(pre)) == ("a", "b")
     control!(pre, 1)
     @test components(control(pre)) == ("u",)
     @test_throws PreconditionError control!(pre, 1)
@@ -44,7 +63,7 @@ end
     @test components(state(pre2)) == ("x",)
     # replacing keeps own names available
     state!(pre, 2, :y, [:a, :c]; replace=true)
-    @test components(state(pre)) == ("a", "c",)
+    @test components(state(pre)) == ("a", "c")
 end
 
 @testset "time!" begin
@@ -66,7 +85,8 @@ end
     @test_throws IncorrectArgument time!(pre; t0=0, indf=3)
     @test_throws IncorrectArgument time!(pre; ind0=1, indf=1)
     time!(pre; ind0=1, indf=2)
-    @test OCM.initial_point(times(pre)) == FreeTime("t0", 1) && OCM.final_point(times(pre)) == FreeTime("tf", 2)
+    @test OCM.initial_point(times(pre)) == FreeTime("t0", 1) &&
+        OCM.final_point(times(pre)) == FreeTime("tf", 2)
     # order of fixed times
     @test_throws IncorrectArgument time!(PreModel(); t0=1, tf=1)
     @test_throws IncorrectArgument time!(PreModel(); t0=0, tf=Inf)
@@ -112,8 +132,8 @@ end
 end
 
 @testset "partial dynamics: assembly and issues" begin
-    a!(dx, t, x, u, v) = (dx[1] = x[2]; nothing)
-    b!(dx, t, x, u, v) = (dx[1] = u; dx[2] = -x[1]; nothing)
+    a!(dx, t, x, u, v) = (dx[1]=x[2]; nothing)
+    b!(dx, t, x, u, v) = (dx[1]=u; dx[2]=-x[1]; nothing)
     d = PartialDynamics([(2:3) => b!, (1:1) => a!])
     F = assemble_dynamics(d, 3)
     @test F isa Stacked
@@ -168,7 +188,10 @@ end
     time!(pre; t0=0, tf=1)
     state!(pre, 2)
     control!(pre, 1)
-    @test all(is_declared(pre, w) for w in (:time, :state, :control, :dynamics, :objective, :time_dependence))
+    @test all(
+        is_declared(pre, w) for
+        w in (:time, :state, :control, :dynamics, :objective, :time_dependence)
+    )
     @test !is_declared(pre, :variable)
 end
 
@@ -196,5 +219,8 @@ end
     @test dynamics_declaration(pre).parts == [(2:2) => a!]
     dynamics!(pre, 1, a!)
     @test isempty(dynamics_issues(dynamics_declaration(pre), 2))
-    @test occursin("empty range", dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].reason)
+    @test occursin(
+        "empty range",
+        dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].reason,
+    )
 end

@@ -2,11 +2,16 @@ using OptimalControlModels.TestKit: TestKit, problem, problems
 using OptimalControlModels.Constraints: BoxBlock, NonlinearBlock
 
 # Getters of the expected-values tables, by name; `n_dynamics_parts` is derived.
-getter(s::Symbol) = s === :n_dynamics_parts ? (ocp -> length(dynamics_parts(ocp))) :
-                    getfield(OptimalControlModels, s)
+function getter(s::Symbol)
+    return if s === :n_dynamics_parts
+        (ocp -> length(dynamics_parts(ocp)))
+    else
+        getfield(OptimalControlModels, s)
+    end
+end
 
 build_quiet(pre) = with_logger(NullLogger()) do
-    build(pre)
+    return build(pre)
 end
 
 @testset "test problems: build, getters, round trip" begin
@@ -94,7 +99,9 @@ end
     dynamics(ocp)(dx, 0.0, [1.0, 0.0, 1.0], 0.5, 1.0)
     @test dx ≈ [0.0, -1 + 3.5 * 0.5, -2 * 3.5 * 0.5]
     # traits as compile-time constants
-    @test is_autonomous(typeof(ocp)) && has_control(typeof(ocp)) && has_variable(typeof(ocp))
+    @test is_autonomous(typeof(ocp)) &&
+        has_control(typeof(ocp)) &&
+        has_variable(typeof(ocp))
     @test !has_parameter(ocp)
     @test time_dependence(ocp) === Autonomous()
     @test control_dependence(ocp) === WithControl()
@@ -149,7 +156,14 @@ end
     for p in problems()
         ocp = build_quiet(problem(p).pre)
         n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
-        arg(d) = d == 0 ? nothing : d == 1 ? 0.5 : fill(0.5, d)
+        arg(d) =
+            if d == 0
+                nothing
+            elseif d == 1
+                0.5
+            else
+                fill(0.5, d)
+            end
         x, u, v = arg(n), arg(m), arg(q)
         dx = zeros(n)
         @test allocs(dynamics(ocp), dx, 0.0, x, u, v) == 0
@@ -185,11 +199,13 @@ end
     @test_throws IncorrectArgument dim_constraints(ocp, :mixed)
     # Stacked beyond 32 pieces: unrolled, no allocation
     N = 40
-    fs = Tuple((v, t, x) -> (v[1] = k * x; nothing) for k in 1:N)
+    fs = Tuple((v, t, x) -> (v[1]=k * x; nothing) for k in 1:N)
     S = OptimalControlModels.Dynamics.Stacked(Tuple(k:k for k in 1:N), fs)
     buf = zeros(N)
     S(buf, 0.0, 2.0)
     @test buf == 2.0 .* (1:N)
     @test allocs(S, buf, 0.0, 2.0) == 0
-    @test_throws IncorrectArgument OptimalControlModels.Dynamics.Stacked((1:1, 2:2), (identity,))
+    @test_throws IncorrectArgument OptimalControlModels.Dynamics.Stacked(
+        (1:1, 2:2), (identity,)
+    )
 end

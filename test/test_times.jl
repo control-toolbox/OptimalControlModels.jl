@@ -1,6 +1,15 @@
 using OptimalControlModels.Times:
-    AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed, is_free,
-    time_index, initial_point, final_point, interior_points
+    AbstractTimePoint,
+    FixedTime,
+    FreeTime,
+    TimeRegistry,
+    time_value,
+    is_fixed,
+    is_free,
+    time_index,
+    initial_point,
+    final_point,
+    interior_points
 
 @testset "time points" begin
     t0 = FixedTime("t0", 0.0)

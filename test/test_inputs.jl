@@ -6,7 +6,7 @@ function in_pre(; n=3)
     time!(pre; t0=0, tf=1)
     state!(pre, n)
     control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
     objective!(pre; mayer=(x0, xf, v) -> xf[1])
     time_dependence!(pre; autonomous=true)
     return pre
@@ -18,9 +18,9 @@ end
     constraint!(pre, :state; rg=1, ub=1, label=:b)
     constraint!(pre, :control; lb=-1, label=:p)
     ocp = @test_logs (:warn, r"merged on component x₁") build(pre)
-    @test_logs min_level=Logging.Warn build(pre; warn=false)
-    ocp2 = @test_logs min_level=Logging.Warn update_constraint(ocp, :p; ub=2)
-    @test_logs min_level=Logging.Warn rebuild(identity, ocp2)
+    @test_logs min_level = Logging.Warn build(pre; warn=false)
+    ocp2 = @test_logs min_level = Logging.Warn update_constraint(ocp, :p; ub=2)
+    @test_logs min_level = Logging.Warn rebuild(identity, ocp2)
     @test row_labels(state_constraints_box(ocp2)) == [[:a, :b]]
 end
 
@@ -38,7 +38,9 @@ end
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=Inf)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, ub=-Inf)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=-Inf)
-    @test_throws IncorrectArgument constraint!(pre, :state; rg=1:2, lb=[-Inf, -Inf], ub=[Inf, Inf])
+    @test_throws IncorrectArgument constraint!(
+        pre, :state; rg=1:2, lb=[-Inf, -Inf], ub=[Inf, Inf]
+    )
     constraint!(pre, :state; rg=1:2, lb=[-Inf, 0], label=:half)          # one finite bound: fine
     constraint!(pre, :state; rg=3, lb=Real[big"0.1"], label=:big)
     @test eltype(constraint(pre, :big).lb) == BigFloat
@@ -89,9 +91,13 @@ end
 
 @testset "review of PR #18" begin
     # editing reports only the merges it creates
-    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 2); control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
-    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0); time_dependence!(pre; autonomous=true)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0)
+    time_dependence!(pre; autonomous=true)
     constraint!(pre, :state; rg=1, lb=0, label=:a)
     constraint!(pre, :state; rg=1, ub=5, label=:b)
     ocp = (@test_logs (:warn,) build(pre))
@@ -99,24 +105,37 @@ end
     @test_logs (:warn,) add_constraint(ocp2, :state; rg=2, ub=1, label=:d)        # new merge c,d
     # overflow of the common float type
     @test_throws IncorrectArgument time!(PreModel(); t0=Float16(0), tf=100000)
-    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 1)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=Float16(0), ub=100000)
     # interior fixed times share the float type of t0, tf
-    pre = PreModel(); time!(pre; t0=0f0, tf=1f0); time_point!(pre, :τ; t=0.5)
+    pre = PreModel()
+    time!(pre; t0=0.0f0, tf=1.0f0)
+    time_point!(pre, :τ; t=0.5)
     @test time_point(pre, :τ).value isa Float32
-    pre = PreModel(); time!(pre; t0=0, tf=1); time_point!(pre, :τ; t=0.5)
-    time!(pre; t0=0f0, tf=1f0, replace=true)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    time_point!(pre, :τ; t=0.5)
+    time!(pre; t0=0.0f0, tf=1.0f0, replace=true)
     @test time_point(pre, :τ).value isa Float32
     # empty labels and kinds
-    pre = PreModel(); time!(pre; t0=0, tf=1); state!(pre, 1)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
     @test_throws IncorrectArgument constraint!(pre, "state"; rg=1, lb=0, label="")
     @test_throws IncorrectArgument constraint!(pre, ""; rg=1, lb=0)
 end
 
 @testset "scalar v read only for a free time" begin
-    pre = PreModel(); variable!(pre, 2); time!(pre; t0=0, indf=1); state!(pre, 1); control!(pre, 1)
-    dynamics!(pre, (dx, t, x, u, v) -> (dx .= 0; nothing))
-    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0); time_dependence!(pre; autonomous=true)
+    pre = PreModel()
+    variable!(pre, 2)
+    time!(pre; t0=0, indf=1)
+    state!(pre, 1)
+    control!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> 0.0)
+    time_dependence!(pre; autonomous=true)
     ocp = build(pre)
     @test initial_time(ocp, 0.0) == 0.0
     @test_throws IncorrectArgument final_time(ocp, 0.0)
