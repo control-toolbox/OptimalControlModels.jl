@@ -166,4 +166,9 @@ function Base.:(==)(a::PartialDynamics, b::PartialDynamics)
     return all(p[1] == q[1] && p[2] === q[2] for (p, q) in zip(a.parts, b.parts))
 end
 
+# Copies of a declared form, so that a model and pre-models share no mutable state: an
+# immutable form is itself; a form holding mutable containers adds a method.
+Base.copy(d::AbstractDynamics) = d
+Base.copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
+
 end # module

@@ -83,6 +83,16 @@ end
     @test occursin("\n  w          w(t) ∈ R", text)
     @test occursin("f(t, x(t), u(t), λ, w(t))", text)
     @test occursin("\n  parameter  λ ∈ R", sprint(show, MIME"text/plain"(), pre))
+    @test occursin("g(x(t0), x(tf), λ, w)", text)     # end points: no (t)
+    # long keys keep a space before the name
+    argument!(pre, :disturbance_two, Disturbance("z", ["z"]))
+    @test occursin("\n  disturbance_two z(t) ∈ R", sprint(show, MIME"text/plain"(), pre))
+    # removing a base part: the right advice
+    e = try remove_argument!(pre, :state) catch e e end
+    @test e isa IncorrectArgument && occursin("replace=true", e.suggestion)
+    e = try remove_argument!(pre, :control) catch e e end
+    @test occursin("remove_control!", e.suggestion)
+    @test OCM.argument(pre, :time) == OCM.TimeArgument("t")
 end
 
 @testset "finding 4: getters of a pre-model" begin
@@ -114,6 +124,12 @@ end
     @test criterion(objective(pre2)) === :max && mayer_of(pre2) === g
     @test_throws PreconditionError objective!(pre2, :min, OCM.MayerTerm(g))
     @test_throws IncorrectArgument objective!(pre2, :sup, OCM.MayerTerm(g); replace=true)
+    @test_throws IncorrectArgument objective!(PreModel(), :min, OCM.MayerTerm(g), OCM.MayerTerm((x0, xf, v) -> 0))
+    # a partial form given as an object is copied
+    d = OCM.PartialDynamics(Pair{UnitRange{Int},Any}[(1:1) => (dx, t, x, u, v) -> nothing])
+    p3 = PreModel(); state!(p3, 2); dynamics!(p3, d)
+    dynamics!(p3, 2, (dx, t, x, u, v) -> nothing)
+    @test length(d.parts) == 1
     f! = (dx, t, x, u, v) -> nothing
     dynamics!(pre2, OCM.FullDynamics(f!))
     @test dynamics_declaration(pre2) == OCM.FullDynamics(f!)
@@ -151,4 +167,5 @@ end
     @test dynamics_declaration(pre).parts !== dynamics_declaration(p2).parts
     q = pre_with()
     @test build(copy(q)) == build(q)
+    @test copy(PreModel()) isa PreModel      # nothing declared
 end
