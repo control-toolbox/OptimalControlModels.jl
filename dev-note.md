@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (v0.0.1-beta in ct-registry)
+
+- **Beta before v0.1.0 (jb).** While v0.1.0 is under review, `main` at `5635b99` is published as v0.0.1-beta in [ct-registry](https://github.com/control-toolbox/ct-registry), with a tag and a GitHub pre-release, from the branch `release-v0.0.1-beta`, which only changes the version and is not merged.
+- **Number.** The release rules of control-toolbox advise against `0.0.Z` versions, and forbid a stable version with the number of a beta (`REL1`, `REL2` of ct-conventions). jb's number departs from the first and keeps 0.1.0 free for the General registry; 0.1.0-beta would have made the first stable version 0.1.1.
+
 ## 2026-12-06 (P7: docs, spec and release infrastructure; findings 29, 30, 31.2-31.5, 14)
 
 - **Spec (finding 29).** Once-only rule covers `time_point!` and `argument!` (once per name or key); `t0`, `tf` are fixed names; the list of build checks completed (interior times, shared free-time index, kind symbol clash, issues of extension kinds) and states that callbacks are not called; families are new subtypes with methods (only constraint kinds are registered under a symbol); `box_argument` in the interface table. Items 5-11 were fixed with the earlier groups.
