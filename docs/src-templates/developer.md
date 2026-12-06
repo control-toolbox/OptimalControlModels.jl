@@ -20,7 +20,7 @@ with `time_point!(pre, name; t)` or `time_point!(pre, name; ind)`, and constrain
 to them by name.
 
 The kind below is defined outside the package; no file of OptimalControlModels is edited.
-It implements the methods of the [kind interface](spec.md#constraint-kind-interface):
+It implements the methods of the [kind interface](spec.md#Constraint-kind-interface):
 
 1. `constraint_kind(::Val{:interior})`, `kind_symbol`, `requires`, `signature`: the
    symbol, the requirements and the callback shape `h!(val, xτ, v)`, a new shape. The

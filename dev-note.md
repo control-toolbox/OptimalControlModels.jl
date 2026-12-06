@@ -7,6 +7,10 @@ Everything discussed during development, dated, newest first: decisions that mak
 - **Beta before v0.1.0 (jb).** While v0.1.0 is under review, `main` at `5635b99` is published as v0.0.1-beta in [ct-registry](https://github.com/control-toolbox/ct-registry), with a tag and a GitHub pre-release, from the branch `release-v0.0.1-beta`, which only changes the version and is not merged.
 - **Number.** The release rules of control-toolbox advise against `0.0.Z` versions, and forbid a stable version with the number of a beta (`REL1`, `REL2` of ct-conventions). jb's number departs from the first and keeps 0.1.0 free for the General registry; 0.1.0-beta would have made the first stable version 0.1.1.
 
+## 2026-12-06 (project rule: OCM leads)
+
+- **OCM leads (jb, 2026-12-06, 16:04).** Asked whether OCM keeps the CTModels convention for dimension-1 arguments: CTModels callbacks receive vectors (CTDirect passes length-1 views), scalars appearing only at the user-facing edges (DSL, CTFlows wrappers, solution functions, initial guess); OCM passes scalars to callbacks throughout (PLAN §3.1). jb: this is what he wants, and the general rule is to do what is best in OCM. CTModels and CTParser will be updated and partly replaced by OCM; any adaptation needed to integrate with OptimalControl.jl is done in the OptimalControl.jl / control-toolbox hierarchy, keeping OCM clean and solver agnostic. Recorded in `CLAUDE.md` and as PLAN §2.5. Rejected: aligning OCM on CTModels' vector convention for compatibility.
+
 ## 2026-12-06 (P7: docs, spec and release infrastructure; findings 29, 30, 31.2-31.5, 14)
 
 - **Spec (finding 29).** Once-only rule covers `time_point!` and `argument!` (once per name or key); `t0`, `tf` are fixed names; the list of build checks completed (interior times, shared free-time index, kind symbol clash, issues of extension kinds) and states that callbacks are not called; families are new subtypes with methods (only constraint kinds are registered under a symbol); `box_argument` in the interface table. Items 5-11 were fixed with the earlier groups.

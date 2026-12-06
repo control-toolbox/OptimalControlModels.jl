@@ -109,7 +109,7 @@ names of an argument of name `"x"` and dimension ``n`` are `["x"]` when ``n = 1`
 The time name, the argument names and all component names of a problem are pairwise
 distinct, with one exception: the single component of an argument of dimension 1 may
 carry the name of the argument itself. The names of the time points (`t0` and `tf`,
-see [Times](#times)) are not in this set, so that a variable may be named `tf`. A setter
+see [Times](#Times)) are not in this set, so that a variable may be named `tf`. A setter
 checks a new name against the names already declared; `build` checks the whole set.
 
 ### Numbers
@@ -182,7 +182,7 @@ The rules are the following.
    `lagrange` is given; both give a Bolza cost.
 6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
    default, so that an autonomous problem is never declared non-autonomous by omission,
-   or the converse ([D2](#decisions)).
+   or the converse ([D2](#Decisions)).
 7. **Checks.** A setter checks only what it receives, against what is already declared:
    for example `dynamics!(pre, 2:3, f!)` checks that `2:3` lies in `1:n` for the current
    ``n``. Global consistency (dynamics covering `1:n` after a change of ``n``, free-time
@@ -253,7 +253,7 @@ reports every problem at once, in a single `InconsistentModel` exception. The ch
 7. the merged box constraints are not empty;
 8. the issues of each kind (`kind_issues`), in particular those of the kinds of
    extensions;
-9. names are pairwise distinct (see [Names](#names)).
+9. names are pairwise distinct (see [Names](#Names)).
 
 Callbacks are not called: their signatures and the size of what they write are not
 checked by `build` (see `TestKit.check_conventions`).
@@ -497,7 +497,7 @@ has a fallback, so that a model with members unknown to the display still prints
 The five kinds of v0.1 are ordinary implementations of this interface; a new kind
 (interior-point constraints, integral constraints, …) is a new type with these methods,
 and needs no change to existing code. The method called `finalize` in the plan is named
-`assemble`, to avoid any confusion with `Base.finalize` ([D3](#decisions)).
+`assemble`, to avoid any confusion with `Base.finalize` ([D3](#Decisions)).
 
 ## [Not in v0.1](@id not-in-v01)
 
