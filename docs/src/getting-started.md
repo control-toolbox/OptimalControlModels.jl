@@ -2,11 +2,9 @@
 
 ## Installation
 
-The package is not registered yet:
-
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/control-toolbox/OptimalControlModels.jl")
+Pkg.add("OptimalControlModels")
 ```
 
 ## A first model
