@@ -547,14 +547,15 @@ upper_bounds(b::AbstractConstraintBlock) = b.ub
     row_labels(block)
 
 For each row of a block, the labels of the constraints that declare it (several when
-box constraints were merged).
+box constraints were merged). The block's own vectors: do not mutate them.
 """
 row_labels(b::AbstractConstraintBlock) = b.labels
 
 """
     rows(block, label)
 
-The rows of a block declared by the constraint `label`, in declaration order.
+The rows of a block declared by the constraint `label`, in declaration order. The
+block's own vector: do not mutate it.
 """
 function rows(b::AbstractConstraintBlock, label::Symbol)
     r = b.rows

@@ -544,7 +544,7 @@ end
 # ---------------------------------------------------------------------------------------
 
 "The abstract definition."
-definition(ocp::Model) = ocp.definition
+definition(ocp::Model) = copy(ocp.definition)
 "Whether the model has an abstract definition."
 has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
 
@@ -585,7 +585,7 @@ objective(pre::PreModel) = pre.objective
 "Time dependence of the pre-model, or `nothing`."
 time_dependence(pre::PreModel) = pre.time_dependence
 "Abstract definition of the pre-model (`EmptyDefinition()` when none)."
-definition(pre::PreModel) = pre.definition
+definition(pre::PreModel) = copy(pre.definition)
 "Labels of the constraints of the pre-model, in declaration order."
 constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 "A copy of the declaration of the constraint `label`, or `nothing`."

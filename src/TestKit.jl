@@ -9,7 +9,7 @@ using DocStringExtensions
 using Logging: with_logger, NullLogger
 using ..Basics
 using ..PreModels
-using ..Constraints: constraint!
+using ..Constraints: constraint!, block_function
 using ..Models
 
 export TestProblem, problems, problem
@@ -417,9 +417,9 @@ function check_conventions(ocp::Model)
         _try(issues, "Lagrange cost", () -> (lagrange(ocp)(t, x, u, v) isa Real || push!(issues, Issue("Lagrange cost does not return a real number"; context="check_conventions"))))
     end
     p = path_constraints_nl(ocp)
-    dimension(p) > 0 && _try_inplace(issues, "path constraints", p.f!, dimension(p), t, x, u, v)
+    dimension(p) > 0 && _try_inplace(issues, "path constraints", block_function(p), dimension(p), t, x, u, v)
     b = boundary_constraints_nl(ocp)
-    dimension(b) > 0 && _try_inplace(issues, "boundary constraints", b.f!, dimension(b), x0, xf, v)
+    dimension(b) > 0 && _try_inplace(issues, "boundary constraints", block_function(b), dimension(b), x0, xf, v)
     return issues
 end
 
