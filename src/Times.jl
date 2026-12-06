@@ -123,6 +123,16 @@ struct TimeRegistry{P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
     final::PF
     "interior time points, a `NamedTuple` keyed by name, in order of declaration"
     interior::I
+    function TimeRegistry(p0::P0, pf::PF, interior::I) where {P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
+        (name(p0) == "t0" && name(pf) == "tf") || throw(
+            IncorrectArgument("the initial and final time points are named \"t0\" and \"tf\""; context="TimeRegistry")
+        )
+        for (k, p) in pairs(interior)
+            p isa AbstractTimePoint || throw(IncorrectArgument("interior point :$k is not a time point"; context="TimeRegistry"))
+            Symbol(name(p)) === k || throw(IncorrectArgument("interior point :$k is named \"$(name(p))\""; context="TimeRegistry"))
+        end
+        return new{P0,PF,I}(p0, pf, interior)
+    end
 end
 TimeRegistry(p0, pf) = TimeRegistry(p0, pf, NamedTuple())
 
