@@ -6,7 +6,7 @@ Optimal control problem (autonomous)
   dynamics   dx/dt = f(t, x(t), u(t))
   constraints
     boundary (4 rows)
-      :endpoints  b(x(t0), x(tf))[4] = [-1.0, 0.0, 0.0, 0.0]
+      :endpoints  b(x(t0), x(tf))[1:4] = [-1.0, 0.0, 0.0, 0.0]
 
 Model(n = 2, m = 1, q = 0, 1 constraint)
 

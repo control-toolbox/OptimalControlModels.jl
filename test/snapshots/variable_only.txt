@@ -6,7 +6,7 @@ Optimal control problem (autonomous, control-free)
   dynamics   dx/dt = f(t, x(t), p)
   constraints
     boundary (2 rows)
-      :boundary_1  b(x(t0), x(tf), p)[2] = [1.0, 0.0]
+      :boundary_1  b(x(t0), x(tf), p)[1:2] = [1.0, 0.0]
 
 Model(n = 2, m = 0, q = 2, 1 constraint)
 

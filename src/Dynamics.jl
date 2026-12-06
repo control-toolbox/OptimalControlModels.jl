@@ -83,7 +83,8 @@ dynamics_parts(d::PartialDynamics, n::Integer) = copy(d.parts)
 """
 $(TYPEDSIGNATURES)
 
-In-place function on `1:n` assembled from the dynamics.
+In-place function on `1:n` assembled from the dynamics. For a partial definition, the
+pieces must tile `1:n` (`dynamics_issues` empty); this is not checked again here.
 """
 assemble_dynamics(d::FullDynamics, n::Integer) = d.f!
 function assemble_dynamics(d::PartialDynamics, n::Integer)
@@ -103,12 +104,16 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
     issues = Issue[]
     covered = zeros(Int, n)
     for (rg, _) in d.parts
+        if isempty(rg)
+            push!(issues, Issue("dynamics piece on the empty range $rg"; suggestion="remove it", context="dynamics"))
+            continue
+        end
         if first(rg) < 1 || last(rg) > n
             push!(
                 issues,
                 Issue(
                     "dynamics piece on rows $rg is outside 1:$n";
-                    suggestion="redefine the piece with dynamics!(pre, rg, f!; replace=true) or remove it",
+                    suggestion="declare a piece inside 1:$n with dynamics!(pre, rg, f!; replace=true), which drops the pieces outside, or redefine the whole dynamics with dynamics!(pre, f!; replace=true)",
                     context="dynamics",
                 ),
             )

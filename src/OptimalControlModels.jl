@@ -36,6 +36,7 @@ using .Constraints
 using .Models
 using .Editing
 using .Display
+using .Display: term_text, declaration_text
 
 # User API
 export Dimension, ctNumber
@@ -78,14 +79,19 @@ export definition, has_abstract_definition
 @compat public AbstractTimePoint, FixedTime, FreeTime, TimeRegistry, time_value, is_fixed,
     is_free, time_index, initial_point, final_point, interior_points
 @compat public Dynamics, Objective, PreModels
-@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked
-@compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm
+@compat public AbstractDynamics, FullDynamics, PartialDynamics, Stacked,
+    assemble_dynamics, dynamics_issues
+@compat public AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction, find_term,
+    has_term, terms
+@compat public is_declared, declared_names
 @compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
 @compat public Constraints, Models, Editing, Display, TestKit
+@compat public term_text, declaration_text
 @compat public AbstractConstraintKind, AbstractBoxKind, AbstractNonlinearKind, StateBox,
     ControlBox, VariableBox, PathConstraint, BoundaryConstraint, AbstractShape, PathShape,
     EndpointShape, AbstractConstraintDeclaration, BoxDeclaration, NonlinearDeclaration,
     AbstractConstraintBlock, BoxBlock, NonlinearBlock, constraint_kind, kind_symbol,
-    declare, requires, assemble, kind_issues, signature, show_math, empty_block
+    declare, requires, assemble, kind_issues, signature, show_math, empty_block,
+    declaration_kind, declaration_keywords
 
 end # module
