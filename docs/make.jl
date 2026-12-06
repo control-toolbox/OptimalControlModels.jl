@@ -1,7 +1,11 @@
-# Build the documentation:
+# Build the documentation (makedocs, then the VitePress build into docs/build/1):
 #   julia --project=docs docs/make.jl
-# Serve the built site:
-#   npx serve docs/build/1 --listen 5173
+# Preview the built site at http://localhost:4173/ (no system Node needed):
+#   julia --project=docs -e 'using DocumenterVitepress; DocumenterVitepress.run_vitepress_command("docs/build", "preview")'
+# Live reload while editing pages, at http://localhost:5173/ (rerun makedocs for docstrings):
+#   julia --project=docs -e 'using DocumenterVitepress; DocumenterVitepress.dev_docs("docs/build")'
+# On a cluster node, tunnel the port from the laptop:
+#   ssh -J <login-node> -L 4173:localhost:4173 <node>
 push!(LOAD_PATH, joinpath(@__DIR__, ".."))
 
 using Documenter
