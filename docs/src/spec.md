@@ -108,9 +108,9 @@ names of an argument of name `"x"` and dimension ``n`` are `["x"]` when ``n = 1`
 
 The time name, the argument names and all component names of a problem are pairwise
 distinct, with one exception: the single component of an argument of dimension 1 may
-carry the name of the argument itself. The time names of the time-point registry
-(`t0` and `tf` by default, see below) follow the same rule. A setter checks a new name
-against the names already declared; `build` checks the whole set.
+carry the name of the argument itself. The names of the time points (`t0` and `tf`,
+see [Times](#times)) are not in this set, so that a variable may be named `tf`. A setter
+checks a new name against the names already declared; `build` checks the whole set.
 
 ### Numbers
 
