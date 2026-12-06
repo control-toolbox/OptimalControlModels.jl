@@ -28,7 +28,8 @@ The target is the functional API documented on control-toolbox.org (https://cont
 2. **Open families of types.** Arguments (t, x, u, v, later λ), dynamics forms, cost terms and constraint kinds are each an abstract type whose concrete subtypes are registered under a symbol. Core code never lists the members of a family.
 3. **One argument layout.** A model holds the ordered list of its declared arguments; every callback signature is derived from it, so adding an argument kind changes signatures in one place.
 4. **Editable pre-model, frozen model, lossless round trip.** `PreModel` is mutable and can be edited at any time; `Model` is immutable and type-stable; `build(PreModel(ocp))` gives back `ocp`.
-5. **Own traits, on the model type.** OCM defines its traits and carries them as type parameters of `Model`, so predicates are resolved at compile time.
+5. **OCM leads.** OCM follows what is right for a description of problems, not the conventions of CTModels or CTParser, which will be updated and partly replaced by it; adaptations needed to integrate with OptimalControl.jl are made in that hierarchy, not in OCM (`dev-note.md`, 2026-12-06, "OCM leads").
+6. **Own traits, on the model type.** OCM defines its traits and carries them as type parameters of `Model`, so predicates are resolved at compile time.
 
 ## 3. Data model
 
