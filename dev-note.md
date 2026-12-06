@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-06 (P6: setter correctness; findings 18, 20, 21, 22)
+
+- **Warnings once (finding 18).** `build(pre; warn=true)`; `rebuild` (hence `add_constraint`, `remove_constraint`, `update_constraint`) builds with `warn=false`. The merge warning moved from `assemble` (interface method, no keyword) to `build`, which reads merged rows from `row_labels` of box blocks. Rejected: a keyword on `assemble` (changes the kind interface).
+- **Row order (finding 20).** `rows(block, label)` of a box label follows its declaration (`rg` order); the block rows stay sorted by component.
+- **Bounds (finding 21).** `check_bounds` rejects `lb = +Inf`, `ub = -Inf` and a constraint with no finite bound (all rows unbounded; a row unbounded beside a bounded one is accepted); the element type comes from the values when the input's is abstract (`Real[big"0.1"]` stays `BigFloat`).
+- **Inputs (finding 22).** Callbacks must not be numbers, arrays, strings, symbols; components a vector or a tuple; names non-empty; kinds and labels accept strings (`constraint!`, the editing functions); fixed `t0`, `tf` promoted to one float type; `initial_time(ocp, v)`, `final_time(ocp, v)` reject a scalar `v` when `q > 1`.
+
 ## 2026-12-06 (P4: type-level data; findings 10, 11, 12, 19)
 
 - **Interior time points (finding 10).** `TimeRegistry{P0,PF,I<:NamedTuple}`, interior points keyed by name; `interior_points` and `time_points` return tuples; `find_point(reg, s)` and `time_point(ocp, :τ)` are inferred for a constant symbol (the names `t0`, `tf` are reserved, so they are matched as literals). The setters rebuild the registry (`merge` keeps the position on replace, `structdiff` removes).
