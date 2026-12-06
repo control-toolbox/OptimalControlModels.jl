@@ -66,6 +66,9 @@ makedocs(;
     ),
     pages=[
         # index.md is the VitePress root, not listed here
+        "Getting started" => "getting-started.md",
+        "Tutorial" => "tutorial.md",
+        "Editing models" => "editing.md",
         "Specification" => "spec.md",
         "API reference" => "api.md",
     ],

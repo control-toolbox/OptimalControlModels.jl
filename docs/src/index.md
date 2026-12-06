@@ -8,6 +8,9 @@ hero:
   tagline: A functional API to write, edit and read the mathematics of an optimal control problem, for any solver or tool.
   actions:
     - theme: brand
+      text: Get started
+      link: /getting-started
+    - theme: alt
       text: Specification
       link: /spec
     - theme: alt
@@ -33,5 +36,6 @@ Pkg.add(url="https://github.com/control-toolbox/OptimalControlModels.jl")
 
 ## Status
 
-The package is under development. The [specification](spec.md) describes the API that
-the first release implements.
+The package is under development, towards v0.1. Start with
+[Getting started](getting-started.md), then the [tutorial](tutorial.md); the
+[specification](spec.md) describes every convention and rule.
