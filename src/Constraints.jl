@@ -299,7 +299,7 @@ end
 function _no_other_keywords(kw, context)
     isempty(kw) || throw(
         IncorrectArgument(
-            "unknown keyword " * join(string.(keys(kw)), ", ");
+            string("unknown keyword ", join(String[string(k) for k in keys(kw)], ", ")::String);
             suggestion="use rg, f, lb, ub, codim_f, label",
             context=context,
         ),
