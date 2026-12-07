@@ -67,6 +67,25 @@ end
 @inline value(::StateFinal, z::EndPoints) = z.xf
 @inline value(::Component{S,I}, z) where {S,I} = value(S(), z)[I]
 
+"""
+$(TYPEDEF)
+
+An argument of dimension 1, a number, as a vector of length 1: what `x[1:1](t)` indexes.
+"""
+struct ScalarVector{T} <: AbstractVector{T}
+    "the number"
+    x::T
+end
+Base.size(::ScalarVector) = (1,)
+Base.IndexStyle(::Type{<:ScalarVector}) = IndexLinear()
+Base.@propagate_inbounds function Base.getindex(v::ScalarVector, i::Int)
+    @boundscheck checkbounds(v, i)
+    return v.x
+end
+
+@inline indexable(x) = x
+@inline indexable(x::Number) = ScalarVector(x)
+
 # ---------------------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------------------
@@ -88,6 +107,8 @@ struct Site
     arg::Any
     "position of the function that evaluates `a`, 0 when it uses local names"
     thunk::Int
+    "for `v[i]` as argument, position of the function `n -> i`, or 0"
+    index::Int
     "for a group, the sites of `e`"
     members::UnitRange{Int}
     "the sites of `a`, used only when the name is not one of the problem"
@@ -190,6 +211,7 @@ text(e) = _tidy(string(_strip(e)))
 function _tidy(s)
     return replace(
         s,
+        "var\"end\"" => "end",
         r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
         " ^ " => "^",
@@ -309,6 +331,8 @@ function descend(visit, e::Expr, bound)
         return isnothing(b) ? e : Expr(:., v(a), b)
     elseif h === :kw
         return Expr(:kw, e.args[1], v(e.args[2]))
+    elseif h === :parameters
+        return Expr(h, (v(_explicit_keyword(a)) for a in e.args)...)
     elseif h in (
         :ref,
         :vect,
@@ -321,7 +345,6 @@ function descend(visit, e::Expr, bound)
         :if,
         :elseif,
         :...,
-        :parameters,
         :comparison,
         Symbol("'"),
         :string,
@@ -350,8 +373,9 @@ function descend(visit, e::Expr, bound)
     elseif h === :generator || h === :flatten
         return first(_generator(visit, e, bound))
     elseif h === :->
-        inner = union(bound, bound_names(e.args[1]))
-        return Expr(:->, e.args[1], visit(e.args[2], inner))
+        inner = copy(bound)
+        args = _lambda_arguments!(visit, e.args[1], inner)
+        return Expr(:->, args, visit(e.args[2], inner))
     elseif h === :let
         return _let(visit, e, bound)
     elseif h === :block
@@ -366,6 +390,34 @@ function descend(visit, e::Expr, bound)
         "`$(text(e))`: this form of Julia is not understood in a formula";
         suggestion="move it to a function defined outside the block",
     )
+end
+
+# `f(x; a)` and `(; a)` are `a = a`, `(; b.c)` is `c = b.c`
+_explicit_keyword(a) = a
+_explicit_keyword(a::Symbol) = Expr(:kw, a, a)
+function _explicit_keyword(a::Expr)
+    is_field = a.head === :. && length(a.args) == 2 && a.args[2] isa QuoteNode
+    return is_field ? Expr(:kw, a.args[2].value, a) : a
+end
+
+# the arguments of an anonymous function, whose default values see the arguments before
+# them; their names are added to `inner`
+function _lambda_arguments!(visit, p, inner)
+    if p isa Expr && p.head in (:tuple, :parameters)
+        # the keywords, written first in the expression, come last
+        order = sortperm(p.args; by=a -> a isa Expr && a.head === :parameters)
+        args = copy(p.args)
+        for i in order
+            args[i] = _lambda_arguments!(visit, p.args[i], inner)
+        end
+        return Expr(p.head, args...)
+    elseif p isa Expr && p.head in (:kw, :(=))
+        default = visit(p.args[2], copy(inner))
+        bound_names!(inner, p.args[1])
+        return Expr(p.head, p.args[1], default)
+    end
+    bound_names!(inner, p)
+    return p
 end
 
 # the iteration of a generator: a later range sees the names of the earlier ones only in
@@ -529,10 +581,12 @@ mutable struct Capture
     sites::Vector{Site}
     thunks::Vector{Any}
     positions::Dict{Any,Int}    # of the arguments already evaluated by a thunk
+    interpolated::Set{Symbol}   # names of the interpolated values, seen by the thunks
     functions::Functions
 end
-function Capture(functions)
-    return Capture(gensym(:S), gensym(:z), Site[], Any[], Dict{Any,Int}(), functions)
+function Capture(functions, interpolated=Set{Symbol}())
+    S, z = gensym(:S), gensym(:z)
+    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions)
 end
 
 "A function with a constant value: a number in a block is not worth a closure."
@@ -553,6 +607,7 @@ function free_names(e)
     visit(a, bound) = a
     visit(a::Symbol, bound) = (a in bound || push!(out, a); a)
     function visit(a::Expr, bound)
+        a.head === :$ && return a       # a value of the user, not a name
         (a.head === :call || _is_broadcast(a)) &&
             a.args[1] isa Symbol &&
             visit(a.args[1], bound)
@@ -581,7 +636,9 @@ function _close_end(e::Expr, n)
 end
 
 function _thunk!(c::Capture, a, bound)
-    (_open_end(a) || !isempty(intersect(free_names(a), bound))) && return 0
+    _open_end(a) && return 0
+    names = setdiff(free_names(a), c.interpolated)
+    isempty(intersect(names, bound)) || return 0
     return get!(c.positions, a) do
         push!(c.thunks, _small!(c.functions, a))
         return length(c.thunks)
@@ -590,7 +647,12 @@ end
 
 function _site!(c::Capture, name, kind, arg, bound)
     thunk = isnothing(arg) ? 0 : _thunk!(c, arg, bound)
-    push!(c.sites, Site(name, kind, arg, thunk, 1:0, 1:0))
+    # the argument can be `v[i]`, a free time: its index is evaluated apart
+    index = 0
+    if _base(arg) isa Symbol && length(arg.args) == 2
+        index = _thunk!(c, _close_end(arg.args[2], c.functions.n), bound)
+    end
+    push!(c.sites, Site(name, kind, arg, thunk, index, 1:0, 1:0))
     return length(c.sites)
 end
 
@@ -599,13 +661,16 @@ function _argument!(visit, c::Capture, k, a, bound)
     from = length(c.sites) + 1
     e = visit(a, bound)
     s = c.sites[k]
-    c.sites[k] = Site(s.name, s.kind, s.arg, s.thunk, s.members, from:length(c.sites))
+    c.sites[k] = Site(
+        s.name, s.kind, s.arg, s.thunk, s.index, s.members, from:length(c.sites)
+    )
     return e
 end
 
 function _choice(c::Capture, k, outside, inside)
     return Expr(:if, :($(_ref(:isexternal))($(c.S)[$k])), outside, inside)
 end
+_indexable(x) = :($(_ref(:indexable))($x))
 _value(c::Capture, k) = :($(_ref(:value))($(c.S)[$k], $(c.z)))
 
 # `at` is the argument of the enclosing group `(e)(at)`, or `nothing`
@@ -642,7 +707,7 @@ function walk(c::Capture, e::Expr, bound, at)
                 f isa Symbol && return _choice(c, k, call(f, a), inside)
                 idx = map(a -> visit(a, bound), f.args[2:end])
                 outside = call(Expr(:ref, base, idx...), a)
-                return _choice(c, k, outside, Expr(:ref, inside, idx...))
+                return _choice(c, k, outside, Expr(:ref, _indexable(inside), idx...))
             end
             _site!(c, base, :other, nothing, bound)
             f isa Symbol && return descend(visit, e, bound)
@@ -652,10 +717,21 @@ function walk(c::Capture, e::Expr, bound, at)
             k = _site!(c, :_, :group, a, bound)
             inside = walk(c, f, bound, a)
             s = c.sites[k]
-            c.sites[k] = Site(s.name, s.kind, s.arg, s.thunk, (k + 1):length(c.sites), 1:0)
+            members = (k + 1):length(c.sites)
+            c.sites[k] = Site(s.name, s.kind, s.arg, s.thunk, s.index, members, 1:0)
             outside = call(f, _argument!(visit, c, k, a, bound))
             return _choice(c, k, outside, inside)
         end
+    elseif _base(e) isa Symbol && !(_base(e) in bound)
+        # `v[i]`, or `x[i]` in a group
+        a = _base(e)
+        k = if isnothing(at)
+            _site!(c, a, :bare, nothing, bound)
+        else
+            _site!(c, a, :member, at, bound)
+        end
+        x = _choice(c, k, a, _indexable(_value(c, k)))
+        return Expr(:ref, x, (visit(i, bound) for i in e.args[2:end])...)
     elseif e.head === :$
         _fail("`$(text(e))`: an interpolation is not understood here")
     end
@@ -678,13 +754,13 @@ $(TYPEDSIGNATURES)
 
 The expression `e` captured, its functions being `Slot`s in `functions`, to which their
 code is added. With `value=false`, only the sites are kept: the expression is examined,
-not evaluated. `bound` holds the names of the interpolated values, and `shown` is `e` as
-displayed.
+not evaluated. `interpolated` holds the names of the interpolated values, and `show` gives
+an expression as it is displayed.
 """
-function capture(e, functions, shown=e; bound=Set{Symbol}(), value::Bool=true)
-    c = Capture(functions)
+function capture(e, functions, show=identity; interpolated=Set{Symbol}(), value::Bool=true)
+    c = Capture(functions, interpolated)
     literal = _is_literal(e)
-    body = walk(c, literal ? Expr(:tuple, e.args...) : e, copy(bound), nothing)
+    body = walk(c, literal ? Expr(:tuple, e.args...) : e, copy(interpolated), nothing)
     x = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
     range = nothing
     if _base(x) isa Symbol && length(x.args) == 2
@@ -697,7 +773,10 @@ function capture(e, functions, shown=e; bound=Set{Symbol}(), value::Bool=true)
         views = Expr(:macrocall, GlobalRef(Base, Symbol("@views")), nothing, body)
         f = _slot!(functions, :(($(c.S), $(c.z)) -> $views))
     end
-    return Captured(shown, c.sites, c.thunks, f, literal, range)
+    sites = map(c.sites) do s
+        return Site(s.name, s.kind, show(s.arg), s.thunk, s.index, s.members, s.inner)
+    end
+    return Captured(show(e), sites, c.thunks, f, literal, range)
 end
 
 # The statements with their functions: all that a block does at run time before it is
@@ -768,8 +847,9 @@ function _show_interpolated(r::Reader, e::Expr)
 end
 
 function _capture(r::Reader, e; value=true)
-    bound = Set{Symbol}(first(p) for p in r.interpolated)
-    return capture(e, r.functions, _strip(_show_interpolated(r, e)); bound, value)
+    interpolated = Set{Symbol}(first(p) for p in r.interpolated)
+    show(x) = _strip(_show_interpolated(r, x))
+    return capture(e, r.functions, show; interpolated, value)
 end
 
 struct Draft     # what a statement says, without its source
@@ -1104,7 +1184,12 @@ function _terms!(out, e, positive)
         _terms!(out, e.args[2], positive)
         _terms!(out, e.args[3], !positive)
     elseif _has_integral(e) && e.head === :block
-        _terms!(out, _strip(e), positive)
+        x = _strip(e)
+        x.head === :block && _fail(
+            "the cost is a block of several expressions";
+            suggestion="write one sum, in parentheses if it is on several lines",
+        )
+        _terms!(out, x, positive)
     else
         push!(out, (positive, e))
     end
@@ -1211,7 +1296,8 @@ function _derivative(r::Reader, e)
         dotted = true
     end
     if x isa Symbol || _base(x) isa Symbol
-        return Derivative(_capture(r, Expr(:call, x, arg)), dotted)
+        # the time can be an alias too
+        return Derivative(_capture(r, Expr(:call, x, substitute(arg, r.aliases))), dotted)
     end
     return _fail(
         "`$(text(e))`: the derivative is that of the state, or of some of its components";

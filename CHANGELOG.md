@@ -13,7 +13,7 @@ First release: the description of optimal control problems through a functional 
 
 - **Writing a problem**: a `PreModel`, its setters (`time!`, `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`, `time_dependence!`, `definition!`), then `build`, which reports all the inconsistencies at once; `validate` lists them without building.
 - **Problems covered**: fixed or free initial and final times, with or without control and variable, dynamics given at once or by pieces on any sets of rows, Mayer, Lagrange and Bolza costs, box constraints on the state, the control and the variable, nonlinear path and boundary constraints.
-- **Abstract syntax**: `@def begin … end` writes a problem as on paper (`ẋ(t) == [v(t), u(t)]`, `∫(u(t)^2) → min`) and gives the same model as the functional API. All the errors of a block are reported at once, in a `ParsingError`, with their lines.
+- **Abstract syntax**: `@def begin … end` writes a problem as on paper (`ẋ(t) == [v(t), u(t)]`, `∫(u(t)^2) → min`) and gives the same model as the functional API. All the errors of a block are reported at once, in a `ParsingError`, with their lines. `@update ocp` and `@update! pre` add, replace or remove statements, in a new model or in a pre-model. The model keeps its statements (`expression(ocp)`) and shows their formulas.
 - **Reading a model**: getters for every part of a problem, traits and predicates, and `check_supported`, with which a package refuses the models it does not handle.
 - **Editing a model**: `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` return a new one; `map_functions` transforms all its functions.
 - **Display** of pre-models and models in mathematical form.

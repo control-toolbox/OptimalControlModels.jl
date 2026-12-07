@@ -237,7 +237,10 @@ setter that needs a dimension to check its input requires the argument that carr
 instance an expression produced by a parser that targets the functional API).
 `definition!(pre, ex::Expr)` wraps `ex` in an `ExpressionDefinition`. OCM treats the
 definition as opaque: it stores, returns and displays it, and never interprets it. A
-pre-model without definition holds an `EmptyDefinition`.
+pre-model without definition holds an `EmptyDefinition`. A problem written with the
+[abstract syntax](abstract.md) holds a `StatementDefinition`, which knows what each
+statement declared: the getters and `build` drop what no longer holds
+(`current_definition`).
 
 ## Build and validation
 
@@ -447,7 +450,7 @@ it is not an `EmptyDefinition`, and `expression(ocp)` its expression, or `nothin
 `show(io, MIME"text/plain"(), pre)` and `show(io, MIME"text/plain"(), ocp)` print the
 problem in mathematical form: arguments with their names and dimensions, times, objective,
 dynamics and constraints by kind with their labels, then the abstract definition when
-there is one. A pre-model also lists what is still missing for `build`. The compact form
+there is one. The functions made from statements are shown by their formulas. A pre-model also lists what is still missing for `build`. The compact form
 `show(io, ocp)` prints one line.
 
 ## Errors
@@ -465,7 +468,7 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 
 ## Public API
 
-`using OptimalControlModels` exports the user API: `@def`, `PreModel`, the setters, `build`,
+`using OptimalControlModels` exports the user API: `@def`, `@update`, `@update!`, `PreModel`, the setters, `build`,
 `validate`, the editing operations, the getters, the traits and their predicates, and the
 exceptions, including `Model`, `AbstractModel`, `Issue`, `name`, `dimension`,
 `components` and `arguments`. A package built on OCM can re-export these names; where a
@@ -486,8 +489,8 @@ core code never lists the members of a family.
 2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
 3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
 4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.
-5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition` and
-   `ExpressionDefinition`.
+5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
+   `ExpressionDefinition` and `StatementDefinition`; `current_definition`.
 
 ### Constraint-kind interface
 
