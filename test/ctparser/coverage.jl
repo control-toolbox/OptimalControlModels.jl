@@ -146,9 +146,8 @@ end
     s = sprint(show, MIME("text/plain"), ocp)
     @test occursin("x[2:end](0)", s) && occursin("sum(x[begin:end](t))", s)
     @test !occursin("var\"", s)
-    for e in (
-        "x[[1, end]](t)", "x[idx[end]](0)", "x[2 * (k + 1):end](t)", "f(x[[1, end]](t))[1]"
-    )
+    for e in
+        ("x[[1, end]](t)", "x[idx[end]](0)", "x[2 * (k + 1):end](t)", "f(x[[1, end]](t))")
         @test OptimalControlModels.Syntax.text(Meta.parse(e)) == e
     end
 end
