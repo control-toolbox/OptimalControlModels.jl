@@ -537,6 +537,150 @@ end
     end
 end
 
+@testset "a formula followed by parentheses is not a product" begin
+    K = 10.0
+    e = @thrown @def begin
+        v = (t0, tf) ∈ R², variable
+        t ∈ [t0, tf], time
+        x ∈ R², state
+        u ∈ R, control
+        e = x₁(t)^2
+        ẋ(t) == [x₁(t)(1 - x₁(t) / K), u(t)]
+        (x₁(t) + 1)(x₂(t) - 1) ≤ 1
+        e(t0) ≤ 1
+        (x₁(t0) + x₂(t0))(tf) ≤ 1
+        (2tf)(t) ≤ 1
+        (tf - t0)(1 + x₁(tf)^2) → min
+    end
+    @test e isa ParsingError && length(e.issues) == 6
+    @test all(r -> occursin("is read as its time", r), reasons(e))
+    @test count(r -> occursin("is not the time", r), reasons(e)) == 3
+    @test count(r -> occursin("already at another time", r), reasons(e)) == 2
+    @test count(r -> occursin("no state nor control", r), reasons(e)) == 1
+    @test occursin("write `*` before `(1 - x₁(t) / K)`", e.issues[1].suggestion)
+
+    # a formula at a time, the same time possibly given twice
+    ocp = @def begin
+        tf ∈ R, variable
+        t ∈ [0, tf], time
+        x ∈ R², state
+        u ∈ R, control
+        e = x₁(t)^2
+        e(t) ≤ 1, twice
+        (x₁ + t * u)(t) ≤ 1, now
+        (x₁^2 + tf)(tf) ≤ 1, final
+        ẋ(t) == [x₁(t) * (1 - x₁(t) / K), u(t)]
+        tf → min
+    end
+    @test con(ocp, :twice, 0.5, [3.0, 4.0], 2.0, 7.0) == [9.0]
+    @test con(ocp, :now, 0.5, [3.0, 4.0], 2.0, 7.0) == [4.0]
+    @test con(ocp, :final, [1.0, 2.0], [3.0, 4.0], 7.0) == [16.0]
+    @test dyn(ocp, 0.0, [5.0, 0.0], 0.0, 1.0) == [2.5, 0.0]
+end
+
+@testset "an alias does not hide a name of the problem" begin
+    for (name, e) in (
+        "`tf` is the variable" => @thrown(@def begin
+            tf ∈ R, variable
+            t ∈ [0, tf], time
+            x ∈ R², state
+            tf = 2
+            ẋ(t) == [x₂(t), 0]
+            tf → min
+        end),
+        "`q` is a component of the state" => @thrown(@def begin
+            t ∈ [0, 1], time
+            x = (q, p) ∈ R², state
+            q = x₂
+            q(0) == 7
+            ẋ(t) == [p(t), 0]
+            q(1) → min
+        end),
+        "`t` is the time" => @thrown(@def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            t = 3
+            ẋ(t) == x(t)
+            x(1) → min
+        end),
+    )
+        @test e isa ParsingError
+        @test occursin(name, only(e.issues).reason)
+        @test occursin("`==`", only(e.issues).suggestion)
+    end
+    # also the names of the model that is updated
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == [x₂(t), 0]
+        x₁(1) → min
+    end
+    e = @thrown @update ocp begin
+        x₁ = x₂
+        x₁(t) ≤ 1
+    end
+    @test e isa ParsingError &&
+        occursin("`x₁` is a component of the state", e.issues[1].reason)
+    # an alias is not a statement
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        c = (x(0) == 1)
+        c
+        ẋ(t) == x(t)
+        x(1) → min
+    end
+    @test e isa ParsingError && occursin("`c` is an alias", only(e.issues).reason)
+end
+
+@testset "interpolations are values, not words" begin
+    w = :mylabel
+    for e in (
+        @thrown(@def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            x(0) == 1, $w
+            ẋ(t) == x(t)
+            x(1) → min
+        end),
+        @thrown(@def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            ẋ(t) == x(t)
+            x(1) → $w
+        end),
+        @thrown(@def $w ∈ R, state),
+        @thrown(@def x = ($w, b) ∈ R², state),
+        @thrown(@def x ∈ R, $w),
+        @thrown(@def $w, remove),
+        @thrown(@def $w = 2),
+    )
+        @test e isa ParsingError
+        @test occursin("cannot be the interpolation `\$w`", only(e.issues).reason)
+        @test !occursin("##", sprint(showerror, e))
+    end
+end
+
+@testset "only the slices of the problem are views" begin
+    A = [3.0 1.0; 4.0 2.0]
+    first_vector(y::Vector{Float64}) = (y .*= 2; y[1])
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R³, state
+        u ∈ R, control
+        ẋ(t) == [first_vector(A[1:2, 1]), maximum(sort!(x(t)[[3, 1]])), u(t)[end]]
+        sum(x(t)[2:end]) + sum(x[1:2](t)) + x(t)[1:3][end] ≤ 1, c
+        ∫(u(t)^2) → min
+    end
+    @test dyn(ocp, 0.0, [5.0, 6.0, 7.0], 2.0, nothing) == [6.0, 7.0, 2.0]
+    @test A == [3.0 1.0; 4.0 2.0]
+    @test con(ocp, :c, 0.0, [5.0, 6.0, 7.0], 2.0, nothing) == [31.0]
+    f! = OptimalControlModels.block_function(path_constraints_nl(ocp))
+    r, x = zeros(1), [5.0, 6.0, 7.0]
+    alloc_path(f!, r, 0.0, x, 2.0, nothing)
+    @test alloc_path(f!, r, 0.0, x, 2.0, nothing) == 0
+end
+
 @testset "replace and remove in a block" begin
     pre = PreModel()
     constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=0; nothing), ub=1, label=:c)

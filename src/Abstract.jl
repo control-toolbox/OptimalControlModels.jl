@@ -210,12 +210,13 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         s.role === role || continue
         _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
     end
+    _check_aliases!(failures, stmts, NameTable(pre))
     # names are missing after a wrong declaration: the other statements would fail for it
     length(failures) == failed || _throw(failures)
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
     tab = NameTable(pre)
     for s in stmts
-        (s.role === :invalid || s.role in ORDER) && continue
+        (s.role in (:invalid, :alias) || s.role in ORDER) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
     end
     isempty(failures) || _throw(failures)
@@ -230,6 +231,19 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     end
     _time_dependence!(pre, any(((_, d),) -> :time in d.uses, declared))
     return pre
+end
+
+# An alias is replaced before the names are known: with a name of the problem, it would
+# hide it everywhere (`tf = 2`, written for `tf == 2`).
+function _check_aliases!(failures, stmts, tab::NameTable)
+    for s in stmts
+        (s.role === :alias && haskey(tab.names, s.name)) || continue
+        what, i = tab.names[s.name]
+        reason = "`$(s.name)` is $(i == 0 ? "" : "a component of ")the $what: an alias cannot have its name"
+        suggestion = "an equation is written with `==`; otherwise, rename the alias"
+        push!(failures, Failure(s, ResolutionFailure(reason, suggestion)))
+    end
+    return nothing
 end
 
 function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
