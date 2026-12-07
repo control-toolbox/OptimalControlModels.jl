@@ -235,6 +235,7 @@ function _tidy(s)
     return replace(
         s,
         "var\"end\"" => "end",
+        "var\"begin\"" => "begin",
         r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
         " ^ " => "^",
@@ -698,7 +699,7 @@ _indexable(x) = :($(_ref(:indexable))($x))
 # The indexing of `x`, already walked. A slice of a value of the problem is a view; what
 # belongs to the user is indexed as in Julia, with a copy.
 function _index(c::Capture, x, idx)
-    is_choice = x isa Expr && x.head === :if && _is_value(x.args[3])
+    is_choice = x isa Expr && x.head === :if && _is_value(x.args[end])
     is_choice || return _is_value(x) ? _slice(x, idx) : Expr(:ref, x, idx...)
     return Expr(:if, x.args[1], Expr(:ref, x.args[2], idx...), _slice(x.args[3], idx))
 end
@@ -880,7 +881,8 @@ _show_interpolated(r::Reader, e) = e
 function _show_interpolated(r::Reader, s::String)
     for (g, x) in r.interpolated
         shown = text(Expr(:$, x))
-        s = replace(s, "var\"$g\"" => shown, string(g) => shown)
+        # not the beginning of a longer generated name
+        s = replace(s, "var\"$g\"" => shown, Regex("\\Q$g\\E(?!\\d)") => shown)
     end
     return s
 end
@@ -960,11 +962,7 @@ function statement_code(e, mod::Module, line::LineNumberNode)
     for (a, s, l) in aliases
         attempt(s, l) do
             r.aliases[a] = _expand_alias(written, a, Symbol[])
-            e = _strip(s)
-            none = Symbol[]
-            return push!(
-                stmts, Statement(:alias, a, none, Any[], nothing, nothing, false, e, e, l)
-            )
+            return push!(stmts, _alias_statement(a, _strip(s), l))
         end
     end
     for (x, s, l) in others
@@ -1002,6 +1000,10 @@ function _flatten!(out, e, line)
         push!(out, (e, line))
     end
     return line
+end
+
+function _alias_statement(a, e, l)
+    return Statement(:alias, a, Symbol[], Any[], nothing, nothing, false, e, e, l)
 end
 
 function _invalid(r::Reader, s, l, err)

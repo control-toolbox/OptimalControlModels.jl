@@ -569,12 +569,15 @@ end
         e(t) ≤ 1, twice
         (x₁ + t * u)(t) ≤ 1, now
         (x₁^2 + tf)(tf) ≤ 1, final
+        d = x₁ - x₁(0)
+        d(tf) ≤ 1, increase
         ẋ(t) == [x₁(t) * (1 - x₁(t) / K), u(t)]
         tf → min
     end
     @test con(ocp, :twice, 0.5, [3.0, 4.0], 2.0, 7.0) == [9.0]
     @test con(ocp, :now, 0.5, [3.0, 4.0], 2.0, 7.0) == [4.0]
     @test con(ocp, :final, [1.0, 2.0], [3.0, 4.0], 7.0) == [16.0]
+    @test con(ocp, :increase, [1.0, 2.0], [3.0, 4.0], 7.0) == [2.0]
     @test dyn(ocp, 0.0, [5.0, 0.0], 0.0, 1.0) == [2.5, 0.0]
 end
 
@@ -668,12 +671,19 @@ end
         t ∈ [0, 1], time
         x ∈ R³, state
         u ∈ R, control
-        ẋ(t) == [first_vector(A[1:2, 1]), maximum(sort!(x(t)[[3, 1]])), u(t)[end]]
-        sum(x(t)[2:end]) + sum(x[1:2](t)) + x(t)[1:3][end] ≤ 1, c
+        ẋ(t) == [first_vector(A[1:2, 1]), maximum(x(t)[[3, 1]]), u(t)[end]]
+        sum(x(t)[2:end]) + sum(x[begin:2](t)) + x(t)[1:3][end] ≤ 1, c
         ∫(u(t)^2) → min
     end
     @test dyn(ocp, 0.0, [5.0, 6.0, 7.0], 2.0, nothing) == [6.0, 7.0, 2.0]
     @test A == [3.0 1.0; 4.0 2.0]
+    # an `if` of the user is not the choice made for a name
+    ocp2 = @update ocp (
+        if A[1] > 0
+            A
+        end
+    )[2] * x₁(t) ≤ 1, d
+    @test con(ocp2, :d, 0.0, [5.0, 6.0, 7.0], 2.0, nothing) == [20.0]
     @test con(ocp, :c, 0.0, [5.0, 6.0, 7.0], 2.0, nothing) == [31.0]
     f! = OptimalControlModels.block_function(path_constraints_nl(ocp))
     r, x = zeros(1), [5.0, 6.0, 7.0]

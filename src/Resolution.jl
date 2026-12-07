@@ -139,14 +139,17 @@ function _resolve!(r::Resolved, tab, range)
     return nothing
 end
 
-# `(e)(a)` is the formula `e` at the time `a` only if `e` has a state or a control, all of
-# them at `a`: otherwise `a` would be ignored, and `x(t)(1 - x(t))` is a product for who
-# writes it
+# `(e)(a)` is the formula `e` at the time `a` only if a state or a control of `e` takes its
+# time from `a`, or if they are all at `a` already: otherwise `a` would be ignored, and
+# `x(t)(1 - x(t))` is a product for who writes it
 function _check_group(r::Resolved, tab, s::Site)
     instants = Set{Symbol}()
     for m in s.members
         i = _instant_of(r.selectors[m])
-        isnothing(i) || push!(instants, i)
+        isnothing(i) && continue
+        site = r.captured.sites[m]
+        site.kind === :member && site.arg == s.arg && return nothing
+        push!(instants, i)
     end
     at = _instant(tab, r.captured, s)
     length(instants) == 1 && only(instants) === at && return nothing
