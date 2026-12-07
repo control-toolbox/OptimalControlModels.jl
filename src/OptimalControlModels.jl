@@ -24,6 +24,7 @@ include("Models.jl")
 include("Editing.jl")
 include("Syntax.jl")
 include("Resolution.jl")
+include("Definitions.jl")
 include("Abstract.jl")
 include("Display.jl")
 include("TestKit.jl")
@@ -39,6 +40,7 @@ using .Constraints
 using .Models
 using .Editing
 using .Abstract
+using .Definitions: StatementRecord, StatementDefinition, statements
 using .Display
 using .Display:
     show_math,
@@ -56,7 +58,7 @@ using .Display:
 
 # User API
 export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, ParsingError
-export @def
+export @def, @update, @update!
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
@@ -156,8 +158,9 @@ dynamics_issues
 MayerTerm, LagrangeTerm, ObjectiveFunction, find_term, has_term,
 terms
 @compat public is_declared, declared_names, argument
-@compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition
-@compat public Constraints, Models, Editing, Syntax, Resolution, Abstract, Display, TestKit
+@compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition, StatementDefinition,
+StatementRecord, statements, current_definition
+@compat public Constraints, Models, Editing, Syntax, Resolution, Definitions, Abstract, Display, TestKit
 @compat public show_math,
 term_text,
 declaration_text,

@@ -12,6 +12,7 @@ using ..Times
 using ..Dynamics
 using ..Objective
 
+export current_definition
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!,
     state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
@@ -295,6 +296,15 @@ function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
     setfield!(pre, what, a)
     return nothing
 end
+
+"""
+    current_definition(d, pre)
+
+What the definition `d` still says of the pre-model `pre`: read by the getters, and stored
+by `build`. By default, `d` itself; a definition type that can tell which of its parts are
+obsolete adds a method.
+"""
+current_definition(d::AbstractDefinition, pre) = d
 
 # ---------------------------------------------------------------------------------------
 # Setters

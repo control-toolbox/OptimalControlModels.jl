@@ -1,5 +1,5 @@
 """
-Abstract syntax: the macro `@def`. The statements of a block are resolved against a
+Abstract syntax: the macros `@def`, `@update` and `@update!`. The statements of a block are resolved against a
 pre-model, then applied with the setters of the functional API only.
 """
 module Abstract
@@ -7,6 +7,7 @@ module Abstract
 using DocStringExtensions
 using ..Basics
 using ..Arguments
+using ..Dynamics
 using ..PreModels
 using ..Constraints
 using ..Models
@@ -15,8 +16,9 @@ using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
 using ..Resolution: _fail
+using ..Definitions: record!, all_formulas_known, depends_on_time
 
-export @def
+export @def, @update, @update!
 
 # ---------------------------------------------------------------------------------------
 # Macros
@@ -52,8 +54,91 @@ function _code(f, e, mod, source, args...)
     return esc(Expr(:call, f, args..., statement_code(e, mod, source)))
 end
 
+"""
+    @update ocp statement
+    @update ocp begin
+        statements
+    end
+
+A new model: `ocp` with the statements applied. `ocp` is unchanged.
+
+```julia
+ocp2 = @update ocp begin
+    u(t) ≤ 2, u_box, replace        # the constraint u_box is declared again
+    start, remove                   # the constraint start is removed
+    q(t) + v(t)^2 ≤ 1               # a new constraint
+end
+```
+
+A statement adds something new. With the last word `replace`, it declares again something
+that exists; a constraint is then found by its label. `label, remove` removes a constraint,
+`u, remove` the control or the variable of this name. The names are those of the model.
+"""
+macro update(ocp, e)
+    return _code(GlobalRef(Abstract, :update), e, __module__, __source__, ocp)
+end
+
+"""
+    @update! pre statement
+    @update! pre begin
+        statements
+    end
+
+Apply the statements to the pre-model `pre`, as the setters do; see `@update` for `replace`
+and `remove`. If a statement fails, `pre` is unchanged.
+
+```julia
+pre = PreModel()
+@update! pre begin
+    t ∈ [0, 1], time
+    x ∈ R², state
+    u ∈ R, control
+end
+@update! pre ẋ(t) == [x₂(t), u(t)]
+@update! pre ∫(u(t)^2) → min
+```
+"""
+macro update!(pre, e)
+    return _code(GlobalRef(Abstract, :update!), e, __module__, __source__, pre)
+end
+
 "The model defined by the statements."
-define(stmts::Vector{Statement}) = build(apply!(PreModel(), stmts))
+function define(stmts::Vector{Statement})
+    pre = apply!(PreModel(), stmts)
+    # without any formula, `build` reports what is missing, not the time dependence
+    is_declared(pre, :time_dependence) || time_dependence!(pre; autonomous=true)
+    return build(pre)
+end
+
+"A new model, with the statements applied."
+update(ocp::Model, stmts::Vector{Statement}) = rebuild(pre -> apply!(pre, stmts), ocp)
+function update(x, stmts::Vector{Statement})
+    return throw(
+        IncorrectArgument(
+            "`@update` applies to a model, not to a $(nameof(typeof(x)))";
+            suggestion=x isa PreModel ? "use `@update!`" : "",
+            context="@update",
+        ),
+    )
+end
+
+"Apply the statements to the pre-model, or leave it unchanged when one of them fails."
+function update!(pre::PreModel, stmts::Vector{Statement})
+    new = apply!(copy(pre), stmts)
+    for f in fieldnames(PreModel)
+        setfield!(pre, f, getfield(new, f))
+    end
+    return nothing
+end
+function update!(x, stmts::Vector{Statement})
+    return throw(
+        IncorrectArgument(
+            "`@update!` applies to a pre-model, not to a $(nameof(typeof(x)))";
+            suggestion=x isa Model ? "use `@update`, which returns a new model" : "",
+            context="@update!",
+        ),
+    )
+end
 
 # ---------------------------------------------------------------------------------------
 # Application
@@ -100,6 +185,14 @@ function _attempt(f, failures, s::Statement)
     return nothing
 end
 
+"What a statement declared: the item, its formulas and what they use."
+struct Declared
+    item::Tuple
+    formulas::Vector{Pair{Symbol,Any}}
+    uses::Set{Symbol}
+end
+Declared(item) = Declared(item, Pair{Symbol,Any}[], Set{Symbol}())
+
 """
 $(TYPEDSIGNATURES)
 
@@ -108,29 +201,51 @@ once; `pre` is then partly changed, so that the caller works on a copy.
 """
 function apply!(pre::PreModel, stmts::Vector{Statement})
     failures = Failure[]
+    declared = Tuple{Statement,Declared}[]
     for s in stmts
         s.role === :invalid && push!(failures, Failure(s, ResolutionFailure(s.parts...)))
     end
     failed = length(failures)
     for role in ORDER, s in stmts
         s.role === role || continue
-        _attempt(() -> apply_statement!(Val(role), pre, s, NameTable(pre)), failures, s)
+        _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
     end
     # names are missing after a wrong declaration: the other statements would fail for it
     length(failures) == failed || _throw(failures)
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
     tab = NameTable(pre)
-    timed = false
     for s in stmts
         (s.role === :invalid || s.role in ORDER) && continue
-        _attempt(failures, s) do
-            return timed |= apply_statement!(Val(s.role), pre, s, tab)
-        end
+        _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
     end
     isempty(failures) || _throw(failures)
-    time_dependence!(pre; autonomous=(!timed), replace=true)
+    # recorded once the block is applied: the names have their final meaning
+    tab = NameTable(pre)
+    for (s, d) in declared
+        record!(pre, s, d.item, d.formulas, d.uses, tab)
+    end
+    _time_dependence!(pre, any(((_, d),) -> :time in d.uses, declared))
     return pre
 end
+
+function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
+    d = apply_statement!(Val(s.role), pre, s, tab)
+    isnothing(d) || push!(declared, (s, d))         # nothing: something was removed
+    return nothing
+end
+
+# When every function of the problem comes from a statement, the time dependence is known.
+# Otherwise, a statement with the time makes the problem non-autonomous, and nothing here
+# makes it autonomous.
+function _time_dependence!(pre::PreModel, timed::Bool)
+    if all_formulas_known(pre)
+        time_dependence!(pre; autonomous=(!depends_on_time(pre)), replace=true)
+    elseif timed
+        time_dependence!(pre; autonomous=false, replace=true)
+    end
+    return nothing
+end
+
 
 # a statement with an error of syntax that was meant as a declaration
 function _may_declare(s::Statement)
@@ -149,8 +264,8 @@ end
 """
     apply_statement!(Val(role), pre, s, tab)
 
-Apply the statement `s` of the given role to `pre`, whose names are in `tab`. For a
-formula, returns whether it depends on the time explicitly.
+Apply the statement `s` of the given role to `pre`, whose names are in `tab`. Returns what
+it `Declared`, or `nothing` when it removed something.
 """
 function apply_statement! end
 
@@ -158,14 +273,16 @@ for (role, setter) in ((:variable, :variable!), (:state, :state!), (:control, :c
     @eval function apply_statement!(::Val{$(QuoteNode(role))}, pre, s::Statement, tab)
         n = constant(resolve(tab, s.parts[1]), "the dimension")
         comps = isempty(s.components) ? nothing : string.(s.components)
-        return $setter(pre, n, s.name, comps; replace=s.replace)
+        $setter(pre, n, s.name, comps; replace=s.replace)
+        return Declared(($(QuoteNode(role)),))
     end
 end
 
 function apply_statement!(::Val{:time}, pre::PreModel, s::Statement, tab::NameTable)
     t0, ind0 = time_bound(tab, resolve(tab, s.parts[1]))
     tf, indf = time_bound(tab, resolve(tab, s.parts[2]))
-    return time!(pre; t0, tf, ind0, indf, time_name=s.name, replace=s.replace)
+    time!(pre; t0, tf, ind0, indf, time_name=s.name, replace=s.replace)
+    return Declared((:time,))
 end
 
 function apply_statement!(::Val{:remove}, pre::PreModel, s::Statement, tab::NameTable)
@@ -196,6 +313,7 @@ end
 # --- dynamics --------------------------------------------------------------------------
 
 _is_timed(r::Resolved) = :time in r.uses
+_formula(r::Resolved) = r.captured.expr
 
 function _no_endpoint(r::Resolved, what)
     isdisjoint(r.uses, (:initial, :final)) ||
@@ -234,10 +352,12 @@ function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
     f! = PathFunction(r, statement_text(s.source))
     if isnothing(ref.rg)
         dynamics!(pre, f!; replace=s.replace)
+        item = (:dynamics,)
     else
         dynamics!(pre, ref.rg, f!; replace=s.replace)
+        item = (:dynamics, Dynamics._rows(ref.rg))
     end
-    return _is_timed(r)
+    return Declared(item, [:f => _formula(r)], r.uses)
 end
 
 # the number of values, when the expression shows it
@@ -269,7 +389,8 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     for c in (mayer, lagrange)
         isnothing(c) || !c.literal || _fail("the cost `$(text(c.expr))` is not a scalar")
     end
-    timed = false
+    formulas = Pair{Symbol,Any}[]
+    uses = Set{Symbol}()
     g = f0 = nothing
     if !isnothing(mayer)
         r = resolve(tab, mayer)
@@ -278,15 +399,18 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
             suggestion="write `∫(…)`, or the state at the initial or final time",
         )
         g = EndpointValue(r, txt)
+        push!(formulas, :mayer => _formula(r))
+        union!(uses, r.uses)
     end
     if !isnothing(lagrange)
         r = resolve(tab, lagrange)
         _no_endpoint(r, "an integral")
-        timed = _is_timed(r)
         f0 = PathValue(r, txt)
+        push!(formulas, :lagrange => _formula(r))
+        union!(uses, r.uses)
     end
     objective!(pre, s.name; mayer=g, lagrange=f0, replace=s.replace)
-    return timed
+    return Declared((:objective,), formulas, uses)
 end
 
 # --- constraints -----------------------------------------------------------------------
@@ -355,15 +479,15 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     else
         :boundary, (; f=EndpointFunction(e, statement_text(s.source)), lb, ub)
     end
-    _declare!(pre, s, kind, kw)
-    return _is_timed(e)
+    label = _declare!(pre, s, kind, kw)
+    return Declared((:constraint, label), [:f => _formula(e)], e.uses)
 end
 
-# not specialised on `kw`, which holds a function of its own for each statement
+# returns the label; not specialised on `kw`, which holds a function of its own for each statement
 function _declare!(pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple))
     s.replace && return _redeclare!(pre, s, kind, kw)
     constraint!(pre, kind; label=s.label, kw...)
-    return nothing
+    return last(constraint_labels(pre))
 end
 
 function _redeclare!(
@@ -381,7 +505,7 @@ function _redeclare!(
     else
         update_constraint!(pre, l; kw...)       # the position is kept
     end
-    return nothing
+    return l
 end
 
 # What does not depend on the statements is compiled with the package.
