@@ -5,6 +5,7 @@ pre-model, then applied with the setters of the functional API only.
 module Abstract
 
 using DocStringExtensions
+using Unicode: Unicode
 using ..Basics
 using ..Arguments
 using ..Dynamics
@@ -15,8 +16,8 @@ using ..Editing
 using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
-using ..Resolution: _fail
-using ..Definitions: StatementDefinition, record!
+using ..Resolution: _fail, _time_name
+using ..Definitions: StatementDefinition, record!, _symbols!
 
 export @def, @update, @update!
 
@@ -49,6 +50,18 @@ understood is reported in a `ParsingError`, with all the others.
 macro def(e)
     return _code(GlobalRef(Abstract, :define), e, __module__, __source__)
 end
+macro def(args...)
+    named = length(args) ≥ 2 && args[1] isa Symbol
+    x = named ? "$(args[1]) = @def begin … end" : "@def begin … end"
+    return _misuse("`@def` takes one block", "write `$x`", __source__)
+end
+
+# an error of OCM, thrown when the code is run, as those of the statements
+function _misuse(reason, suggestion, source)
+    context = string(source.file, ":", source.line)
+    issue = Issue(reason; suggestion, context)
+    return :(throw($(ParsingError([issue]))))
+end
 
 function _code(f, e, mod, source, args...)
     return esc(Expr(:call, f, args..., statement_code(e, mod, source)))
@@ -77,6 +90,10 @@ that exists; a constraint is then found by its label. `label, remove` removes a 
 macro update(ocp, e)
     return _code(GlobalRef(Abstract, :update), e, __module__, __source__, ocp)
 end
+macro update(args...)
+    reason = "`@update` takes a model, and a statement or a block"
+    return _misuse(reason, "write `@update ocp begin … end`", __source__)
+end
 
 """
     @update! pre statement
@@ -101,13 +118,31 @@ end
 macro update!(pre, e)
     return _code(GlobalRef(Abstract, :update!), e, __module__, __source__, pre)
 end
+macro update!(args...)
+    reason = "`@update!` takes a pre-model, and a statement or a block"
+    return _misuse(reason, "write `@update! pre begin … end`", __source__)
+end
 
 "The model defined by the statements."
 function define(stmts::Vector{Statement})
     pre = apply!(PreModel(), stmts)
     # without any formula, `build` reports what is missing, not the time dependence
     isnothing(time_dependence(pre)) && time_dependence!(pre; autonomous=true)
+    issues = validate(pre)
+    isempty(issues) || throw(InconsistentModel(map(_in_statements, issues)))
     return build(pre)
+end
+
+# what is missing in a block is a statement, not a call
+const MISSING = Dict(
+    "call time!" => "add `t ∈ [t0, tf], time`",
+    "call state!" => "add `x ∈ R^n, state`",
+    "call dynamics!" => "add `ẋ(t) == …`",
+    "call objective!" => "add `… → min`",
+)
+function _in_statements(i::Issue)
+    suggestion = get(MISSING, i.suggestion, i.suggestion)
+    return Issue(i.reason; suggestion, context=i.context)
 end
 
 "A new model, with the statements applied."
@@ -159,7 +194,13 @@ end
 
 function _issue(f::Failure)
     e = f.error
-    return Issue(e.reason; suggestion=e.suggestion, context=_where(f.statement))
+    return Issue(e.reason; suggestion=_suggestion(e), context=_where(f.statement))
+end
+
+# the setters suggest their keyword; in a block, it is a word
+function _suggestion(e)
+    occursin(r"^call .*with replace=true", e.suggestion) || return e.suggestion
+    return "to replace it, end the statement with `, replace`"
 end
 
 # One exception of a setter keeps its type; otherwise, everything is in a `ParsingError`.
@@ -169,7 +210,7 @@ function _throw(failures)
         (; statement, error) = only(failures)
         if error isa Union{IncorrectArgument,PreconditionError}
             context = string(error.context, ", in ", _where(statement))
-            throw(typeof(error)(error.reason, error.suggestion, context))
+            throw(typeof(error)(error.reason, _suggestion(error), context))
         end
     end
     return throw(ParsingError(map(_issue, failures)))
@@ -179,7 +220,11 @@ function _attempt(f, failures, s::Statement)
     try
         f()
     catch e
-        e isa Union{ResolutionFailure,IncorrectArgument,PreconditionError} || rethrow()
+        e isa InterruptException && rethrow()
+        if !(e isa Union{ResolutionFailure,IncorrectArgument,PreconditionError})
+            # a value that a setter does not take
+            e = ResolutionFailure("not accepted: $(sprint(showerror, e))", "")
+        end
         push!(failures, Failure(s, e))
     end
     return nothing
@@ -190,8 +235,9 @@ struct Declared
     item::Tuple
     formulas::Vector{Pair{Symbol,Any}}
     uses::Set{Symbol}
+    undefined::Set{Symbol}
 end
-Declared(item) = Declared(item, Pair{Symbol,Any}[], Set{Symbol}())
+Declared(item) = Declared(item, Pair{Symbol,Any}[], Set{Symbol}(), Set{Symbol}())
 
 """
 $(TYPEDSIGNATURES)
@@ -229,14 +275,32 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     for (s, d) in declared
         record!(pre, s, d.item, d.formulas, d.uses, tab)
     end
+    _warn_undefined(declared)
     return pre
+end
+
+# A name that is not one of the problem is one of the user, read when the function is
+# called. It can be defined after the block; most often, it is a misspelling.
+function _warn_undefined(declared)
+    for (s, d) in declared, n in sort!(collect(d.undefined))
+        @warn "`$n` is not a name of the problem, and is not defined" statement = _where(s)
+    end
+    return nothing
 end
 
 # An alias is replaced before the names are known: with a name of the problem, it would
 # hide it everywhere (`tf = 2`, written for `tf == 2`).
 function _check_aliases!(failures, stmts, tab::NameTable)
+    no_dynamics = !any(s -> s.role === :equation && !isnothing(s.derivative), stmts)
     for s in stmts
-        (s.role === :alias && haskey(tab.names, s.name)) || continue
+        s.role === :alias || continue
+        if no_dynamics && _is_state(tab, Syntax.undotted(s.name))
+            reason = "`=` defines an alias, and the dynamics is an equation"
+            suggestion = "write `$(s.name)($(_time_name(tab))) == …`"
+            push!(failures, Failure(s, ResolutionFailure(reason, suggestion)))
+            continue
+        end
+        haskey(tab.names, s.name) || continue
         what, i = tab.names[s.name]
         reason = "`$(s.name)` is $(i == 0 ? "" : "a component of ")the $what: an alias cannot have its name"
         suggestion = "an equation is written with `==`; otherwise, rename the alias"
@@ -244,6 +308,8 @@ function _check_aliases!(failures, stmts, tab::NameTable)
     end
     return nothing
 end
+
+_is_state(tab::NameTable, n) = get(tab.names, n, (:none, 0)) == (:state, 0)
 
 function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
     d = apply_statement!(Val(s.role), pre, s, tab)
@@ -276,6 +342,9 @@ function apply_statement! end
 for (role, setter) in ((:variable, :variable!), (:state, :state!), (:control, :control!))
     @eval function apply_statement!(::Val{$(QuoteNode(role))}, pre, s::Statement, tab)
         n = constant(resolve(tab, s.parts[1]), "the dimension")
+        n isa Integer || _fail(
+            "the dimension `$(text(s.parts[1].expr))` is `$(repr(n))`, not an integer"
+        )
         comps = isempty(s.components) ? nothing : string.(s.components)
         $setter(pre, n, s.name, comps; replace=s.replace)
         return Declared(($(QuoteNode(role)),))
@@ -346,10 +415,41 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
         x = d.target.sites[1].name
         _fail("`$x` is not the state, nor one of its components")
     end
+    _check_derivatives(tab, s.parts[1].expr, s.parts[2].expr)
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
     e, b = _sides(tab, left, right, "==")
-    v = constant(b, "the value")
+    v = _bound(b, "the value")
     return _constraint!(pre, s, tab, e, v, v)
+end
+
+# derivatives written in a way that is not that of the syntax
+function _check_derivatives(tab::NameTable, left, right)
+    t = _time_name(tab)
+    for (e, side) in ((left, :left), (right, :right))
+        x = _derived_state(tab, e)
+        isnothing(x) && continue
+        # `ẋ(t)` for the state, `∂(q)(t)` for a component
+        d = _is_state(tab, x) ? Unicode.normalize("$x\u0307") : "∂($x)"
+        form = "$d($t) == …"
+        side === :right && _fail(
+            "the derivative `$(text(e))` is on the right";
+            suggestion="write `$form`, with the derivative on the left",
+        )
+        _fail("`$(text(e))` is not how the dynamics is written"; suggestion="write `$form`")
+    end
+    return nothing
+end
+
+# the state, or its component, derived in `ẋ`, `ẋ(t)`, `ẍ(t)`, `x'(t)`, `∂x(t)`
+function _derived_state(tab::NameTable, e)
+    f = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
+    x = if f isa Symbol
+        haskey(tab.names, f) ? nothing : Syntax.underived(f)
+    elseif f isa Expr && f.head === Symbol("'") && f !== e
+        f.args[1]
+    end
+    x isa Symbol || return nothing
+    return get(tab.names, x, (:none, 0))[1] === :state ? x : nothing
 end
 
 _is_now(tab, d::Derivative) = get(tab.names, d.target.sites[1].arg, (:none, 0))[1] === :time
@@ -368,12 +468,13 @@ function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
         dynamics!(pre, ref.rg, f!; replace=s.replace)
         item = (:dynamics, Dynamics._rows(ref.rg))
     end
-    return Declared(item, [:f => _formula(r)], r.uses)
+    return Declared(item, [:f => _formula(r)], r.uses, r.undefined)
 end
 
 # the number of values, when the expression shows it
 function _shown_length(r::Resolved, tab)
     r.captured.literal && return length(r.captured.expr.args)
+    r.captured.expr isa Number && return 1
     ref = reference(tab, r)
     return isnothing(ref) ? nothing : reference_length(ref)
 end
@@ -401,7 +502,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
         isnothing(c) || !c.literal || _fail("the cost `$(text(c.expr))` is not a scalar")
     end
     formulas = Pair{Symbol,Any}[]
-    uses = Set{Symbol}()
+    uses, undefined = Set{Symbol}(), Set{Symbol}()
     g = f0 = nothing
     if !isnothing(mayer)
         r = resolve(tab, mayer)
@@ -412,6 +513,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
         g = EndpointValue(r, txt)
         push!(formulas, :mayer => _formula(r))
         union!(uses, r.uses)
+        union!(undefined, r.undefined)
     end
     if !isnothing(lagrange)
         r = resolve(tab, lagrange)
@@ -419,9 +521,10 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
         f0 = PathValue(r, txt)
         push!(formulas, :lagrange => _formula(r))
         union!(uses, r.uses)
+        union!(undefined, r.undefined)
     end
     objective!(pre, s.name; mayer=g, lagrange=f0, replace=s.replace)
-    return Declared((:objective,), formulas, uses)
+    return Declared((:objective,), formulas, uses, undefined)
 end
 
 # --- constraints -----------------------------------------------------------------------
@@ -448,6 +551,12 @@ end
 # the side with the problem, and the constant one
 function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     if is_of_problem(a) && is_of_problem(b)
+        for n in union(a.undefined, b.undefined)
+            _fail(
+                "both sides depend on the problem, and `$n` is not defined";
+                suggestion="check the name `$n`",
+            )
+        end
         x = _difference(tab, a, b, op)
         _fail(
             "both sides depend on the problem";
@@ -483,18 +592,26 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
             s,
             tab,
             e,
-            constant(lower, "the lower bound"),
-            constant(upper, "the upper bound"),
+            _bound(lower, "the lower bound"),
+            _bound(upper, "the upper bound"),
         )
     end
     a, b = rs
     e, c = _sides(tab, a, b, "≤")
-    v = constant(c, "the bound")
+    v = _bound(c, "the bound")
     return if e === a
         _constraint!(pre, s, tab, e, nothing, v)
     else
         _constraint!(pre, s, tab, e, v, nothing)
     end
+end
+
+function _bound(r::Resolved, what)
+    v = constant(r, what)
+    (v isa Real || (v isa AbstractVector && all(a -> a isa Real, v))) || _fail(
+        "$what `$(text(r.captured.expr))` is a `$(typeof(v))`, not a number nor a vector of numbers",
+    )
+    return v
 end
 
 const BOXES = (:state, :control, :variable)
@@ -522,13 +639,23 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
         :path, (; f=PathFunction(e, statement_text(s.source)), lb, ub)
     elseif _is_timed(e)
         _fail(
-            "`$(text(e.captured.expr))` depends on the time only, not on the state nor on the control",
+            "`$(text(e.captured.expr))` depends on the time only, not on the state nor on the control";
+            suggestion=_hidden(tab, e.captured.expr),
         )
     else
         :boundary, (; f=EndpointFunction(e, statement_text(s.source)), lb, ub)
     end
     label = _declare!(pre, s, kind, kw)
-    return Declared((:constraint, label), [:f => _formula(e)], e.uses)
+    return Declared((:constraint, label), [:f => _formula(e)], e.uses, e.undefined)
+end
+
+# a local name with the name of a state or of a control: `sum(q(t) for q in 1:2)`
+function _hidden(tab::NameTable, e)
+    for n in sort!(collect(_symbols!(Set{Symbol}(), e)))
+        get(tab.names, n, (:none, 0))[1] in (:state, :control) &&
+            return "`$n` is a local name here, not the one of the problem: rename it"
+    end
+    return ""
 end
 
 # returns the label; not specialised on `kw`, which holds a function of its own for each statement
@@ -558,7 +685,9 @@ end
 
 # What does not depend on the statements is compiled with the package.
 precompile(statement_code, (Expr, Module, LineNumberNode))
-precompile(Syntax.bind, (Vector{Statement}, Core.SimpleVector))
+precompile(
+    Syntax.bind, (Vector{Statement}, Core.SimpleVector, Vector{Symbol}, Core.SimpleVector)
+)
 precompile(define, (Vector{Statement},))
 precompile(apply!, (PreModel, Vector{Statement}))
 precompile(NameTable, (PreModel,))
