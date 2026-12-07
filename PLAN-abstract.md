@@ -193,7 +193,7 @@ ocp = build(pre)
 3. **Removing**: `label, remove`; also `u, remove` for the control or the variable. If a label and an argument have the same name, the statement is an error that gives the function to call.
 4. The words `replace` and `remove` can therefore not be labels in a block.
 5. **All or nothing.** The block is applied to a copy, and the pre-model changes only if every statement succeeds.
-6. **Time dependence.** If every formula of the problem is known, it is computed again. Otherwise (some functions come from the functional API), a statement that contains `t` makes the problem non-autonomous, and nothing makes it autonomous except `time_dependence!`.
+6. **Time dependence.** A statement that contains `t` makes the problem non-autonomous. Otherwise, what `time_dependence!` declares is kept; without it, the problem is autonomous if every function that has the time among its arguments comes from a statement. It is read from the functions, so that it holds after any edit (`dev-note.md`, 2026-12-07, R2).
 7. **Both styles mix.** A model written with the functional API can be updated by a block, and the converse. The names are those given to the setters.
 8. **Aliases** are local to their block. A later version could store them; nothing here prevents it.
 
@@ -212,7 +212,7 @@ Today, `definition(ocp)` is one opaque expression, and nothing says whether it s
 
 1. A new definition type, `StatementDefinition <: AbstractDefinition`, holds one *record* per statement: the item it declares (the state, the dynamics of rows 1 to 2, the constraint `:u_box`, …), the expression as written, the expression with its aliases replaced, and the line.
 2. A record is *live* when the item of the model is still the one it created (the same function, or an equal box). So `dynamics!(pre, f!; replace=true)` makes the record of the old dynamics obsolete, without any change in the setters. Getters and display ignore obsolete records, and `build` drops them.
-3. `expression(ocp)` gives a block made of the live records, which defines the same problem again when all the formulas are known.
+3. `expression(ocp)` gives a block made of the live records, which defines the same problem again when every part comes from a statement (`has_complete_definition`).
 4. **Display.** OCM already prints models and pre-models. With a live record, the formula replaces the generic text; without one, nothing changes:
 
 ```text
@@ -225,7 +225,7 @@ Today, `definition(ocp)` is one opaque expression, and nothing says whether it s
 
 ## 8. Reading the formulas
 
-One getter, `statements(ocp)` (public, not exported), returns the live records, each with its item and its expressions. The functions of the model are read with the getters that exist already. Nothing else is added until a use appears.
+One getter, `statements(ocp)` (public, not exported), returns the live records, each with its item and its expressions. The functions of the model are read with the getters that exist already. The predicate `has_complete_definition(ocp)` says whether they define the whole problem (R2, finding 12). Nothing else is added until a use appears: the modules of §10 are not public.
 
 ## 9. Later extensions
 

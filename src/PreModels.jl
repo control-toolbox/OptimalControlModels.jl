@@ -12,7 +12,7 @@ using ..Times
 using ..Dynamics
 using ..Objective
 
-export current_definition, inferred_time_dependence
+export current_definition
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!,
     state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
@@ -306,14 +306,6 @@ by `build`. By default, `d` itself; a definition type that can tell which of its
 obsolete adds a method.
 """
 current_definition(d::AbstractDefinition, pre) = d
-
-"""
-    inferred_time_dependence(d, pre)
-
-The time dependence of the pre-model `pre` known from its definition `d`, or `nothing`: used
-when `time_dependence!` was not called. By default, `nothing`.
-"""
-inferred_time_dependence(d::AbstractDefinition, pre) = nothing
 
 # ---------------------------------------------------------------------------------------
 # Setters
@@ -886,7 +878,10 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Declare whether the problem is autonomous. Required before `build`, with no default.
+Declare whether the problem is autonomous. Required before `build`, with no default, unless
+every function that has the time among its arguments comes from a statement of the abstract
+syntax: it is then inferred. A statement that contains the time makes the problem
+non-autonomous, whatever is declared.
 """
 function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
     _check_once(pre, :time_dependence, replace, "time_dependence!")

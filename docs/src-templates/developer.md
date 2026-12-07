@@ -143,7 +143,8 @@ to `argument!`, after which callbacks take `(t, x, u, v, λ)` and `(x0, xf, v, �
 ## How the abstract syntax works
 
 The macros `@def`, `@update` and `@update!` share four stages. None of them uses `eval`,
-and the last one only calls the setters.
+and only the setters change the problem. The modules of the stages are internal: they are
+described here for who reads the code, and can change in any release.
 
 1. **Syntax**, when the macro is expanded (`OptimalControlModels.Syntax`). Each line becomes
    a `Statement`, plain data, after the aliases are replaced. In a formula, each place where
@@ -154,7 +155,7 @@ and the last one only calls the setters.
    from the pre-model. `resolve` gives each site a selector (the state now, a component of
    the final state, the variable, a name of the user, …), and the set of selectors gives the
    kind of a constraint and the dependence on time.
-3. **Application** (`OptimalControlModels.Abstract`). `apply_statement!(Val(kind), pre, s,
+3. **Application** (`OptimalControlModels.Abstract`). `apply_statement!(Val(role), pre, s,
    tab)` calls the setter. The removals come first, then the declarations, then the rest.
    The errors are collected and thrown together. `@update!` works on a copy, so that an
    error changes nothing.
@@ -162,7 +163,10 @@ and the last one only calls the setters.
    for each statement, with the meaning of its names.
 
 The selectors are types, hence the functions of a model are type-stable, and a vector
-literal does not allocate.
+literal does not allocate. A function made from a statement also says whether it reads the
+time, and for which dimensions it was written: `build` infers the time dependence from the
+functions, and refuses those whose arguments have changed. This stays with the functions
+through every edit.
 
 **Definitions.** The definition of a problem is a subtype of
 `OptimalControlModels.AbstractDefinition`. One that depends on the content of the problem

@@ -287,4 +287,20 @@ an `IncorrectArgument`, so that no callback is left untouched silently.
 """
 function map_functions end
 
+# What a callback says of itself. A function given by hand says nothing; those made from the
+# statements of the abstract syntax add methods, so that what is known of them stays with
+# them through every edit.
+
+"Whether the callback `f` depends explicitly on the time, or `nothing` when it is not known."
+reads_time(@nospecialize(f)) = nothing
+
+"""
+    obsolete_reason(f, dims; rows)
+
+Why the callback `f` no longer fits arguments of dimensions `dims = (state, control,
+variable)` (0 for an absent one), as a string, or `nothing`. With `rows=true`, `f` writes one
+row per component of the state.
+"""
+obsolete_reason(@nospecialize(f), dims; rows::Bool=false) = nothing
+
 end # module

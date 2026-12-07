@@ -40,7 +40,8 @@ using .Constraints
 using .Models
 using .Editing
 using .Abstract
-using .Definitions: StatementRecord, StatementDefinition, statements
+using .Definitions:
+    StatementRecord, StatementDefinition, statements, has_complete_definition
 using .Display
 using .Display:
     show_math,
@@ -165,10 +166,8 @@ StatementDefinition,
 StatementRecord,
 statements,
 current_definition,
-inferred_time_dependence
-@compat public Constraints,
-Models, Editing, Syntax, Resolution, Definitions, Abstract, Display,
-TestKit
+has_complete_definition
+@compat public Constraints, Models, Editing, Display, TestKit
 @compat public show_math,
 term_text,
 declaration_text,

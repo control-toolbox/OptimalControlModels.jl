@@ -151,10 +151,17 @@ end
 4. **All or nothing.** If a statement fails, nothing is changed.
 5. **Names** are those of the model, also when it was written with the functional API or
    elsewhere: `$a` is safe for a value of the user. Aliases are local to their block.
-6. **Time dependence.** When every function of the problem comes from a statement, it is
-   inferred. Otherwise, a statement with the time makes the problem non-autonomous, and
-   `time_dependence!` is needed as with the setters: a function given by hand may depend on
-   the time.
+6. **Time dependence.** A statement that contains the time makes the problem
+   non-autonomous. Otherwise, what `time_dependence!` declares is kept, and without it the
+   problem is autonomous when the dynamics, the integral cost and the path constraints all
+   come from statements. A function given by hand for one of them may depend on the time, and
+   `time_dependence!` is then needed, as with the setters.
+7. **Arguments that change.** When an argument is removed, or declared again with another
+   dimension, the statements that read it have to be declared again in the same block
+   (`…, replace`): the update is refused otherwise. A statement that reads only components
+   that are still there, such as `x₁(t) + x₂(t) ≤ 1`, is kept.
+8. A name that is both a label and an argument cannot be removed with `name, remove`: use
+   `remove_constraint!`, `remove_control!` or `remove_variable!`.
 
 A problem can thus be written in several steps:
 
@@ -177,7 +184,10 @@ The model keeps its statements, with the aliases replaced, and shows their formu
 1. `OptimalControlModels.statements(ocp)` returns one record per statement: the item it
    declares (`item`), the statement as written (`source`) and with the aliases replaced
    (`expanded`), its `line`, and its `formulas`.
-2. `expression(ocp)` is a block made of these statements, which can be given to `@def`.
+2. `expression(ocp)` is a block made of these statements. It defines the whole problem, and
+   can be given to `@def`, when `OptimalControlModels.has_complete_definition(ocp)` is
+   `true`; it is `false` when a part was declared with the functional API, which is then not
+   in the block.
 3. A record is dropped when it no longer holds: its item was removed or declared again with
    the functional API, or one of its names or times has changed. The display then comes
    back to the generic form, `f(t, x(t), u(t))`.

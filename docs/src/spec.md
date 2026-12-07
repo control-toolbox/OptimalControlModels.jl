@@ -184,7 +184,8 @@ The rules are the following.
    `lagrange` is given; both give a Bolza cost.
 6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
    default, so that an autonomous problem is never declared non-autonomous by omission,
-   or the converse ([D2](#Decisions)).
+   or the converse ([D2](#Decisions)). It is not needed when the functions come from
+   statements, which show whether they contain the time ([Updates](abstract.md#Updates)).
 7. **Checks.** A setter checks only what it receives, against what is already declared:
    for example `dynamics!(pre, 2:3, f!)` checks that `2:3` lies in `1:n` for the current
    ``n``. Global consistency (dynamics covering `1:n` after a change of ``n``, free-time
@@ -247,7 +248,8 @@ statement declared: the getters and `build` drop what no longer holds
 `build(pre)` returns a `Model`. It checks the global consistency of the pre-model and
 reports every problem at once, in a single `InconsistentModel` exception. The checks are:
 
-1. `time!`, `state!`, `dynamics!`, `objective!` and `time_dependence!` have been called;
+1. `time!`, `state!`, `dynamics!`, `objective!` and, unless it is inferred from
+   statements, `time_dependence!` have been called;
 2. the pieces of a partial dynamics tile `1:n`;
 3. the free-time indices lie in `1:q`, and a variable is declared when a time is free;
    two free times do not share an index;
@@ -258,7 +260,9 @@ reports every problem at once, in a single `InconsistentModel` exception. The ch
 7. the merged box constraints are not empty;
 8. the issues of each kind (`kind_issues`), in particular those of the kinds of
    extensions;
-9. names are pairwise distinct (see [Names](#Names)).
+9. names are pairwise distinct (see [Names](#Names));
+10. the functions made from statements read arguments that are still there, with the
+    dimensions for which they were written.
 
 Callbacks are not called: their signatures and the size of what they write are not
 checked by `build` (see `TestKit.check_conventions`).
@@ -490,7 +494,8 @@ core code never lists the members of a family.
 3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
 4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.
 5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
-   `ExpressionDefinition` and `StatementDefinition`; `current_definition`.
+   `ExpressionDefinition` and `StatementDefinition`; `current_definition`. The statements of a
+   problem are read with `statements` (`StatementRecord`) and `has_complete_definition`.
 
 ### Constraint-kind interface
 
