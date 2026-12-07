@@ -116,6 +116,70 @@ The cost is a sum of terms. The terms with an integral give the Lagrange cost, t
 the Mayer cost. An integral may have factors, made of constants and of the variable:
 `tf + λ * ∫(u(t)^2) / 2 → min`.
 
+## Updates
+
+`@update ocp` gives a new model, `ocp` being unchanged; `@update! pre` changes a pre-model.
+Both take one statement, or a block.
+
+```@example abstract
+ocp = @def begin
+    t ∈ [0, 1], time
+    x = (q, v) ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0], start
+    -1 ≤ u(t) ≤ 1, u_box
+    ẋ(t) == [v(t), u(t)]
+    ∫(u(t)^2) → min
+end
+
+@update ocp begin
+    -2 ≤ u(t) ≤ 2, u_box, replace
+    start, remove
+    q(t) + v(t) ≤ 1
+end
+```
+
+1. **A statement adds.** If what it declares exists already (the state, the dynamics, the
+   cost, a label), it is an error, as with the setters.
+2. **`…, replace`** declares it again. A constraint is found by its label; it keeps its
+   position, unless its kind changes.
+3. **`label, remove`** removes a constraint; `u, remove` removes the control or the variable
+   of this name. The removals are applied first.
+4. **All or nothing.** If a statement fails, nothing is changed.
+5. **Names** are those of the model, also when it was written with the functional API or
+   elsewhere: `$a` is safe for a value of the user. Aliases are local to their block.
+6. **Time dependence.** When every function of the problem comes from a statement, it is
+   inferred. Otherwise, a statement with the time makes the problem non-autonomous, and
+   `time_dependence!` is needed as with the setters: a function given by hand may depend on
+   the time.
+
+A problem can thus be written in several steps:
+
+```@example abstract
+pre = PreModel()
+@update! pre begin
+    t ∈ [0, 1], time
+    x ∈ R², state
+    u ∈ R, control
+end
+@update! pre ẋ(t) == [x₂(t), u(t)]
+@update! pre ∫(u(t)^2) → min
+build(pre)
+```
+
+## Definition
+
+The model keeps its statements, with the aliases replaced, and shows their formulas.
+
+1. `OptimalControlModels.statements(ocp)` returns one record per statement: the item it
+   declares (`item`), the statement as written (`source`) and with the aliases replaced
+   (`expanded`), its `line`, and its `formulas`.
+2. `expression(ocp)` is a block made of these statements, which can be given to `@def`.
+3. A record is dropped when it no longer holds: its item was removed or declared again with
+   the functional API, or one of its names or times has changed. The display then comes
+   back to the generic form, `f(t, x(t), u(t))`.
+4. An update replaces a definition given with `definition!`, which no longer holds.
+
 ## Functions
 
 A vector literal `[a, b]` is evaluated without allocation. Any other expression has to give

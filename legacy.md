@@ -131,7 +131,7 @@ The text of the messages, of the warnings and of the display also differs.
 
 ## 8. New, or better, in OCM
 
-1. **A model can be edited.** `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` give a new model. In CTModels, the problem is written again.
+1. **A model can be edited.** `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` give a new model. `@update` and `@update!` do the same with statements of the abstract syntax. In CTModels, the problem is written again.
 2. **All the errors at once.** `validate` lists the inconsistencies of a pre-model without building it, and `build` reports all of them, each with a suggestion; CTModels stops at the first one.
 3. **More mistakes are found**: misplaced keywords, constraints without effect, equal indices of free times, infinite times, wrong lengths of the variable (§3, §4).
 4. **The order of the setters is free**, and a declaration can be replaced.
@@ -144,4 +144,5 @@ The text of the messages, of the warnings and of the display also differs.
 11. **A package that reads models can refuse what it does not handle**: `check_supported` lists the members of a model outside its scope, extensions included.
 12. **All the callbacks can be transformed at once**, with `map_functions`.
 13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
-14. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.
+14. **The definition follows the problem.** A problem written with `@def` keeps its statements, and drops those that an edit has made obsolete; `expression(ocp)` gives a block that defines the same problem, and the display shows the formulas. In CTModels, the definition is the block as written, whatever happens next.
+15. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.

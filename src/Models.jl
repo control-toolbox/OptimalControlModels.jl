@@ -149,6 +149,7 @@ succeed). Runs the checks of `build` without building.
 function validate(pre::PreModel)
     issues = Issue[]
     for (w, setter) in _REQUIRED
+        w === :time_dependence && !isnothing(time_dependence(pre)) && continue
         is_declared(pre, w) || push!(
             issues,
             Issue("$w is not declared"; suggestion="call $setter", context="build"),
@@ -234,7 +235,7 @@ constraints are reported by a warning; the editing functions on models (`rebuild
 function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
     isempty(issues) || throw(InconsistentModel(issues))
-    TD = typeof(pre.time_dependence)
+    TD = typeof(time_dependence(pre))
     CD = typeof(_dependence(pre.control, WithControl, ControlFree))
     VD = typeof(_dependence(pre.variable, WithVariable, NoVariable))
     ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
@@ -246,6 +247,7 @@ function build(pre::PreModel; warn::Bool=true)
     # validate succeeded: the required parts are declared
     n = dimension(pre.state::StateArgument)
     dyn_decl = copy(pre.dynamics::AbstractDynamics)
+    def = current_definition(pre.definition, pre)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
     TI, S, C, V, DY = typeof(pre.times),
@@ -253,7 +255,7 @@ function build(pre::PreModel; warn::Bool=true)
     typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
-    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
+    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(def)
     return Model{TD,CD,VD,PD,TI,S,C,V,DY,D,O,CS,DEF,typeof(ext)}(
         pre.time,
         pre.times,
@@ -267,7 +269,7 @@ function build(pre::PreModel; warn::Bool=true)
         blocks,
         _copy_declarations(pre.constraints),
         copy(pre.default_labels),
-        pre.definition,
+        def,
     )
 end
 
@@ -961,7 +963,7 @@ expression.
 expression(::AbstractDefinition) = nothing
 expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
 expression(ocp::Model) = expression(ocp.definition)
-expression(pre::PreModel) = expression(pre.definition)
+expression(pre::PreModel) = expression(definition(pre))
 
 # ---------------------------------------------------------------------------------------
 # Reading a pre-model: the getters of a model, `nothing` for what is not declared
@@ -1014,10 +1016,16 @@ end
 dynamics_declaration(pre::PreModel) = pre.dynamics
 "Objective of the pre-model, or `nothing`."
 objective(pre::PreModel) = pre.objective
-"Time dependence of the pre-model, or `nothing`."
-time_dependence(pre::PreModel) = pre.time_dependence
+"""
+Time dependence of the pre-model: the one declared, otherwise the one inferred from its
+statements when all its functions come from them, otherwise `nothing`.
+"""
+function time_dependence(pre::PreModel)::Union{Nothing,TimeDependence}
+    td = pre.time_dependence
+    return isnothing(td) ? inferred_time_dependence(pre.definition, pre) : td
+end
 "Abstract definition of the pre-model (`EmptyDefinition()` when none)."
-definition(pre::PreModel) = copy(pre.definition)
+definition(pre::PreModel) = copy(current_definition(pre.definition, pre))
 "Labels of the constraints of the pre-model, in declaration order."
 constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 "A copy of the declaration of the constraint `label`, or `nothing`."

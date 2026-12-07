@@ -110,3 +110,17 @@ using OptimalControlModels: map_functions
 ocp4 = map_functions(f -> (args...) -> f(args...), ocp)
 mayer(ocp4)(0.0, 1.0, 2.0) == mayer(ocp)(0.0, 1.0, 2.0)
 ```
+
+## With the abstract syntax
+
+`@update ocp` and `@update! pre` apply statements of the [abstract syntax](abstract.md) to
+a model or to a pre-model, whatever the way it was written:
+
+```@example edit
+@update ocp begin
+    u(t) ≤ 0.5, control_1, replace
+    boundary_1, remove
+end
+```
+
+See [Updates](abstract.md#Updates).

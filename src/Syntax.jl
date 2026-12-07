@@ -206,7 +206,26 @@ $(TYPEDSIGNATURES)
 Text of an expression as a user writes it: without line numbers, `x[1](t)` and not
 `(x[1])(t)`, and a statement without the parentheses of a tuple.
 """
-text(e) = _tidy(string(_strip(e)))
+function text(e)
+    inline = String[]
+    s = _tidy(string(_inline!(inline, _strip(e))))
+    for (k, t) in enumerate(inline)
+        s = replace(s, _placeholder(k) => t)
+    end
+    return replace(s, r"\n\s*" => "; ")          # `begin` and `let` blocks on one line
+end
+
+# Julia prints `a ? b : c` on several lines: the conditions are printed apart
+_placeholder(k) = "__inline_$(k)__"
+_inline!(out, e) = e
+function _inline!(out, e::Expr)
+    if e.head in (:if, :elseif) && length(e.args) == 3
+        c, a, b = map(text, e.args)
+        push!(out, "($c ? $a : $b)")
+        return Symbol(_placeholder(length(out)))
+    end
+    return Expr(e.head, (_inline!(out, a) for a in e.args)...)
+end
 
 function _tidy(s)
     return replace(
@@ -214,6 +233,7 @@ function _tidy(s)
         "var\"end\"" => "end",
         r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
+        " ^ " => "^",
     )
 end
 
@@ -1013,7 +1033,8 @@ function _draft(r::Reader, e)
     # a declaration with the names of its components
     if e isa Expr && e.head === :(=)
         a, t = e.args
-        return _declaration(r, a, t.args[1], t.args[2:end]; given=true), e
+        expanded = Expr(:(=), a, _expanded_declaration(r, t))
+        return _declaration(r, a, t.args[1], t.args[2:end]; given=true), expanded
     end
     stmt, marks = e isa Expr && e.head === :tuple ? (e.args[1], e.args[2:end]) : (e, Any[])
     if _iscall(stmt, (:∈, :in)) && length(stmt.args) == 3
@@ -1021,7 +1042,8 @@ function _draft(r::Reader, e)
             "the role is missing";
             suggestion="write `$(text(stmt)), state` (or `control`, `variable`, `time`)",
         )
-        return _declaration(r, stmt.args[2], stmt, marks; given=false), e
+        d = _declaration(r, stmt.args[2], stmt, marks; given=false)
+        return d, _expanded_declaration(r, e)
     end
     if length(marks) == 1 && marks[1] === :remove
         n = _label(stmt)
@@ -1033,13 +1055,36 @@ function _draft(r::Reader, e)
     end
     label, replace = _marks(marks)
     x = substitute(stmt, r.aliases)
-    expanded = isempty(marks) ? x : Expr(:tuple, x, marks...)
+    y = _expanded_derivative(r, stmt, x)
+    expanded = isempty(marks) ? y : Expr(:tuple, y, marks...)
     if _iscall(stmt, (:→, :(=>))) && length(stmt.args) == 3
         isnothing(label) ||
             _fail("the cost cannot have a label"; suggestion="remove `$label`")
         return _objective(r, x, stmt.args[3], replace), expanded
     end
     return _constraint(r, stmt, x, label, replace), expanded
+end
+
+# `x ∈ R^m, state` or `t ∈ [0, T], time`, with the aliases `m` or `T` replaced
+function _expanded_declaration(r::Reader, e)
+    m = e.args[1]
+    set = substitute(m.args[3], r.aliases)
+    return Expr(:tuple, Expr(:call, m.args[1], m.args[2], set), e.args[2:end]...)
+end
+
+# `ẇ(t) == …` with an alias `w = x₂` is `∂(x₂)(t) == …`: the dot hides the alias
+function _expanded_derivative(r::Reader, written, x)
+    (_iscall(written, :(==)) && length(written.args) == 3) || return x
+    l = written.args[2]
+    (l isa Expr && l.head === :call && length(l.args) == 2) || return x
+    f, arg = l.args
+    b = f isa Symbol ? f : _base(f)
+    (isnothing(b) || haskey(r.aliases, b) || arg isa Number) && return x
+    u = undotted(b)
+    (isnothing(u) || !haskey(r.aliases, u)) && return x
+    target = substitute(f isa Symbol ? u : Expr(:ref, u, f.args[2:end]...), r.aliases)
+    left = Expr(:call, Expr(:call, :∂, target), substitute(arg, r.aliases))
+    return Expr(:call, :(==), left, x.args[3])
 end
 
 _label(l::Symbol) = l

@@ -28,6 +28,7 @@ end
     @testset "TestKit" include("test_testkit.jl")
     @testset "API" include("test_api.jl")
     @testset "Abstract syntax" include("test_abstract.jl")
+    @testset "Abstract updates" include("test_update.jl")
     @testset "Extension" include("test_extension.jl")
     @testset "Interface" include("test_interface.jl")
     @testset "Pre-model" include("test_premodel.jl")
