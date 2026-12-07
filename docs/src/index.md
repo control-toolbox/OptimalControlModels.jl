@@ -5,7 +5,7 @@ layout: home
 hero:
   name: OptimalControlModels.jl
   text: Describing optimal control problems in Julia
-  tagline: A functional API to write, edit and read the mathematics of an optimal control problem, for any solver or tool.
+  tagline: A functional API and an abstract syntax to write, edit and read the mathematics of an optimal control problem, for any solver or tool.
   actions:
     - theme: brand
       text: Get started
@@ -22,6 +22,8 @@ features:
     details: A model stores functions, dimensions, bounds, times, names and labels, and nothing about how the problem is solved.
   - title: Editable
     details: A mutable pre-model is built into an immutable, type-stable model, which can be reopened and edited.
+  - title: As on paper
+    details: The macro @def reads the statements of a problem, and @update adds, replaces or removes some of them.
   - title: Extensible
     details: New arguments, constraint kinds, cost terms and dynamics forms are new types and methods.
 ---

@@ -55,7 +55,21 @@ ocp = build(pre)
 state_dimension(ocp), control_dimension(ocp), criterion(ocp)   # (2, 1, :min)
 ```
 
-For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/dev/): getting started, tutorial, editing and reading models, specification, developer guide.
+The same model can be written as on paper:
+
+```julia
+ocp = @def begin
+    t ∈ [0, 1], time
+    x = (q, v) ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0]
+    x(1) == [0, 0]
+    ẋ(t) == [v(t), u(t)]
+    0.5∫(u(t)^2) → min
+end
+```
+
+For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/dev/): getting started, tutorial, editing and reading models, specification, abstract syntax, developer guide.
 
 ## Testing
 

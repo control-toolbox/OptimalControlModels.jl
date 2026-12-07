@@ -44,3 +44,22 @@ dx
 The control has dimension 1, so the callbacks receive it as a scalar; the problem has no
 variable, so they receive `v = nothing`. See the [specification](spec.md) for every
 convention.
+
+## The same model, as on paper
+
+The macro `@def` takes the mathematical statements, and gives a model of the same type,
+read with the same getters:
+
+```@example first
+ocp = @def begin
+    t ∈ [0, 1], time
+    x = (q, v) ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0]
+    x(1) == [0, 0]
+    ẋ(t) == [v(t), u(t)]
+    0.5∫(u(t)^2) → min
+end
+```
+
+Here `v` is the name of a component of the state. See [Abstract syntax](abstract.md).
