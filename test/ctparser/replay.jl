@@ -37,6 +37,12 @@ module CTParser
     import ..Replay
     const var"@def" = getfield(Replay, Symbol("@def"))
 end
+# the value of what a rejected statement assigns: every assertion on it fails
+mutable struct Rejected end
+for f in (:dynamics, :lagrange, :mayer)
+    @eval $f(::Rejected) = error("the problem was rejected")
+end
+constraint(::Rejected, l) = error("the problem was rejected")
 capture_stdout(f) = (
     try
         f()
@@ -85,6 +91,8 @@ function robust(e::Expr)
                 continue
             end
             l = line[] === nothing ? 0 : line[].line
+            # what a rejected statement assigns is reset: no test on the value before it
+            reset = Any[:($n = Rejected()) for n in assigned!(Set{Symbol}(), a)]
             a = robust(a)
             push!(
                 out,
@@ -98,6 +106,7 @@ function robust(e::Expr)
                             " :: ",
                             first(sprint(showerror, err), 400),
                         );
+                        $(reset...)
                     end
                 ),
             )

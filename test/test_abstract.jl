@@ -564,6 +564,13 @@ end
         @wrong(0 ≤ q(0) ≤ tf) => "write two constraints, one of them `q(0) - tf ≤ 0`",
         @wrong(tf ≤ q(0) ≤ 1) => "write two constraints, one of them `tf - q(0) ≤ 0`",
         @wrong(u(0) ≤ 1) => "write `u(t)`",
+        @wrong(u[1](0) ≤ 1) => "evaluate it at `t`",
+        @wrong(q(0) == q(tf) .+ 1) => "write `q(0) - (q(tf) .+ 1) == 0`",
+        @wrong(q(0) == 2 * q(tf)) => "write `q(0) - 2 * q(tf) == 0`",
+        @wrong(x(0) == x(tf)) => "write `x(0) - x(tf) == zeros(2)`",
+        @wrong(x(0) == x(tf) .+ 1) => "write `x(0) - (x(tf) .+ 1) == zeros(2)`",
+        @wrong(0 ≤ u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
+        @wrong(u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
     )
         @test e isa ParsingError && e.issues[1].suggestion == s
     end

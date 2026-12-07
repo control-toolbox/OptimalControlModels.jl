@@ -125,7 +125,7 @@ goddard = @def begin
     0 ≤ u(t) ≤ 1, thrust
     0 ≤ v(t) ≤ vmax, speed
     r(t) ≥ 1
-    tf ≥ 0
+    tf ≥ 0, duration
 
     ∂(r)(t) == v(t)
     ∂(v)(t) == (T - D) / m(t) - 1 / r(t)^2
@@ -136,12 +136,12 @@ end
 ```
 
 The kind of each constraint is found from its formula. A variant of the problem is an
-update, here a fixed final time and no limit on the speed:
+update, here a final time constrained to 0.2 and no limit on the speed:
 
 ```@example tour
 @update goddard begin
     speed, remove
-    tf == 0.2, duration
+    tf == 0.2, duration, replace
 end
 ```
 
