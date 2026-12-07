@@ -4,6 +4,7 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 ## 2026-12-07 (abstract syntax, independent review and merge)
 
+- **Reserved words**: `a = b, operator` and `a = b, operators` (whatever follows the word) are errors, reserved for a later extension. They were read as an alias of a tuple; reserving them after v0.1.0 would be breaking. `a = (b, operator)` is the same expression for Julia, so it is refused too; `$operator` gives the value of the user.
 - **Order of the merge changed by jb**: independent review (R2, by Fable, from a session of its own), decisions of jb on its findings, fixes, then merge of `abstract-syntax` into `main` and a new beta in ct-registry, without waiting for the registration of v0.1.0. It replaces the choice of `PLAN-abstract.md` §13, decision 6. The registration itself still waits for jb's explicit go.
 - **v0.1.0 includes the parser (jb)**: after the merge into `main`, `main` is merged into `release-v0.1.0` (#20).
 - **Blocks read as another problem** (R2, findings 1, 2, 5, 6): they are now errors, rather than guesses. Parentheses after a formula are its time, never a product: Julia reads `x(t)(1 - x(t))` as a call, and reading it as a product would give two meanings to `(e)(a)`. An alias cannot have a name of the problem, also in an update. An interpolation is a value, not a label or a name; labels computed at run time can be added later. Only the slices of the state, of the control and of the variable are views (rejected: copies everywhere, which allocate).
