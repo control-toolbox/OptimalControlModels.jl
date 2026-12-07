@@ -144,7 +144,7 @@ The text of the messages, of the warnings and of the display also differs.
 11. **A package that reads models can refuse what it does not handle**: `check_supported` lists the members of a model outside its scope, extensions included.
 12. **All the callbacks can be transformed at once**, with `map_functions`.
 13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
-14. **The definition follows the problem.** A problem written with `@def` keeps its statements, and drops those that an edit has made obsolete; `expression(ocp)` gives a block that defines the same problem, and the display shows the formulas. In CTModels, the definition is the block as written, whatever happens next.
+14. **The definition follows the problem.** A problem written with `@def` keeps its statements, and drops those that an edit has made obsolete; `expression(ocp)` gives a block made of them, which defines the same problem when no part comes from the functional API (`has_complete_definition(ocp)`), and the display shows the formulas. In CTModels, the definition is the block as written, whatever happens next.
 15. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.
 
 ## 9. Abstract syntax: differences with CTParser.jl

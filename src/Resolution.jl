@@ -14,10 +14,11 @@ using ..Syntax
 using ..Syntax:
     Selector, External, AtTime, StateNow, ControlNow, StateInitial, StateFinal, Variable
 using ..Syntax: Component, Distributed, PathPoint, EndPoints, free_names, text
+import ..Basics: reads_time, obsolete_reason
 
 export NameTable, Resolved, Reference, ResolutionFailure
 export resolve, reference, constant, time_bound, is_of_problem, reference_length
-export PathFunction, PathValue, EndpointFunction, EndpointValue
+export PathFunction, PathValue, EndpointFunction, EndpointValue, StatementFunction
 
 "What is wrong in a statement, found when its names are resolved."
 struct ResolutionFailure <: Exception
@@ -97,6 +98,8 @@ struct Resolved
     selectors::Vector{Any}
     "what it reads: `:time`, `:state`, `:control`, `:variable`, `:initial`, `:final`"
     uses::Set{Symbol}
+    "dimensions of the state, of the control and of the variable"
+    dims::NTuple{3,Int}
 end
 
 "Whether the expression reads something of the problem."
@@ -109,7 +112,8 @@ The expression with the meaning of its names. Throws a `ResolutionFailure` when 
 the problem is used in a way that has no meaning.
 """
 function resolve(tab::NameTable, c::Captured)
-    r = Resolved(c, Any[External() for _ in c.sites], Set{Symbol}())
+    dims = map(a -> get(tab.dims, a, 0), (:state, :control, :variable))
+    r = Resolved(c, Any[External() for _ in c.sites], Set{Symbol}(), dims)
     _resolve!(r, tab, 1:length(c.sites))
     return r
 end
@@ -422,14 +426,50 @@ for (T, doc) in (
             f::F
             "selectors of its sites"
             s::S
+            "dimensions of the state, of the control and of the variable"
+            dims::NTuple{3,Int}
         end
         function $T(r::Resolved, statement::AbstractString)
             f, s = r.captured.f, Tuple(r.selectors)
-            return $T{Symbol(statement),typeof(f),typeof(s)}(f, s)
+            return $T{Symbol(statement),typeof(f),typeof(s)}(f, s, r.dims)
         end
         Base.show(io::IO, ::$T{W}) where {W} = print(io, $(string(T)), "(", W, ")")
     end
 end
+
+"A function made from a statement."
+const StatementFunction = Union{PathFunction,PathValue,EndpointFunction,EndpointValue}
+
+statement_of(::PathFunction{W}) where {W} = W
+statement_of(::PathValue{W}) where {W} = W
+statement_of(::EndpointFunction{W}) where {W} = W
+statement_of(::EndpointValue{W}) where {W} = W
+
+reads_time(@nospecialize(f::StatementFunction)) = any(s -> s isa AtTime, f.s)
+
+# A formula that reads a whole argument was written for its dimension; one that reads a
+# component only needs it to exist.
+function obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=false)
+    was = NamedTuple{keys(dims)}(f.dims)
+    function reason(what)
+        now = dims[what] == 0 ? "is removed" : "has dimension $(dims[what])"
+        return "`$(statement_of(f))` was written for a $what of dimension $(was[what]), which now $now"
+    end
+    rows && was.state != dims.state && return reason(:state)
+    for s in f.s
+        what, i = _read(s)
+        isnothing(what) && continue
+        (i == 0 ? was[what] == dims[what] : i ≤ dims[what]) || return reason(what)
+    end
+    return nothing
+end
+
+# the argument that a selector reads, and the component (0 for the whole)
+_read(::Selector) = nothing, 0
+_read(::Union{StateNow,StateInitial,StateFinal}) = :state, 0
+_read(::ControlNow) = :control, 0
+_read(::Variable) = :variable, 0
+_read(::Component{S,I}) where {S,I} = first(_read(S())), I
 
 @inline function (p::PathFunction{W})(r, t, x, u, v, ext...) where {W}
     return _write!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))

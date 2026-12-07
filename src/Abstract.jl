@@ -16,7 +16,7 @@ using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
 using ..Resolution: _fail
-using ..Definitions: StatementDefinition, record!, all_formulas_known
+using ..Definitions: StatementDefinition, record!
 
 export @def, @update, @update!
 
@@ -229,7 +229,6 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     for (s, d) in declared
         record!(pre, s, d.item, d.formulas, d.uses, tab)
     end
-    _time_dependence!(pre, any(((_, d),) -> :time in d.uses, declared))
     return pre
 end
 
@@ -249,19 +248,6 @@ end
 function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
     d = apply_statement!(Val(s.role), pre, s, tab)
     isnothing(d) || push!(declared, (s, d))         # nothing: something was removed
-    return nothing
-end
-
-# When every function of the problem comes from a statement, the time dependence is inferred
-# when it is read, so that it does not outlive a function replaced by a setter. Otherwise, a
-# statement with the time makes the problem non-autonomous, and nothing here makes it
-# autonomous.
-function _time_dependence!(pre::PreModel, timed::Bool)
-    if all_formulas_known(pre)
-        pre.time_dependence = nothing
-    elseif timed
-        time_dependence!(pre; autonomous=false, replace=true)
-    end
     return nothing
 end
 

@@ -773,8 +773,6 @@ function walk(c::Capture, e::Expr, bound, at)
         # `v[i]`, `x(t)[i]`, or `x[i]` in a group
         x = visit(e.args[1], bound)
         return _index(c, x, Any[visit(i, bound) for i in e.args[2:end]])
-    elseif e.head === :$
-        _fail("`$(text(e))`: an interpolation is not understood here")
     end
     return descend(visit, e, bound)
 end

@@ -4,7 +4,12 @@ module TestUpdate
 using Test
 using OptimalControlModels
 using OptimalControlModels:
-    statements, StatementDefinition, EmptyDefinition, is_declared, map_functions
+    statements,
+    has_complete_definition,
+    StatementDefinition,
+    EmptyDefinition,
+    is_declared,
+    map_functions
 
 plain(x) = sprint(show, MIME"text/plain"(), x)
 items(x) = map(r -> r.item, statements(x))
@@ -105,6 +110,8 @@ end
         pre = PreModel(base())
         edit(pre)
         @test setdiff(items(base()), items(pre)) == [item]
+        # a function of the time given by hand: the time dependence is no longer known
+        item == (:dynamics,) && time_dependence!(pre; autonomous=true)
         @test items(build(pre)) == items(pre)
     end
     # names that changed, and times: the statements that use them
@@ -264,6 +271,148 @@ end
     @test is_autonomous(ocp) && (:dynamics,) in items(ocp)
 end
 
+@testset "time dependence: it stays with the functions" begin
+    ocp = base()
+    ft!(r, t, x, u, v) = (r[1]=t * x[1]; nothing)
+    fb!(r, x0, xf, v) = (r[1]=x0[1]; nothing)
+    # a function given by hand, that may depend on the time
+    for f in (
+        () -> add_constraint(ocp, :path; f=ft!, ub=1.0),
+        () -> update_constraint(ocp, :path_1; f=ft!),
+        () -> rebuild(pre -> dynamics!(pre, ft!; replace=true), ocp),
+    )
+        e = thrown(f)
+        @test e isa InconsistentModel
+        @test occursin("may depend on the time", only(e.issues).suggestion)
+    end
+    new = rebuild(ocp) do pre
+        constraint!(pre, :path; f=ft!, ub=1.0, label=:hand)
+        time_dependence!(pre; autonomous=true)
+    end
+    @test is_autonomous(new) && build(PreModel(new)) == new
+    @test is_autonomous(add_constraint(ocp, :boundary; f=fb!, ub=1.0))
+    # what is declared is kept, except against a statement
+    pre = PreModel()
+    time_dependence!(pre; autonomous=false)
+    @update! pre begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        ẋ(t) == x(t)
+        x(1) → min
+    end
+    @test !is_autonomous(build(pre)) && build(PreModel(build(pre))) == build(pre)
+    time_dependence!(pre; autonomous=true, replace=true)
+    @update! pre t * x(t) ≤ 1, c
+    @test !is_autonomous(build(pre))
+    @update! pre c, remove
+    @test is_autonomous(build(pre))
+    # a statement with the time, replaced in its block, next to a function given by hand
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    control!(pre, 1)
+    dynamics!(pre, (r, t, x, u, v) -> (r[1]=x[2]; r[2]=u; nothing))
+    time_dependence!(pre; autonomous=true)
+    @update! pre begin
+        t * x₁(t) ≤ 1, c
+        x₁(t) ≤ 2, c, replace
+        ∫(u(t)^2) → min
+    end
+    @test is_autonomous(build(pre))
+    # a statement with the time, added then removed: what was declared comes back
+    b = build(pre)
+    c = @update b t * x₁(t) ≤ 1, c, replace
+    @test !is_autonomous(c)
+    d = @update c c, remove
+    @test is_autonomous(d) && d == @update b c, remove
+    # the functions of a model can be wrapped
+    wrapped = map_functions(f -> ((args...) -> f(args...)), ocp)
+    @test is_autonomous(wrapped)
+    pre = PreModel(ocp)
+    OptimalControlModels.map_functions!(identity, pre)
+    @test !is_declared(pre, :time_dependence) && has_complete_definition(pre)
+    @test !occursin("missing for build", plain(pre))
+end
+
+@testset "formulas whose arguments have changed" begin
+    ocp = @def begin
+        tf ∈ R, variable
+        t ∈ [0, tf], time
+        x ∈ R², state
+        u ∈ R, control
+        x(0) == [-1, 0], start
+        x₁(t) + x₂(t) ≤ 1, c
+        x₁(t) ≤ 3, box
+        ẋ(t) == [x₂(t), tf * u(t)]
+        tf → min
+    end
+    e = thrown(() -> @update ocp tf ∈ R², variable, replace)
+    @test e isa InconsistentModel && length(e.issues) == 2
+    @test e.issues[1].reason ==
+        "`ẋ(t) == [x₂(t), tf * u(t)]` was written for a variable of dimension 1, which now has dimension 2"
+    e = thrown(() -> @update ocp u, remove)
+    @test e isa InconsistentModel && endswith(only(e.issues).reason, "which now is removed")
+    e = thrown(() -> @update ocp x ∈ R³, state, replace)
+    @test [first(i.reason, 6) for i in e.issues] == [first("`ẋ(t) ==", 6), "`x(0) "]
+    # a component that is still there can be read
+    new = @update ocp begin
+        x ∈ R³, state, replace
+        x(0) == [-1, 0, 0], start, replace
+        ẋ(t) == [x₂(t), x₃(t), tf * u(t)], replace
+    end
+    @test (:constraint, :c) in items(new) && (:constraint, :box) in items(new)
+    @test has_complete_definition(new)
+    e = thrown(() -> @update ocp begin
+        x ∈ R, state, replace
+        x(0) == 1, start, replace
+        ẋ(t) == x(t), replace
+    end)
+    @test startswith(
+        only(e.issues).reason, "`x₁(t) + x₂(t) ≤ 1, c` was written for a state"
+    )
+    # once for a cost with two functions
+    bolza = @update ocp tf + ∫(tf * u(t)^2) → min, replace
+    e = thrown(() -> @update bolza tf ∈ R², variable, replace)
+    @test length(e.issues) == 2
+    # in a pre-model, the display does not show the old text
+    pre = PreModel(ocp)
+    @update! pre tf ∈ R², variable, replace
+    @test !((:objective,) in items(pre)) && !occursin("minimise tf", plain(pre))
+    # by pieces
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ∂(x₁)(t) == x₂(t)
+        ∂(x₂)(t) == u(t)
+        x₁(1) → min
+    end
+    pre = PreModel(ocp)
+    @update! pre u, remove
+    @test items(pre) == [(:time,), (:state,), (:dynamics, 1:1), (:objective,)]
+    @test_throws InconsistentModel build(pre)
+end
+
+@testset "complete definitions" begin
+    ocp = base()
+    @test has_complete_definition(ocp) && has_complete_definition(PreModel(ocp))
+    for edit in (
+        pre -> constraint!(pre, :state; rg=1, ub=3),
+        pre -> state!(pre, 2, "x", ["q", "w"]; replace=true),
+        pre -> objective!(pre, :min; mayer=(a, b, v) -> v, replace=true),
+        pre -> time_dependence!(pre; autonomous=false),
+        pre -> OptimalControlModels.time_point!(pre, "t1"; t=0.5),
+    )
+        pre = PreModel(ocp)
+        edit(pre)
+        @test !has_complete_definition(pre)
+    end
+    pre = PreModel()
+    @test !has_complete_definition(pre)
+    definition!(pre, :(a; b))
+    @test !has_complete_definition(pre)
+end
+
 @testset "expression: aliases" begin
     ocp = @def begin
         T1 = 2
@@ -295,10 +444,8 @@ end
         a(1) → max
     end
     constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, ub=0)
-    # the function given by hand may depend on the time
-    @test isnothing(time_dependence(pre))
-    @test_throws InconsistentModel build(pre)
-    time_dependence!(pre; autonomous=true)
+    # the time is not an argument of the function given by hand
+    @test time_dependence(pre) === Autonomous()
     ocp = build(pre)
     @test items(ocp) == [(:dynamics,), (:objective,)]
     s = plain(ocp)

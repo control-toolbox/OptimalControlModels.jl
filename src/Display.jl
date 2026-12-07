@@ -517,7 +517,9 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
         end
     end
     _definition_line(io, definition(pre))
-    missing_parts = [s for (w, s) in Models._REQUIRED if !is_declared(pre, w)]
+    has(w) =
+        is_declared(pre, w) || (w === :time_dependence && !isnothing(time_dependence(pre)))
+    missing_parts = [s for (w, s) in Models._REQUIRED if !has(w)]
     isempty(missing_parts) ||
         print(io, "\n  missing for build: ", join(missing_parts, ", "))
     return nothing

@@ -12,12 +12,14 @@ using ..PreModels
 using ..Constraints
 using ..Models
 using ..Syntax: Statement, Captured, Derivative, statement_text, text
-using ..Resolution: NameTable
-import ..PreModels: current_definition, inferred_time_dependence
+using ..Resolution: NameTable, StatementFunction
+using ..Models: _callbacks, _dimensions, _known_time_dependence
+using ..Basics: obsolete_reason
+import ..PreModels: current_definition
 import ..Models: expression
 
 export StatementRecord, StatementDefinition
-export statements
+export statements, has_complete_definition
 
 """
 $(TYPEDEF)
@@ -25,6 +27,9 @@ $(TYPEDEF)
 What a statement declared. `item` is `(:variable,)`, `(:time,)`, `(:state,)`,
 `(:control,)`, `(:dynamics,)`, `(:dynamics, rows)`, `(:objective,)` or
 `(:constraint, label)`.
+
+The fields `item`, `source`, `expanded`, `line` and `formulas` can be read. The others are
+internal: they tell whether the statement still holds.
 
 $(TYPEDFIELDS)
 """
@@ -39,8 +44,6 @@ struct StatementRecord
     line::LineNumberNode
     "its formulas: `:f` (dynamics, constraint), `:mayer`, `:lagrange`"
     formulas::Dict{Symbol,Any}
-    "whether a formula depends on the time explicitly"
-    timed::Bool
     "what the item was in the problem, when declared"
     made::Any
     "meaning of the names of the statement, when declared"
@@ -76,7 +79,6 @@ function Base.copy(r::StatementRecord)
         _copy(r.expanded),
         r.line,
         formulas,
-        r.timed,
         _copy(r.made),
         copy(r.names),
         r.times,
@@ -115,7 +117,7 @@ function _current(::Val{:dynamics}, pre, rows)
     return isnothing(k) ? nothing : last(d.parts[k])
 end
 _current(::Val{:objective}, pre) = pre.objective
-_current(::Val{:constraint}, pre, label) = constraint(pre, label)
+_current(::Val{:constraint}, pre, label) = get(pre.constraints, label, nothing)
 
 function _end_times(pre::PreModel)
     reg = pre.times
@@ -129,7 +131,17 @@ function _is_live(r::StatementRecord, pre::PreModel, tab::NameTable)
     isnothing(c) && return false
     (c === r.made || c == r.made) || return false
     isnothing(r.times) || r.times == _end_times(pre) || return false
+    r.item[1] in (:dynamics, :objective, :constraint) &&
+        _is_obsolete(c, pre) &&
+        return false
     return all(get(tab.names, s, nothing) == m for (s, m) in r.names)
+end
+
+# a function whose arguments have changed (`build` refuses it); a piece of dynamics is one
+function _is_obsolete(@nospecialize(c), pre::PreModel)
+    dims = _dimensions(pre)
+    c isa StatementFunction && return !isnothing(obsolete_reason(c, dims))
+    return any(b -> !isnothing(obsolete_reason(b.f, dims; rows=b.rows)), _callbacks(c))
 end
 
 """
@@ -189,7 +201,6 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
         _without_replace(s.expanded),
         s.line,
         Dict{Symbol,Any}(formulas),
-        :time in uses,
         made,
         names,
         times,
@@ -210,55 +221,43 @@ function _without_replace(e::Expr)
 end
 
 # ---------------------------------------------------------------------------------------
-# Time dependence
+# Completeness
 # ---------------------------------------------------------------------------------------
 
-# the items of the pre-model that hold functions; `nothing` when one of them cannot come
-# from a statement
-function _items_with_functions(pre::PreModel)
-    items = Tuple[]
+"""
+    has_complete_definition(ocp)
+    has_complete_definition(pre)
+
+Whether the statements define the whole problem: every argument, the time, the dynamics, the
+cost and every constraint come from a statement that still holds. The block
+`expression(ocp)`, given to `@def`, then defines the same problem. It is `false` as soon as a
+part was declared with the functional API.
+"""
+has_complete_definition(ocp::Model) = has_complete_definition(PreModel(ocp))
+function has_complete_definition(pre::PreModel)
+    # extensions, interior times, and a time dependence other than the one that the
+    # statements show, are not in them
+    isempty(pre.extensions) || return false
+    _known_time_dependence(pre) === (time_dependence(pre), true) || return false
+    reg = pre.times
+    isnothing(reg) || isempty(interior_points(reg)) || return false
+    items = Set{Any}(r.item for r in statements(pre))
+    return all(in(items), _items(pre))
+end
+
+# the items of a problem; those that no statement can declare are in no record
+function _items(pre::PreModel)
+    items = Any[(:time,), (:state,), (:objective,)]
+    isnothing(pre.control) || push!(items, (:control,))
+    isnothing(pre.variable) || push!(items, (:variable,))
     d = pre.dynamics
     if d isa PartialDynamics
         append!(items, ((:dynamics, first(p)) for p in d.parts))
-    elseif d isa FullDynamics
+    else
         push!(items, (:dynamics,))
-    elseif !isnothing(d)
-        return nothing
     end
-    isnothing(pre.objective) || push!(items, (:objective,))
-    for (l, c) in pre.constraints
-        c isa BoxDeclaration || push!(items, (:constraint, l))
-    end
+    append!(items, ((:constraint, l) for l in keys(pre.constraints)))
     return items
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-Whether the pre-model has functions, all made from statements.
-"""
-function all_formulas_known(pre::PreModel)
-    items = _items_with_functions(pre)
-    (isnothing(items) || isempty(items)) && return false
-    # only the item counts here: the names may have changed, not what the function does
-    return all(items) do item
-        k = findfirst(r -> r.item == item, _records(pre.definition))
-        isnothing(k) && return false
-        return _records(pre.definition)[k].made == current_item(pre, item)
-    end
-end
-
-"Whether a formula recorded for a function of the pre-model depends on the time explicitly."
-function depends_on_time(pre::PreModel)
-    return any(_records(pre.definition)) do r
-        c = current_item(pre, r.item)
-        return r.timed && !isnothing(c) && r.made == c
-    end
-end
-
-function inferred_time_dependence(d::StatementDefinition, pre::PreModel)
-    depends_on_time(pre) && return NonAutonomous()
-    return all_formulas_known(pre) ? Autonomous() : nothing
 end
 
 # ---------------------------------------------------------------------------------------
@@ -283,7 +282,8 @@ end
 $(TYPEDSIGNATURES)
 
 A block made of the statements, aliases replaced: given to `@def` where the names of the
-user have the same values, it defines what the statements define.
+user have the same values, it defines what the statements define: the whole problem when
+`has_complete_definition` holds, otherwise the part that comes from statements.
 """
 function expression(d::StatementDefinition)
     used = Set{Symbol}()
