@@ -140,7 +140,7 @@ Stage 4 uses only the public setters. A block therefore gives exactly the model 
 
 **Values.** A vector literal `[a, b]` is evaluated without allocation and written entry by entry; another expression is written by broadcast. A wrong length is an error that gives the statement. Arguments of dimension 1 are scalars, as everywhere in OCM.
 
-**Order.** Statements are sorted by role before they are applied: variable, time, state, control, then the rest. The order in the block is therefore free, except that an alias is defined before it is used.
+**Order.** Statements are sorted by role before they are applied: variable, time, state, control, then the rest. The order in the block is therefore free, for the aliases too (an alias used before its definition would otherwise silently be read as a name of the user).
 
 ### 4.5 What is accepted in addition to the page
 
@@ -234,6 +234,7 @@ One getter, `statements(ocp)` (public, not exported), returns the live records, 
 | interior points | the resolution of times (§4.3) looks at all the time points of the registry; a selector "state at point k"; a constraint kind, as in the developer guide |
 | parameters | a role `parameter` and a selector for the new argument |
 | declarations with bounds, `u ∈ [-1, 1], control` | syntax only: a declaration and a box |
+| connection of the functional API with ModelingToolkit (MTK) | a package extension, or a package of its own, so that OCM gets no dependency; to be planned later (jb, 2026-12-07). Directions to assess: an OCM model from an MTK system, and the converse |
 | new roles in general | the role word is dispatched on (`Val(:state)`), so an extension adds methods |
 
 Until then, if a model has extension arguments, the functions made from a block accept and ignore them, and the use of their names in a block is an error.
@@ -258,7 +259,8 @@ Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The se
 4. **Replay of the tests of CTParser** on the functional API, as was done for CTModels: the count of assertions that pass, and a reason for each of the others, in `legacy.md`. Run by hand; CTParser does not become a dependency.
 5. **Scope**: local constants, functions defined later, a problem defined in a function and used there, in a precompiled package, in a loop; comprehensions and anonymous functions whose local names hide those of the problem; `$name`.
 6. **Updates**: each rule of §5.3, the atomicity, mixed styles, and equality between an updated model and the same model written at once.
-7. **Quality**: inference, no allocation for vector literals, JET and Aqua clean, no `eval` in the sources, and a limit on the compilation time per statement.
+7. **Collection of problems** (jb, 2026-12-07): the 22 problems of [OptimalControlProblems.jl](https://control-toolbox.org/OptimalControlProblems.jl/dev/guide/get) written with `@def` are all parsed. The functions of each are evaluated, and compared with the scalarised version of the collection when there is one. The package does not become a dependency.
+8. **Quality**: inference, no allocation for vector literals, JET and Aqua clean, no `eval` in the sources, and a limit on the compilation time per statement.
 
 ## 12. Phases
 
@@ -273,7 +275,7 @@ One branch and one pull request per phase, with `/code-review medium` and green 
 | 4 | `@def`, `ParsingError`; `dynamics!` on any set of rows | tests 2, 3, 5 |
 | 5 | `StatementDefinition`, display, `statements` | snapshots; obsolete records detected |
 | 6 | `@update`, `@update!` | tests 6 |
-| 7 | Replay of CTParser, section on CTParser in `legacy.md` | every difference has a reason |
+| 7 | Replay of CTParser, section on CTParser in `legacy.md`; the 22 problems of OptimalControlProblems.jl | every difference has a reason; every problem is parsed |
 | 8 | Tutorial, page on updates, developer guide; independent review | docs online; findings handled |
 
 Phases 2 and 3 carry the risk and are reviewed before the others build on them.

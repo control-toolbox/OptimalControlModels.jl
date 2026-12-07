@@ -212,8 +212,8 @@ setter that needs a dimension to check its input requires the argument that carr
    componentwise; `lb = +Inf` and `ub = -Inf` are rejected, and so is a constraint with
    no finite bound. The bounds are stored as floats of the type of the values (promoted).
    A constraint with `lb == ub` is an equality.
-2. **Box constraints.** `rg` is an integer or a range of integers inside the dimension
-   of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
+2. **Box constraints.** `rg` is an integer, a range or a vector of distinct integers
+   (`[3, 1]`, with the bounds in this order) inside the dimension of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
    are not accepted.
 3. **Nonlinear constraints.** `f` is required and `rg` is not accepted. The dimension of
    the constraint is the length of the bounds; `codim_f`, when given, must be equal to
@@ -460,11 +460,12 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 | --- | --- |
 | `IncorrectArgument` | a setter or getter receives an invalid value (negative dimension, `lb > ub`, unknown kind, bad index, duplicate name) |
 | `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
+| `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
 
 ## Public API
 
-`using OptimalControlModels` exports the user API: `PreModel`, the setters, `build`,
+`using OptimalControlModels` exports the user API: `@def`, `PreModel`, the setters, `build`,
 `validate`, the editing operations, the getters, the traits and their predicates, and the
 exceptions, including `Model`, `AbstractModel`, `Issue`, `name`, `dimension`,
 `components` and `arguments`. A package built on OCM can re-export these names; where a

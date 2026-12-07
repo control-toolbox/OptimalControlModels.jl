@@ -14,6 +14,7 @@
         OCM.Models,
         OCM.Editing,
         OCM.Display,
+        OCM.Abstract,
     )
         for s in names(S)
             s === nameof(S) && continue

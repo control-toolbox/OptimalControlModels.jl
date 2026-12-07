@@ -1,0 +1,406 @@
+"""
+Abstract syntax, second half: what the names of a captured expression mean, given the
+names of a pre-model, and the functions made from it. Nothing here is specialised on a
+statement, except the functions themselves.
+"""
+module Resolution
+
+using DocStringExtensions
+using ..Basics
+using ..Arguments
+using ..Times
+using ..PreModels
+using ..Syntax
+using ..Syntax:
+    Selector, External, AtTime, StateNow, ControlNow, StateInitial, StateFinal, Variable
+using ..Syntax: Component, Distributed, PathPoint, EndPoints, free_names, text
+
+export NameTable, Resolved, Reference, ResolutionFailure
+export resolve, reference, constant, time_bound, is_of_problem, reference_length
+export PathFunction, PathValue, EndpointFunction, EndpointValue
+
+"What is wrong in a statement, found when its names are resolved."
+struct ResolutionFailure <: Exception
+    reason::String
+    suggestion::String
+end
+_fail(reason; suggestion="") = throw(ResolutionFailure(reason, suggestion))
+
+# ---------------------------------------------------------------------------------------
+# Names of the problem
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+The names of a pre-model: for each, its argument (`:time`, `:state`, `:control`,
+`:variable`, or the key of an extension argument) and its component (0 for the whole).
+
+$(TYPEDFIELDS)
+"""
+struct NameTable
+    "names"
+    names::Dict{Symbol,Tuple{Symbol,Int}}
+    "dimensions of the arguments"
+    dims::Dict{Symbol,Int}
+    "initial and final times, or `nothing`"
+    times::Union{Nothing,Tuple{AbstractTimePoint,AbstractTimePoint}}
+end
+
+function NameTable(pre::PreModel)
+    names = Dict{Symbol,Tuple{Symbol,Int}}()
+    dims = Dict{Symbol,Int}()
+    ta = pre.time       # read once: a Union field
+    isnothing(ta) || (names[Symbol(name(ta))] = (:time, 0))
+    whats = (:state, :control, :variable, keys(pre.extensions)...)
+    for what in whats
+        a = argument(pre, what)
+        isnothing(a) && continue
+        n = dims[what] = dimension(a)
+        # in dimension 1, the argument is a scalar: its component is itself
+        for (i, c) in enumerate(components(a))
+            names[Symbol(c)] = (what, n == 1 ? 0 : i)
+        end
+        names[Symbol(name(a))] = (what, 0)
+    end
+    # the automatic names `x₁` and `x1` never hide a declared name
+    for what in whats
+        a = argument(pre, what)
+        isnothing(a) && continue
+        n = dims[what]
+        for i in 1:n, s in (string(i), Arguments._subscript(i))
+            get!(names, Symbol(name(a), s), (what, n == 1 ? 0 : i))
+        end
+    end
+    reg = pre.times
+    ts = isnothing(reg) ? nothing : (initial_point(reg), final_point(reg))
+    return NameTable(names, dims, ts)
+end
+
+_names_of_problem(tab::NameTable, e) = [s for s in free_names(e) if haskey(tab.names, s)]
+
+# ---------------------------------------------------------------------------------------
+# Resolution of the sites
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+A captured expression whose names are resolved.
+
+$(TYPEDFIELDS)
+"""
+struct Resolved
+    "the expression"
+    captured::Captured
+    "one selector per site"
+    selectors::Vector{Any}
+    "what it reads: `:time`, `:state`, `:control`, `:variable`, `:initial`, `:final`"
+    uses::Set{Symbol}
+end
+
+"Whether the expression reads something of the problem."
+is_of_problem(r::Resolved) = !isempty(r.uses)
+
+"""
+$(TYPEDSIGNATURES)
+
+The expression with the meaning of its names. Throws a `ResolutionFailure` when a name of
+the problem is used in a way that has no meaning.
+"""
+function resolve(tab::NameTable, c::Captured)
+    r = Resolved(c, Any[External() for _ in c.sites], Set{Symbol}())
+    _resolve!(r, tab, 1:length(c.sites))
+    return r
+end
+
+# The sites that a site contains follow it: those of its argument are used only when the
+# site is a name of the user, those of a group only when it contains a name of the problem.
+function _resolve!(r::Resolved, tab, range)
+    k = first(range)
+    while k ≤ last(range)
+        s = r.captured.sites[k]
+        next = max(k, last(s.members), last(s.inner)) + 1
+        if s.kind === :group
+            if any(m -> haskey(tab.names, r.captured.sites[m].name), s.members)
+                r.selectors[k] = Distributed()
+                _resolve!(r, tab, s.members)
+            else
+                _resolve!(r, tab, s.inner)
+            end
+        elseif haskey(tab.names, s.name)
+            r.selectors[k] = _selector!(r, tab, s)
+        else
+            _resolve!(r, tab, s.inner)
+        end
+        k = next
+    end
+    return nothing
+end
+
+function _selector!(r::Resolved, tab, s::Site)
+    what, i = tab.names[s.name]
+    use, S = if what === :time
+        s.kind in (:bare, :member) || _fail(
+            "`$(s.name)` is the time, not a function";
+            suggestion="write `\$$(s.name)` for a function of yours with this name",
+        )
+        :time, AtTime
+    elseif what === :variable
+        s.kind in (:bare, :member) || _fail(
+            "`$(s.name)` is in the variable, which does not depend on the time";
+            suggestion="write `$(s.name)`, or `\$$(s.name)` for a function of yours with this name",
+        )
+        :variable, Variable
+    elseif what === :state || what === :control
+        _at(tab, r.captured, s, what)
+    else
+        _fail(
+            "`$(s.name)` is in the extension argument `$what`, which is not part of the abstract syntax";
+            suggestion="use the functional API for this function",
+        )
+    end
+    push!(r.uses, use)
+    return i == 0 ? S() : Component{S,i}()
+end
+
+function _at(tab, c::Captured, s::Site, what)
+    s.kind === :bare && _fail(
+        "the $what `$(s.name)` is used without a time";
+        suggestion="write `$(s.name)($(_time_name(tab)))`, or `\$$(s.name)` for a value of yours with this name",
+    )
+    s.kind === :other && _fail("the $what `$(s.name)` has one argument, a time")
+    where = _instant(tab, c, s)
+    where === :now && return what === :state ? (:state, StateNow) : (:control, ControlNow)
+    if what === :state
+        where === :initial && return :initial, StateInitial
+        where === :final && return :final, StateFinal
+    end
+    written = "`$(s.name)($(text(s.arg)))`"
+    what === :control &&
+        _fail("$written: the control is evaluated at the time `$(_time_name(tab))` only")
+    return _fail(
+        "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
+        suggestion="interior points are not part of the abstract syntax",
+    )
+end
+
+function _time_name(tab)
+    for (s, (what, _)) in tab.names
+        what === :time && return s
+    end
+    return :t
+end
+
+# the instant of a site: `:now`, `:initial`, `:final` or `:other`
+function _instant(tab, c::Captured, s::Site)
+    isnothing(tab.times) &&
+        _fail("the time is not declared"; suggestion="add `t ∈ [t0, tf], time`")
+    s.thunk == 0 && return :other        # depends on a local name
+    a = s.arg
+    a isa Symbol && get(tab.names, a, (:none, 0))[1] === :time && return :now
+    p0, pf = tab.times
+    i = _variable_index(tab, a)
+    if !isnothing(i)
+        is_free(p0) && time_index(p0) == i && return :initial
+        is_free(pf) && time_index(pf) == i && return :final
+        return :other
+    end
+    isempty(_names_of_problem(tab, a)) || return :other
+    t = _call(c.thunks[s.thunk], a)
+    t isa Real || return :other
+    is_fixed(p0) && _same_time(p0, t) && return :initial
+    is_fixed(pf) && _same_time(pf, t) && return :final
+    return :other
+end
+
+# the registry holds the times converted to one float type
+function _same_time(p, t)
+    v = time_value(p, nothing)
+    return v == t || v == oftype(v, t)
+end
+
+# `tf`, `v₂` or `v[2]`: the component of the variable, or `nothing`
+function _variable_index(tab, a)
+    if a isa Symbol
+        what, i = get(tab.names, a, (:none, 0))
+        what === :variable || return nothing
+        return if i > 0
+            i
+        elseif tab.dims[:variable] == 1
+            1
+        else
+            nothing
+        end
+    elseif a isa Expr && a.head === :ref && length(a.args) == 2 && a.args[2] isa Integer
+        get(tab.names, a.args[1], (:none, 0)) == (:variable, 0) && return Int(a.args[2])
+    end
+    return nothing
+end
+
+# the value of a thunk; an error of the user's code is reported with the expression
+function _call(@nospecialize(f), e, args...)
+    return try
+        f(args...)
+    catch err
+        err isa InterruptException && rethrow()
+        _fail("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
+    end
+end
+
+# ---------------------------------------------------------------------------------------
+# Special expressions: constants, references, bounds of the time
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDSIGNATURES)
+
+The value of an expression that reads nothing of the problem (`what` says what it is, for
+the message otherwise). A vector literal gives a vector.
+"""
+function constant(r::Resolved, what::String)
+    is_of_problem(r) && _fail("$what `$(text(r.captured.expr))` depends on the problem")
+    S = Tuple(r.selectors)
+    v = _call(r.captured.f, r.captured.expr, S, nothing)
+    return r.captured.literal ? [v...] : v
+end
+
+"""
+$(TYPEDEF)
+
+An expression that is exactly an argument, or some of its components.
+
+$(TYPEDFIELDS)
+"""
+struct Reference
+    "`:state`, `:control`, `:variable`, `:initial` or `:final`"
+    what::Symbol
+    "components: an integer, a vector of integers, or `nothing` for all"
+    rg::Any
+    "dimension of the argument"
+    n::Int
+end
+
+"Number of components of a reference."
+reference_length(r::Reference) = isnothing(r.rg) ? r.n : length(r.rg)
+
+"""
+$(TYPEDSIGNATURES)
+
+The `Reference` that the expression is, or `nothing`.
+"""
+function reference(tab::NameTable, r::Resolved)
+    e = r.captured.expr
+    isempty(r.selectors) && return nothing
+    sel = r.selectors[1]
+    ranged = !isnothing(r.captured.range)
+    base = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
+    (base isa Symbol || ranged) || return nothing
+    s = r.captured.sites[1]
+    (base isa Symbol ? base : base.args[1]) === s.name || return nothing
+    sel isa Union{External,AtTime,Distributed} && return nothing
+    what = only(_use(sel))
+    n = tab.dims[what in (:initial, :final) ? :state : what]
+    i = tab.names[s.name][2]
+    if ranged
+        # `q[1](t)` with a component `q`, or rows that depend on the problem: a formula
+        (i == 0 && isempty(_names_of_problem(tab, base.args[2]))) || return nothing
+        rg = _call(r.captured.range, base.args[2], n)
+        rg isa Colon && return Reference(what, nothing, n)
+        rg isa Union{Integer,AbstractVector{<:Integer}} ||
+            _fail("`$(text(base.args[2]))` is not a set of components")
+        return Reference(what, rg, n)
+    end
+    return Reference(what, i == 0 ? nothing : i, n)
+end
+
+_use(::StateNow) = (:state,)
+_use(::ControlNow) = (:control,)
+_use(::Variable) = (:variable,)
+_use(::StateInitial) = (:initial,)
+_use(::StateFinal) = (:final,)
+_use(::Component{S}) where {S} = _use(S())
+
+"""
+$(TYPEDSIGNATURES)
+
+A bound of the time: `(value, nothing)` when it is fixed, `(nothing, index)` when it is a
+component of the variable.
+"""
+function time_bound(tab::NameTable, r::Resolved)
+    is_of_problem(r) || return constant(r, "the time"), nothing
+    ref = reference(tab, r)
+    if !isnothing(ref) && ref.what === :variable
+        isnothing(ref.rg) && ref.n == 1 && return nothing, 1
+        ref.rg isa Integer && return nothing, Int(ref.rg)
+    end
+    return _fail(
+        "`$(text(r.captured.expr))` is not a bound of the time";
+        suggestion="a bound is a number, or one component of the variable",
+    )
+end
+
+# ---------------------------------------------------------------------------------------
+# Functions
+# ---------------------------------------------------------------------------------------
+
+# `W` is the statement, as a symbol: it is in the messages and in the display of the
+# function, and costs nothing when the function is called.
+
+for (T, doc) in (
+    (:PathFunction, "Function of the path shape, in place: `f!(r, t, x, u, v)`."),
+    (:PathValue, "Function of the path shape, with a scalar value: `f(t, x, u, v)`."),
+    (:EndpointFunction, "Function of the endpoint shape, in place: `f!(r, x0, xf, v)`."),
+    (
+        :EndpointValue,
+        "Function of the endpoint shape, with a scalar value: `g(x0, xf, v)`.",
+    ),
+)
+    @eval begin
+        @doc $(
+            doc * " Made from a statement; extension arguments are accepted and ignored."
+        )
+        struct $T{W,F,S<:Tuple}
+            "the captured expression"
+            f::F
+            "selectors of its sites"
+            s::S
+        end
+        function $T(r::Resolved, statement::AbstractString)
+            f, s = r.captured.f, Tuple(r.selectors)
+            return $T{Symbol(statement),typeof(f),typeof(s)}(f, s)
+        end
+        Base.show(io::IO, ::$T{W}) where {W} = print(io, $(string(T)), "(", W, ")")
+    end
+end
+
+@inline function (p::PathFunction{W})(r, t, x, u, v, ext...) where {W}
+    return _write!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))
+end
+@inline (p::PathValue)(t, x, u, v, ext...) = p.f(p.s, PathPoint(t, x, u, v))
+@inline function (p::EndpointFunction{W})(r, x0, xf, v, ext...) where {W}
+    return _write!(r, p.f(p.s, EndPoints(x0, xf, v)), Val(W))
+end
+@inline (p::EndpointValue)(x0, xf, v, ext...) = p.f(p.s, EndPoints(x0, xf, v))
+
+@noinline function _length_error(n, m, ::Val{W}) where {W}
+    throw(DimensionMismatch("`$W`: the expression has $m values, $n are expected"))
+end
+
+@inline function _write!(r, y::Tuple, w)
+    length(r) == length(y) || _length_error(length(r), length(y), w)
+    ntuple(i -> (r[firstindex(r) + i - 1]=y[i]; nothing), Val(length(y)))
+    return nothing
+end
+@inline function _write!(r, y::Number, w)
+    length(r) == 1 || _length_error(length(r), 1, w)
+    r[firstindex(r)] = y
+    return nothing
+end
+@inline function _write!(r, y, w)
+    length(r) == length(y) || _length_error(length(r), length(y), w)
+    r .= y
+    return nothing
+end
+
+end # module

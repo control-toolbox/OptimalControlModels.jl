@@ -2,6 +2,16 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (abstract syntax, phases 1 to 4)
+
+- **Phases 1 to 4 in one PR**: the specification page, `Syntax`, `Resolution` and `@def` only make sense, and can only be tested, together.
+- **The problems of OptimalControlProblems.jl** are part of the tests of the plan, and a connection with ModelingToolkit is planned as a later extension (jb). Result with `@def`: the 22 problems are parsed, and the 19 that have a scalarised version give the same values as it.
+- **Aliases in any order**, like the declarations. The plan asked for a definition before the use; an alias used before would silently have been read as a name of the user (found with the tests of CTParser). An alias whose names are hidden by a local name (`a = q(t)`, then `sum(a for q in …)`) is an error, for the same reason.
+- **Box constraints on any vector of components** (`rg=[3, 1]`), as for the dynamics: `x[[3, 1]](t) ≥ b` is a box.
+- **Code of a block**: the statements are data made at expansion; at run time, a block only makes one closure per formula, and a single one for all the small expressions (arguments, rows). Julia lowers a function in a time that grows with the square of its number of closures: 40 problems in one function took 13 s, now 6 s.
+- **Compilation time**, for a problem of 10 statements: 0.40 s, and 0.35 s with the functional API (0.57 s before: the generic `copy` of a nonlinear declaration was compiled for each function, and is now written out). First use in a session: 4.6 s (11.8 s without precompilation).
+- `Unicode`, a standard library, is a new dependency: it removes the dot of `ẋ`.
+
 ## 2026-12-07 (dynamics on any set of rows)
 
 - **`dynamics!(pre, rg, f!)` accepts any set of distinct rows** (jb asked that the dynamics can be given on a subset of coordinates): `1:2:5`, `[1, 3]`, `[3, 1]`, the buffer being in the order of `rg`. Consecutive rows are still stored as a `UnitRange`, others as a vector, copied on the way in and out. Rejected: one piece per row, which would evaluate a function of several rows once for each.
