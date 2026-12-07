@@ -3,7 +3,7 @@ module TestAbstract
 
 using Test
 using OptimalControlModels
-using OptimalControlModels: Syntax, TestKit
+using OptimalControlModels: Abstract, Syntax, TestKit
 
 # the values of the functions of a problem at given points
 function path(f!, n, t, x, u, v)
@@ -32,6 +32,16 @@ macro thrown(e)
     end
 end
 constraint_range(ocp) = OptimalControlModels.constraint_range(constraint(ocp, :b1), 3)
+macro statements(e)
+    return esc(Syntax.statement_code(e, __module__, __source__))
+end
+thrown(f) =
+    try
+        f()
+        nothing
+    catch e
+        e
+    end
 reasons(e) = map(i -> i.reason, e.issues)
 
 const x̂ = [1.0, 2.0]
@@ -203,6 +213,58 @@ end
     @test con(ocp, :c2, 0.0, x̂, nothing, ŷ) == [6]
     @test con(ocp, :c3, 0.0, x̂, nothing, ŷ) == [3]
     @test mayer(ocp)(x̂, ŷ, ŷ) == 6
+    # every local name below is also a name of the problem: `u`, `q`, `p`
+    g(z) = z -> 2z
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x = (q, p) ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [p(t), u(t)]
+        q(1) → min
+        sum(u * p(t) for u in 1:3 if u > 1) ≤ 1, filtered
+        sum(u * q for u in 1:2 for q in 1:u) + u(t) ≤ 1, nested
+        sum([u + q for (u, q) in zip(1:2, 3:4)]) + u(t) ≤ 1, pairs
+        sum(Float64[u for u in 1:2]) + u(t) ≤ 1, typed
+        map(((u, q)::Tuple, p...) -> u + q, [(1, 2)])[1] + u(t) ≤ 1, pattern
+        (u(t) + 1)::Float64 ≤ 1, asserted
+        (
+            begin
+                u = q(t)
+                (p, q) = (u, 2)
+                u + p + q
+            end
+        ) ≤ 1, assigned
+        (
+            let u, q = 4
+                u = 3
+                u * q
+            end
+        ) + u(t) ≤ 1, declared
+        (u(t) > 0 && p(t) > 0 ? p(t) : -1) ≤ 1, conditional
+        (g(1) ∘ abs)(q(t)) ≤ 1, composed
+        (:a === :a) * u(t) ≤ 1, quoted
+        (
+            begin
+                ∫(u(t))
+            end
+        ) + x₂(0) → min, replace
+    end
+    for (l, v) in (
+        :filtered => 10,
+        :nested => 12,
+        :pairs => 15,
+        :typed => 8,
+        :pattern => 8,
+        :asserted => 6,
+        :assigned => 4,
+        :declared => 17,
+        :conditional => 2,
+        :composed => 2,
+        :quoted => 5,
+    )
+        @test con(ocp, l, 0.0, x̂, 5.0, nothing) == [v]
+    end
+    @test mayer(ocp)(x̂, ŷ, nothing) == 2
     # the same block for any dimension, 1 included
     function chain(n)
         return @def begin
@@ -403,6 +465,16 @@ end
             q(0)
             +∫(u(t))
         end → min),
+        "not a set of components" => @wrong(x[1.5](0) == 0),
+        "the derivative is that of the state" => @wrong(∂(q + p)(t) == 0),
+        "`f(a)` is not understood as a local name" => @wrong((
+            let f(a) = a
+                f(1)
+            end
+        ) ≤ 1),
+        "a function cannot be defined" => @wrong((f(a) = a; f(q(t))) ≤ 1),
+        "not a bound of the time" => @wrong((t ∈ [0, 2tf], time, replace)),
+        "not a label nor the name" => @wrong(("a", remove)),
         "both sides" => @wrong(q(t) ≤ u(t)),
         "no name of the problem" => @wrong(1 ≤ 2),
         "mixes" => @wrong(q(0) + q(t) ≤ 1),
@@ -456,6 +528,33 @@ end
         @test occursin(part, e.issues[1].reason)
         @test occursin("test_abstract.jl", e.issues[1].context)
     end
+end
+
+@testset "replace and remove in a block" begin
+    pre = PreModel()
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=0; nothing), ub=1, label=:c)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=0; nothing), ub=1, label=:d)
+    stmts = @statements begin
+        c, remove
+        t ∈ [0, 1], time
+        x ∈ R, state
+        x(0) == 2, d, replace
+    end
+    Abstract.apply!(pre, stmts)
+    @test constraint_labels(pre) == [:d] && constraint(pre, :d).lb == [2]
+    Abstract.apply!(pre, @statements((x(t) ≤ 3, d, replace)))       # another kind
+    @test OptimalControlModels.declaration_kind(constraint(pre, :d)) isa
+        OptimalControlModels.StateBox
+    Abstract.apply!(pre, @statements begin
+        u ∈ R, control
+        w ∈ R, variable
+    end)
+    Abstract.apply!(pre, @statements((u, remove)))
+    Abstract.apply!(pre, @statements((w, remove)))
+    @test isnothing(control(pre)) && isnothing(variable(pre))
+    @test thrown(() -> Abstract.apply!(pre, @statements((x, remove)))) isa ParsingError
+    control!(pre, 1, "d")
+    @test thrown(() -> Abstract.apply!(pre, @statements((d, remove)))) isa ParsingError
 end
 
 @testset "errors in declarations" begin
