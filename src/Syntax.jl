@@ -1162,6 +1162,11 @@ function _alias!(r::Reader, e)
         "the word `$w` after the expression of an alias is reserved for a later extension";
         suggestion="rename it, or write `\$$w` for a value defined outside the block",
     )
+    m = x isa Expr && x.head === :tuple && length(x.args) > 1 ? x.args[end] : nothing
+    m in MARKS && _fail(
+        "an alias cannot be followed by `$m`: it is local to its block";
+        suggestion="remove `$m`, or write `\$$m` for a value defined outside the block",
+    )
     a isa Symbol || _fail("`$(text(a))` is not the name of an alias")
     _no_interpolation(r, "an alias", a)
     haskey(r.aliases, a) && _fail(

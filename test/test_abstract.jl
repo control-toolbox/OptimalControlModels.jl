@@ -616,6 +616,35 @@ end
     @test e isa ParsingError && occursin("reserved", only(reasons(e)))
 end
 
+@testset "no mark after an alias" begin
+    M = 2.0
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        a = M, replace
+        b = (M, remove)
+        (c, d) = M, 1, replace
+        ẋ(t) == x(t)
+    end
+    @test e isa ParsingError && length(e.issues) == 3
+    @test all(occursin("an alias cannot be followed by", r) for r in reasons(e))
+    @test occursin("remove `replace`", e.issues[1].suggestion)
+    # the functions of Julia with these names can be used elsewhere
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        a = (M, $replace)
+        b = replace([1, 2], 1 => 3)
+        c = (replace, M)
+        ẋ(t) == a[1] * x(t) + b[1] + c[2]
+        x(1) → min
+    end
+    @test dyn(ocp, 0.0, 1.0, nothing, nothing) == [7]
+    for e in (@thrown(@update ocp a = M, replace), @thrown(@update ocp a = M, remove))
+        @test e isa ParsingError && occursin("local to its block", only(reasons(e)))
+    end
+end
+
 @testset "an alias does not hide a name of the problem" begin
     for (name, e) in (
         "`tf` is the variable" => @thrown(@def begin
