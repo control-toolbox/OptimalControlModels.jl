@@ -581,6 +581,39 @@ end
     @test dyn(ocp, 0.0, [5.0, 0.0], 0.0, 1.0) == [2.5, 0.0]
 end
 
+@testset "reserved words after an alias" begin
+    M, operator = 2.0, 3.0
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        a = M, operator
+        b = M, operators, replace
+        (c, d) = M, operators
+        c = (M, operator)
+        ẋ(t) == x(t)
+    end
+    @test e isa ParsingError && length(e.issues) == 4
+    @test all(occursin("reserved for a later extension", r) for r in reasons(e))
+    @test occursin("`\$operator`", e.issues[1].suggestion)
+    @test occursin("`\$operators`", e.issues[2].suggestion)
+    # ordinary names elsewhere: a value, a label, an element that is not the last one
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        a = operator
+        b = (M, $operator)
+        c = (operator, M)
+        x(0) == 1, operator
+        x(1) ≤ 2, operators
+        ẋ(t) == a * x(t) + b[2] + c[1]
+        x(1) → min
+    end
+    @test dyn(ocp, 0.0, 1.0, nothing, nothing) == [9]
+    @test constraint_labels(ocp) == [:operator, :operators]
+    e = @thrown @update ocp a = M, operator
+    @test e isa ParsingError && occursin("reserved", only(reasons(e)))
+end
+
 @testset "an alias does not hide a name of the problem" begin
     for (name, e) in (
         "`tf` is the variable" => @thrown(@def begin

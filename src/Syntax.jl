@@ -320,6 +320,7 @@ const ROLES = (:variable, :state, :control, :time)
 const DERIVATIVES = (:∂, :derivative)
 const INTEGRALS = (:∫, :integral)
 const MARKS = (:replace, :remove)
+const ALIAS_MARKS = (:operator, :operators)   # reserved after an alias, for a later extension
 const LESS = (:≤, :<=)
 const GREATER = (:≥, :>=)
 
@@ -1156,6 +1157,11 @@ function _alias!(r::Reader, e)
             suggestion="write `$(text(a)) == $(text(x))`",
         )
     end
+    w = _reserved_word(x)
+    isnothing(w) || _fail(
+        "the word `$w` at the end of an alias is reserved for a later extension";
+        suggestion="write `\$$w` for a value of yours with this name, or rename it",
+    )
     a isa Symbol || _fail("`$(text(a))` is not the name of an alias")
     _no_interpolation(r, "an alias", a)
     haskey(r.aliases, a) && _fail(
@@ -1168,6 +1174,14 @@ function _alias!(r::Reader, e)
     )
     r.aliases[a] = x
     return nothing
+end
+
+# the reserved word of `a = e, operator`, possibly followed by `replace`, or `nothing`; Julia
+# gives the same expression for `a = (e, operator)`
+function _reserved_word(x)
+    x isa Expr && x.head === :tuple || return nothing
+    n = length(x.args) - (!isempty(x.args) && x.args[end] === :replace)
+    return n > 1 && x.args[n] in ALIAS_MARKS ? x.args[n] : nothing
 end
 
 # the expression of the alias `a`, with the aliases it contains replaced; `path` holds
