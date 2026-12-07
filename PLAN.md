@@ -55,7 +55,7 @@ Initial and final times are each fixed (a value) or free (an index into v). They
 
 ### 3.3 Dynamics
 
-`AbstractDynamics`, with `FullDynamics` and `PartialDynamics` (pieces on index ranges, assembled into one in-place function at build). Other forms (implicit dynamics, for example) are new subtypes.
+`AbstractDynamics`, with `FullDynamics` and `PartialDynamics` (pieces on any sets of rows, assembled into one in-place function at build; dev-note 2026-12-07). Other forms (implicit dynamics, for example) are new subtypes.
 
 ### 3.4 Objective
 

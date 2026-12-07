@@ -121,7 +121,7 @@ end
     @test dynamics_declaration(pre).parts[1] == ((1:2) => h!)
     @test_throws IncorrectArgument dynamics!(pre, 4, f!)       # outside
     @test_throws IncorrectArgument dynamics!(pre, 3:2, f!)     # empty
-    @test_throws IncorrectArgument dynamics!(pre, 1:2:3, f!)   # overlaps 1:2         # not a unit range
+    @test_throws IncorrectArgument dynamics!(pre, 1:2:3, f!)   # overlaps 1:2
     dynamics!(pre, 3, f!)
     @test dynamics_parts(dynamics_declaration(pre), 3) == [(1:2) => h!, (3:3) => f!]
     @test isempty(dynamics_issues(dynamics_declaration(pre), 3))
@@ -271,4 +271,23 @@ end
     dynamics!(pre, [3, 1], odd!; replace=true)                         # drops 2:3
     @test first.(dynamics_declaration(pre).parts) == [[3, 1]]
     @test validate(pre)[end] isa Issue
+    # the same rows in another order are the same piece
+    @test_throws PreconditionError dynamics!(pre, [1, 3], even!)
+    dynamics!(pre, [1, 3], even!; replace=true)
+    @test only(dynamics_declaration(pre).parts) == ([1, 3] => even!)
+    # pieces given as an object: any rows, empty pieces reported and repaired
+    d = PartialDynamics([Base.OneTo(1) => odd!, Int32(2):Int32(2) => odd!, 3:-1:3 => odd!])
+    @test first.(d.parts) == [1:1, 2:2, 3:3]
+    pre = PreModel()
+    state!(pre, 2)
+    dynamics!(pre, PartialDynamics([1:2 => odd!, Int[] => odd!]))
+    @test occursin("rows", sprint(show, MIME"text/plain"(), pre))
+    dynamics!(pre, 1:2, even!; replace=true)
+    @test only(dynamics_declaration(pre).parts) == (1:2 => even!)
+    # the assembled function does not share the rows of the declaration
+    ocp = model([1, 3])
+    first(dynamics_declaration(ocp).parts[1])[1] = 2
+    dx = zeros(3)
+    dynamics(ocp)(dx, 0.0, [1.0, 2.0, 3.0], 4.0, nothing)
+    @test dx == [2, 3, 4]
 end

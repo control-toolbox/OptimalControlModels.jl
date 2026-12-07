@@ -1,5 +1,5 @@
 """
-Dynamics forms: full dynamics, and partial dynamics given piece by piece on ranges of
+Dynamics forms: full dynamics, and partial dynamics given piece by piece on sets of
 rows, assembled at build into one in-place function.
 """
 module Dynamics
@@ -22,7 +22,7 @@ nonlinear constraints of a kind.
 $(TYPEDFIELDS)
 """
 struct Stacked{R<:Tuple,F<:Tuple}
-    "ranges of rows, one per piece"
+    "rows of the pieces: ranges, or vectors when they are not consecutive"
     ranges::R
     "in-place functions, one per piece"
     fs::F
@@ -92,12 +92,14 @@ $(TYPEDFIELDS)
 struct PartialDynamics <: AbstractDynamics
     "pieces, in declaration order"
     parts::Vector{Pair{Rows,Any}}
+    function PartialDynamics(parts=())
+        return new(Pair{Rows,Any}[_rows(rg) => f for (rg, f) in parts])   # rows copied
+    end
 end
-PartialDynamics() = PartialDynamics(Pair{Rows,Any}[])
 
 map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
 function map_functions(w, d::PartialDynamics)
-    return PartialDynamics(Pair{Rows,Any}[copy(rg) => w(f) for (rg, f) in d.parts])
+    return PartialDynamics([rg => w(f) for (rg, f) in d.parts])
 end
 function map_functions(w, d::AbstractDynamics)
     return throw(
@@ -115,9 +117,7 @@ $(TYPEDSIGNATURES)
 Pieces of the dynamics, as a vector of `rg => f!` pairs, for a state of dimension `n`.
 """
 dynamics_parts(d::FullDynamics, n::Integer) = Pair{Rows,Any}[(1:n) => d.f!]
-dynamics_parts(d::PartialDynamics, n::Integer) = _copy_parts(d.parts)
-
-_copy_parts(parts) = Pair{Rows,Any}[copy(rg) => f for (rg, f) in parts]
+dynamics_parts(d::PartialDynamics, n::Integer) = copy(d).parts
 
 """
 $(TYPEDSIGNATURES)
@@ -128,7 +128,8 @@ pieces must tile `1:n` (`dynamics_issues` empty); this is not checked again here
 assemble_dynamics(d::FullDynamics, n::Integer) = d.f!
 function assemble_dynamics(d::PartialDynamics, n::Integer)
     parts = sort(d.parts; by=first ∘ first)
-    return Stacked(Tuple(first.(parts)), Tuple(last.(parts)))
+    # rows copied: the declaration can be read, and changed, by the user
+    return Stacked(Tuple(copy.(first.(parts))), Tuple(last.(parts)))
 end
 
 """
@@ -208,6 +209,6 @@ end
 # Copies of a declared form, so that a model and pre-models share no mutable state: an
 # immutable form is itself; a form holding mutable containers adds a method.
 Base.copy(d::AbstractDynamics) = d
-Base.copy(d::PartialDynamics) = PartialDynamics(_copy_parts(d.parts))
+Base.copy(d::PartialDynamics) = PartialDynamics(d.parts)   # the constructor copies
 
 end # module

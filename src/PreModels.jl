@@ -759,10 +759,13 @@ function dynamics!(
         # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
         # overlapping r are dropped, so that a partial definition can always be repaired
         filter!(
-            p -> first(p) == r || (maximum(first(p)) ≤ n && isdisjoint(first(p), r)), parts
+            p ->
+                issetequal(first(p), r) ||
+                (!isempty(first(p)) && maximum(first(p)) ≤ n && isdisjoint(first(p), r)),
+            parts,
         )
     end
-    k = findfirst(p -> first(p) == r, parts)
+    k = findfirst(p -> issetequal(first(p), r), parts)
     if !isnothing(k)
         replace || throw(
             PreconditionError(
