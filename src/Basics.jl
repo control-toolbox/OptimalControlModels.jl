@@ -7,7 +7,8 @@ module Basics
 using DocStringExtensions
 using Compat: @compat
 
-export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, Issue
+export OCMException,
+    IncorrectArgument, PreconditionError, InconsistentModel, ParsingError, Issue
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
@@ -112,6 +113,31 @@ function InconsistentModel(issues::Vector{Issue}; context="build")
     )
 end
 
+"""
+$(TYPEDEF)
+
+Statements of a block (`@def`, `@update`, `@update!`) are not understood; `issues` holds
+every problem found, each with its statement, its file and its line.
+
+$(TYPEDFIELDS)
+"""
+struct ParsingError <: OCMException
+    "summary of what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+    "every problem found"
+    issues::Vector{Issue}
+end
+function ParsingError(issues::Vector{Issue}; context="")
+    k = length(issues)
+    reason = k == 1 ? "1 statement is not understood" : "$k statements are not understood"
+    suggestion = k == 1 ? only(issues).suggestion : "fix every issue listed below"
+    return ParsingError(reason, suggestion, string(context), issues)
+end
+
 function _show_fields(io::IO, e)
     isempty(e.suggestion) || print(io, "\n  suggestion: ", e.suggestion)
     isempty(e.context) || print(io, "\n  context: ", e.context)
@@ -130,8 +156,8 @@ function Base.show(io::IO, ::MIME"text/plain", i::Issue)
     return nothing
 end
 
-function Base.showerror(io::IO, e::InconsistentModel)
-    print(io, "InconsistentModel: ", e.reason)
+function Base.showerror(io::IO, e::Union{InconsistentModel,ParsingError})
+    print(io, nameof(typeof(e)), ": ", e.reason)
     for (k, i) in enumerate(e.issues)
         print(io, "\n  ", k, ". ")
         show(io, MIME"text/plain"(), i)
@@ -260,5 +286,21 @@ declaration holding callbacks adds its method; the fallbacks of the abstract typ
 an `IncorrectArgument`, so that no callback is left untouched silently.
 """
 function map_functions end
+
+# What a callback says of itself. A function given by hand says nothing; those made from the
+# statements of the abstract syntax add methods, so that what is known of them stays with
+# them through every edit.
+
+"Whether the callback `f` depends explicitly on the time, or `nothing` when it is not known."
+reads_time(@nospecialize(f)) = nothing
+
+"""
+    obsolete_reason(f, dims; rows)
+
+Why the callback `f` no longer fits arguments of dimensions `dims = (state, control,
+variable)` (0 for an absent one), as a string, or `nothing`. With `rows=true`, `f` writes one
+row per component of the state.
+"""
+obsolete_reason(@nospecialize(f), dims; rows::Bool=false) = nothing
 
 end # module

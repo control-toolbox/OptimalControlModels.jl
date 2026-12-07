@@ -8,6 +8,7 @@ using DocStringExtensions
 using OrderedCollections: OrderedDict
 using ..Basics
 import ..Basics: is_autonomous, has_control, has_variable, has_parameter
+using ..Basics: reads_time, obsolete_reason
 using ..Arguments
 using ..Times
 using ..Dynamics
@@ -124,8 +125,62 @@ struct Model{
     constraint_declarations::OrderedDict{Symbol,Any}
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
+    "time dependence declared (`nothing` when it is inferred), kept for reopening"
+    declared_time_dependence::Union{Nothing,TimeDependence}
     "abstract definition"
     definition::DEF
+end
+
+# ---------------------------------------------------------------------------------------
+# Callbacks of a pre-model
+# ---------------------------------------------------------------------------------------
+
+"A callback of a pre-model: `nothing` stands for those of an unknown type of declaration."
+struct Callback
+    "the function"
+    f::Any
+    "whether the time can be one of its arguments"
+    path::Bool
+    "whether it writes one row per component of the state"
+    rows::Bool
+end
+
+_callbacks(::Nothing) = Callback[]
+_callbacks(@nospecialize(x)) = Callback[Callback(nothing, true, false)]
+_callbacks(@nospecialize(d::FullDynamics)) = Callback[Callback(d.f!, true, true)]
+_callbacks(d::PartialDynamics) = Callback[Callback(last(p), true, false) for p in d.parts]
+_callbacks(@nospecialize(t::MayerTerm)) = Callback[Callback(t.g, false, false)]
+_callbacks(@nospecialize(t::LagrangeTerm)) = Callback[Callback(t.f0, true, false)]
+function _callbacks(@nospecialize(o::ObjectiveFunction))
+    out = Callback[]
+    for t in o.terms
+        append!(out, _callbacks(t))
+    end
+    return out
+end
+_callbacks(@nospecialize(d::BoxDeclaration)) = Callback[]
+function _callbacks(@nospecialize(d::NonlinearDeclaration))
+    return Callback[Callback(d.f, !(d.kind isa BoundaryConstraint), false)]
+end
+function _callbacks(pre::PreModel)
+    out = _callbacks(pre.dynamics)
+    append!(out, _callbacks(pre.objective))
+    for d in values(pre.constraints)
+        append!(out, _callbacks(d))
+    end
+    return out
+end
+
+# What the callbacks say of the time dependence, and whether they all say something.
+function _known_time_dependence(pre::PreModel)
+    known = Any[reads_time(c.f) for c in _callbacks(pre) if c.path]
+    complete = !isempty(known) && !any(isnothing, known)
+    return (any(k -> k === true, known) ? NonAutonomous() : Autonomous()), complete
+end
+
+function _dimensions(pre::PreModel)
+    dim(a) = isnothing(a) ? 0 : dimension(a)::Int
+    return (state=dim(pre.state), control=dim(pre.control), variable=dim(pre.variable))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -149,10 +204,13 @@ succeed). Runs the checks of `build` without building.
 function validate(pre::PreModel)
     issues = Issue[]
     for (w, setter) in _REQUIRED
-        is_declared(pre, w) || push!(
-            issues,
-            Issue("$w is not declared"; suggestion="call $setter", context="build"),
-        )
+        w === :time_dependence && !isnothing(time_dependence(pre)) && continue
+        is_declared(pre, w) && continue
+        suggestion = "call $setter"
+        if w === :time_dependence && any(c -> !isnothing(reads_time(c.f)), _callbacks(pre))
+            suggestion *= ": a function given by hand may depend on the time"
+        end
+        push!(issues, Issue("$w is not declared"; suggestion, context="build"))
     end
     st, dy, tm, va = pre.state, pre.dynamics, pre.times, pre.variable
     if !isnothing(st) && !isnothing(dy)
@@ -217,6 +275,13 @@ function validate(pre::PreModel)
     end
     append!(issues, check_names(declared_names(pre)))
     append!(issues, constraints_issues(pre))
+    dims = _dimensions(pre)
+    # once per statement: a cost can have two functions
+    reasons = unique(obsolete_reason(c.f, dims; rows=c.rows) for c in _callbacks(pre))
+    for reason in filter(!isnothing, reasons)
+        suggestion = "declare it again, with `replace`"
+        push!(issues, Issue(reason; suggestion, context="statements"))
+    end
     return issues
 end
 
@@ -234,7 +299,7 @@ constraints are reported by a warning; the editing functions on models (`rebuild
 function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
     isempty(issues) || throw(InconsistentModel(issues))
-    TD = typeof(pre.time_dependence)
+    TD = typeof(time_dependence(pre))
     CD = typeof(_dependence(pre.control, WithControl, ControlFree))
     VD = typeof(_dependence(pre.variable, WithVariable, NoVariable))
     ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
@@ -246,6 +311,7 @@ function build(pre::PreModel; warn::Bool=true)
     # validate succeeded: the required parts are declared
     n = dimension(pre.state::StateArgument)
     dyn_decl = copy(pre.dynamics::AbstractDynamics)
+    def = current_definition(pre.definition, pre)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
     TI, S, C, V, DY = typeof(pre.times),
@@ -253,7 +319,7 @@ function build(pre::PreModel; warn::Bool=true)
     typeof(dyn_decl)
     dyn = assemble_dynamics(dyn_decl, n)
     D = typeof(dyn)
-    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(pre.definition)
+    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(def)
     return Model{TD,CD,VD,PD,TI,S,C,V,DY,D,O,CS,DEF,typeof(ext)}(
         pre.time,
         pre.times,
@@ -265,9 +331,10 @@ function build(pre::PreModel; warn::Bool=true)
         dyn,
         pre.objective,
         blocks,
-        _copy_declarations(pre.constraints),
+        PreModels._copy_declarations(pre.constraints),
         copy(pre.default_labels),
-        pre.definition,
+        pre.time_dependence,
+        def,
     )
 end
 
@@ -301,13 +368,6 @@ function _merges(b::BoxBlock)
 end
 _merges(ocp::Model) = [m for b in values(ocp.constraints) for m in _merges(b)]
 
-# Declarations are copied (bounds vectors included) when a model is built or reopened, so
-# that a model shares no mutable state with a pre-model (`copy` of a declaration has a
-# generic method, field by field).
-function _copy_declarations(ds::OrderedDict{Symbol,Any})
-    return OrderedDict{Symbol,Any}(k => copy(d) for (k, d) in ds)
-end
-
 """
 $(TYPEDSIGNATURES)
 
@@ -324,10 +384,11 @@ function PreModel(ocp::Model)
     pre.extensions = OrderedDict{Symbol,AbstractArgument}(pairs(ocp.extensions))
     pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
-    pre.constraints = _copy_declarations(ocp.constraint_declarations)
+    pre.constraints = PreModels._copy_declarations(ocp.constraint_declarations)
     pre.default_labels = copy(ocp.default_labels)
-    pre.time_dependence = time_dependence(ocp)
     pre.definition = ocp.definition
+    # when it was inferred, it is inferred again after the next edit
+    pre.time_dependence = ocp.declared_time_dependence
     return pre
 end
 
@@ -961,7 +1022,7 @@ expression.
 expression(::AbstractDefinition) = nothing
 expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
 expression(ocp::Model) = expression(ocp.definition)
-expression(pre::PreModel) = expression(pre.definition)
+expression(pre::PreModel) = expression(definition(pre))
 
 # ---------------------------------------------------------------------------------------
 # Reading a pre-model: the getters of a model, `nothing` for what is not declared
@@ -1014,10 +1075,19 @@ end
 dynamics_declaration(pre::PreModel) = pre.dynamics
 "Objective of the pre-model, or `nothing`."
 objective(pre::PreModel) = pre.objective
-"Time dependence of the pre-model, or `nothing`."
-time_dependence(pre::PreModel) = pre.time_dependence
+"""
+Time dependence of the pre-model: non-autonomous when a statement contains the time,
+otherwise the one declared, otherwise autonomous when all the functions that could depend on
+the time come from statements, otherwise `nothing`.
+"""
+function time_dependence(pre::PreModel)::Union{Nothing,TimeDependence}
+    known, complete = _known_time_dependence(pre)
+    known === NonAutonomous() && return known
+    td = pre.time_dependence
+    return isnothing(td) && complete ? known : td
+end
 "Abstract definition of the pre-model (`EmptyDefinition()` when none)."
-definition(pre::PreModel) = copy(pre.definition)
+definition(pre::PreModel) = copy(current_definition(pre.definition, pre))
 "Labels of the constraints of the pre-model, in declaration order."
 constraint_labels(pre::PreModel) = collect(keys(pre.constraints))
 "A copy of the declaration of the constraint `label`, or `nothing`."

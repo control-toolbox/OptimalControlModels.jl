@@ -55,7 +55,7 @@ Initial and final times are each fixed (a value) or free (an index into v). They
 
 ### 3.3 Dynamics
 
-`AbstractDynamics`, with `FullDynamics` and `PartialDynamics` (pieces on index ranges, assembled into one in-place function at build). Other forms (implicit dynamics, for example) are new subtypes.
+`AbstractDynamics`, with `FullDynamics` and `PartialDynamics` (pieces on any sets of rows, assembled into one in-place function at build; dev-note 2026-12-07). Other forms (implicit dynamics, for example) are new subtypes.
 
 ### 3.4 Objective
 
@@ -140,7 +140,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.Display` | `show` for pre-model and model |
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
 
-Dependencies: OrderedCollections, DocStringExtensions, Compat, Logging (standard library, for `TestKit`).
+Dependencies: OrderedCollections, DocStringExtensions, Compat, PrecompileTools (see `dev-note.md`, 2026-12-07), Logging (standard library, for `TestKit`).
 
 ## 9. Documentation
 
@@ -194,7 +194,7 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 
 1. Name: OptimalControlModels.jl, short OCM.
 2. No dependency on any control-toolbox package; traits are defined in OCM.
-3. Abstract definitions are stored in an opaque `definition` slot; the parser to the functional API is a later study.
+3. Abstract definitions are stored in an opaque `definition` slot; the parser to the functional API is planned in `PLAN-abstract.md` (approved, dev-note 2026-12-07).
 4. Built models can be reopened and edited.
 5. Redefinition uses `replace=true` on setters.
 6. Repeated box constraints are merged (intersection, warning at build, label aliases; dev-note 2026-12-06, P6).

@@ -1,0 +1,1588 @@
+"""
+Abstract syntax, first half: from a block of Julia code to statements.
+
+Everything here works on expressions, when a macro is expanded, and knows the *shape* of
+the statements, not their meaning: which name is the state, the control or a constant of
+the user is found later, against a pre-model (`Resolution`). An expression is *captured*
+as an ordinary closure in which each place where a name of the problem may stand, a
+*site*, is a choice between the value of the problem and the name of the user.
+"""
+module Syntax
+
+using DocStringExtensions
+using Unicode: Unicode
+
+export Site, Captured, Statement, Derivative
+export parse_block, statement_code
+
+# ---------------------------------------------------------------------------------------
+# Selectors: what a site reads. Without data, so that the choice is made by the compiler.
+# ---------------------------------------------------------------------------------------
+
+"What a site reads: a subtype without data, known to the compiler."
+abstract type Selector end
+
+"The name is not one of the problem: it is read in the scope of the user."
+struct External <: Selector end
+"The time."
+struct AtTime <: Selector end
+"The state at the current time."
+struct StateNow <: Selector end
+"The control at the current time."
+struct ControlNow <: Selector end
+"The state at the initial time."
+struct StateInitial <: Selector end
+"The state at the final time."
+struct StateFinal <: Selector end
+"The variable."
+struct Variable <: Selector end
+"Component `I` of what the selector `S` reads."
+struct Component{S<:Selector,I} <: Selector end
+"A group `(e)(t)` whose names are read at the time `t`."
+struct Distributed <: Selector end
+
+"Arguments of a function of the path shape."
+struct PathPoint{T,X,U,V}
+    t::T
+    x::X
+    u::U
+    v::V
+end
+
+"Arguments of a function of the endpoint shape."
+struct EndPoints{X0,XF,V}
+    x0::X0
+    xf::XF
+    v::V
+end
+
+@inline isexternal(::External) = true
+@inline isexternal(::Selector) = false
+
+@inline value(::AtTime, z::PathPoint) = z.t
+@inline value(::StateNow, z::PathPoint) = z.x
+@inline value(::ControlNow, z::PathPoint) = z.u
+@inline value(::Variable, z::Union{PathPoint,EndPoints}) = z.v
+@inline value(::StateInitial, z::EndPoints) = z.x0
+@inline value(::StateFinal, z::EndPoints) = z.xf
+@inline value(::Component{S,I}, z) where {S,I} = value(S(), z)[I]
+
+"""
+$(TYPEDEF)
+
+An argument of dimension 1, a number, as a vector of length 1: what `x[1:1](t)` indexes.
+"""
+struct ScalarVector{T} <: AbstractVector{T}
+    "the number"
+    x::T
+end
+Base.size(::ScalarVector) = (1,)
+Base.IndexStyle(::Type{<:ScalarVector}) = IndexLinear()
+Base.@propagate_inbounds function Base.getindex(v::ScalarVector, i::Int)
+    @boundscheck checkbounds(v, i)
+    return v.x
+end
+
+@inline indexable(x) = x
+@inline indexable(x::Number) = ScalarVector(x)
+
+"`x[idx...]`, a view when it is a slice."
+Base.@propagate_inbounds slice(x, idx...) = Base.maybeview(x, idx...)
+
+# ---------------------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDEF)
+
+A place of an expression where a name of the problem may stand.
+
+$(TYPEDFIELDS)
+"""
+struct Site
+    "the name"
+    name::Symbol
+    "`:bare` (`v`), `:call` (`x(a)`, `x[i](a)`), `:group` (`(e)(a)`), `:member` (a name of
+    such an `e`) or `:other` (`x(a, b)`)"
+    kind::Symbol
+    "the argument `a`, as written"
+    arg::Any
+    "position of the function that evaluates `a`, 0 when it uses local names"
+    thunk::Int
+    "for `v[i]` as argument, position of the function `n -> i`, or 0"
+    index::Int
+    "for a group, the sites of `e`"
+    members::UnitRange{Int}
+    "the sites of `a`, used only when the name is not one of the problem"
+    inner::UnitRange{Int}
+    "for `x[i](a)` and `v[i]`, the index `i` as written, or `nothing`"
+    row::Any
+    "position of the function `n -> i` when `i` is made of numbers, 0 otherwise; -1 for
+    several indices"
+    rowthunk::Int
+end
+function Site(s::Site; arg=s.arg, members=s.members, inner=s.inner, row=s.row)
+    return Site(s.name, s.kind, arg, s.thunk, s.index, members, inner, row, s.rowthunk)
+end
+
+"""
+$(TYPEDEF)
+
+A captured expression.
+
+$(TYPEDFIELDS)
+"""
+struct Captured
+    "the expression, aliases replaced"
+    expr::Any
+    "its sites"
+    sites::Vector{Site}
+    "functions without argument, evaluating the arguments of the sites"
+    thunks::Vector{Any}
+    "`f(S, z)`: the value, for the selectors `S` of the sites and the point `z`"
+    f::Any
+    "whether the expression is a vector literal, whose value is then a tuple"
+    literal::Bool
+    "for `x[rg](a)` and `v[rg]`, the function `n -> rg`, `n` being the value of `end`"
+    range::Any
+    "names of the block that are not defined where it is written"
+    undefined::Set{Symbol}
+end
+
+"""
+$(TYPEDEF)
+
+A derivative on the left of an equation: `∂(x)(t)`, `∂(x[rg])(t)`, or a dotted name.
+
+$(TYPEDFIELDS)
+"""
+struct Derivative
+    "what is derived, at its time: `x(t)`, `x[rg](t)`"
+    target::Captured
+    "whether it is written with a dotted name, which can also be a name of the problem"
+    dotted::Bool
+end
+
+"""
+$(TYPEDEF)
+
+A statement of a block. `role` is one of
+
+  - `:variable`, `:state`, `:control` (`name`, `components`, `parts = (dimension,)`);
+  - `:time` (`name`, `parts = (a, b)`);
+  - `:equation` (`parts = (left, right)`, and `derivative` when the left may be one);
+  - `:inequality` (`parts = (lower, middle, upper)`, with `nothing` for a missing bound;
+    for a one-sided form, `parts = (smaller, larger)`);
+  - `:objective` (`name` is `:min` or `:max`, `parts = (mayer, lagrange, factors...)`);
+  - `:remove` (`name`);
+  - `:alias` (`name`), already replaced in the others: only its name matters;
+  - `:invalid` (`parts = (reason, suggestion)`).
+
+$(TYPEDFIELDS)
+"""
+struct Statement
+    "role"
+    role::Symbol
+    "name of what is declared"
+    name::Symbol
+    "names of the components, empty when not given"
+    components::Vector{Symbol}
+    "expressions"
+    parts::Vector{Any}
+    "derivative on the left of an equation"
+    derivative::Union{Nothing,Derivative}
+    "label of a constraint, or `nothing`"
+    label::Union{Nothing,Symbol}
+    "whether it replaces a declaration"
+    replace::Bool
+    "as written"
+    source::Any
+    "as written, aliases replaced"
+    expanded::Any
+    "where"
+    line::LineNumberNode
+end
+
+# ---------------------------------------------------------------------------------------
+# Errors of syntax: one per statement, kept as an `:invalid` statement
+# ---------------------------------------------------------------------------------------
+
+struct SyntaxFailure <: Exception
+    reason::String
+    suggestion::String
+end
+_fail(reason; suggestion="") = throw(SyntaxFailure(reason, suggestion))
+
+"""
+$(TYPEDSIGNATURES)
+
+Text of an expression as a user writes it: without line numbers, `x[1](t)` and not
+`(x[1])(t)`, and a statement without the parentheses of a tuple.
+"""
+function text(e)
+    inline = String[]
+    s = _tidy(string(_inline!(inline, _strip(e))))
+    for (k, t) in enumerate(inline)
+        s = replace(s, _placeholder(k) => t)
+    end
+    return replace(s, r"\n\s*" => "; ")          # `begin` and `let` blocks on one line
+end
+
+# Julia prints `a ? b : c` on several lines: the conditions are printed apart
+_placeholder(k) = "__inline_$(k)__"
+_inline!(out, e) = e
+function _inline!(out, e::Expr)
+    if e.head in (:if, :elseif) && length(e.args) == 3
+        c, a, b = map(text, e.args)
+        push!(out, "($c ? $a : $b)")
+        return Symbol(_placeholder(length(out)))
+    end
+    return Expr(e.head, (_inline!(out, a) for a in e.args)...)
+end
+
+function _tidy(s)
+    return replace(
+        s,
+        "var\"end\"" => "end",
+        "var\"begin\"" => "begin",
+        r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
+        r"\((∂\([^()]*\))\)(?=\()" => s"\1",
+        " ^ " => "^",
+    )
+end
+
+function statement_text(e)
+    e isa Expr && e.head === :tuple && return join(map(text, e.args), ", ")
+    e isa Expr &&
+        e.head === :(=) &&
+        return string(text(e.args[1]), " = ", statement_text(e.args[2]))
+    return text(e)
+end
+_strip(e) = e
+_strip(e::QuoteNode) = e
+function _strip(e::Expr)
+    e.head === :macrocall &&
+        return Expr(:macrocall, e.args[1], nothing, map(_strip, e.args[3:end])...)
+    args = Any[_strip(a) for a in e.args if !(a isa LineNumberNode)]
+    e.head === :block && length(args) == 1 && return args[1]
+    return Expr(e.head, args...)
+end
+
+# ---------------------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------------------
+
+const DOT = '̇'
+
+"The name without its dot (`ẋ₁` → `x₁`), or `nothing` when it has none."
+function undotted(s::Symbol)
+    t = Unicode.normalize(string(s), :NFD)
+    count(==(DOT), t) == 1 || return nothing
+    b = Unicode.normalize(replace(t, DOT => ""), :NFC)
+    return isempty(b) ? nothing : Symbol(b)
+end
+
+"The name derived in `ẋ`, `ẍ` or `∂x`, or `nothing`."
+function underived(s::Symbol)
+    t = string(s)
+    startswith(t, '∂') && length(t) > 1 && return Symbol(chop(t; head=1, tail=0))
+    n = Unicode.normalize(t, :NFD)
+    b = filter(c -> c != DOT && c != '̈', n)
+    return b == n || isempty(b) ? nothing : Symbol(Unicode.normalize(b, :NFC))
+end
+
+const SETS = ('R', 'ℝ')
+const SUPERSCRIPTS = Dict(c => d for (d, c) in zip(0:9, "⁰¹²³⁴⁵⁶⁷⁸⁹"))
+
+"The dimension written in `R²`, `R¹²`, or `nothing`."
+function superscript_dimension(s::Symbol)
+    t = string(s)
+    (first(t) in SETS && length(t) > 1) || return nothing
+    n = 0
+    for c in Iterators.drop(t, 1)
+        haskey(SUPERSCRIPTS, c) || return nothing
+        n = 10n + SUPERSCRIPTS[c]
+    end
+    return n
+end
+
+"Whether `e` is a broadcast `f.(args...)`."
+function _is_broadcast(e)
+    return e isa Expr &&
+           e.head === :. &&
+           length(e.args) == 2 &&
+           e.args[2] isa Expr &&
+           e.args[2].head === :tuple
+end
+
+const ROLES = (:variable, :state, :control, :time)
+const DERIVATIVES = (:∂, :derivative)
+const INTEGRALS = (:∫, :integral)
+const MARKS = (:replace, :remove)
+const LESS = (:≤, :<=)
+const GREATER = (:≥, :>=)
+
+_iscall(e, f::Symbol) = e isa Expr && e.head === :call && e.args[1] === f
+_iscall(e, fs::Tuple) = e isa Expr && e.head === :call && e.args[1] in fs
+
+# ---------------------------------------------------------------------------------------
+# Local names
+# ---------------------------------------------------------------------------------------
+
+"Add to `out` the names bound by a pattern: `a`, `(a, b)`, `a::T`, `a=1`, `a...`."
+function bound_names!(out, p)
+    if p isa Symbol
+        push!(out, p)
+    elseif p isa Expr && p.head in (:tuple, :parameters)
+        foreach(a -> bound_names!(out, a), p.args)
+    elseif p isa Expr && p.head in (:(::), :kw, :(=), :...)
+        # `::T` binds nothing
+        p.head === :(::) && length(p.args) == 1 || bound_names!(out, p.args[1])
+    else
+        _fail("`$(text(p))` is not understood as a local name")
+    end
+    return out
+end
+bound_names(p) = bound_names!(Set{Symbol}(), p)
+
+# ---------------------------------------------------------------------------------------
+# A map of an expression that knows the local names
+# ---------------------------------------------------------------------------------------
+
+# `visit(e, bound)` is called on each subexpression in a position of value; it returns the
+# new expression, calling `descend` for what it does not treat itself.
+
+"""
+    descend(visit, e, bound)
+
+`e` with `visit(sub, bound)` applied to its direct subexpressions, `bound` being the
+local names where they stand. The forms of Julia that are covered are listed here; any
+other one is rejected, rather than read wrongly.
+"""
+function descend(visit, e::Expr, bound)
+    h = e.head
+    v(a) = visit(a, bound)
+    if h === :call
+        f = e.args[1]
+        return Expr(:call, f isa Symbol ? f : v(f), map(v, e.args[2:end])...)
+    elseif h === :.
+        # `a.b`, or a broadcast `f.(a, b)`
+        a, b = e.args[1], length(e.args) > 1 ? e.args[2] : nothing
+        b isa Expr &&
+            b.head === :tuple &&
+            return Expr(:., a isa Symbol ? a : v(a), Expr(:tuple, map(v, b.args)...))
+        return isnothing(b) ? e : Expr(:., v(a), b)
+    elseif h === :kw
+        return Expr(:kw, e.args[1], v(e.args[2]))
+    elseif h === :parameters
+        return Expr(h, (v(_explicit_keyword(a)) for a in e.args)...)
+    elseif h in (
+        :ref,
+        :vect,
+        :vcat,
+        :hcat,
+        :row,
+        :tuple,
+        :&&,
+        :||,
+        :if,
+        :elseif,
+        :...,
+        :comparison,
+        Symbol("'"),
+        :string,
+        :ncat,
+        :nrow,
+        :comprehension,
+    )
+        h === :tuple &&
+            any(a -> a isa Expr && a.head === :(=), e.args) &&
+            return Expr(
+                :tuple, map(a -> if a isa Expr && a.head === :(=)
+                    Expr(:(=), a.args[1], v(a.args[2]))
+                else
+                    v(a)
+                end, e.args)...
+            )
+        h === :comparison &&
+            return Expr(h, (isodd(i) ? v(a) : a for (i, a) in enumerate(e.args))...)
+        return Expr(h, map(v, e.args)...)
+    elseif h in (:typed_comprehension, :typed_vcat, :typed_hcat, :typed_ncat)
+        return Expr(h, e.args[1], map(v, e.args[2:end])...)
+    elseif h === :(::)
+        return Expr(h, v(e.args[1]), e.args[2:end]...)
+    elseif h in (:curly, :quote, :inert)
+        return e
+    elseif h === :generator || h === :flatten
+        return first(_generator(visit, e, bound))
+    elseif h === :->
+        inner = copy(bound)
+        args = _lambda_arguments!(visit, _with_keywords(e.args[1]), inner)
+        return Expr(:->, args, visit(e.args[2], inner))
+    elseif h === :let
+        return _let(visit, e, bound)
+    elseif h === :block
+        return _block(visit, e, bound)
+    elseif h === :(=)
+        _fail(
+            "`$(text(e))`: an assignment is not a value";
+            suggestion="define an alias on a line of its own, or use a `let` block",
+        )
+    end
+    return _fail(
+        "`$(text(e))`: this form of Julia is not understood in a formula";
+        suggestion="move it to a function defined outside the block",
+    )
+end
+
+# `f(x; a)` and `(; a)` are `a = a`, `(; b.c)` is `c = b.c`
+_explicit_keyword(a) = a
+_explicit_keyword(a::Symbol) = Expr(:kw, a, a)
+function _explicit_keyword(a::Expr)
+    is_field = a.head === :. && length(a.args) == 2 && a.args[2] isa QuoteNode
+    return is_field ? Expr(:kw, a.args[2].value, a) : a
+end
+
+# Julia reads `(y; p=2)`, before `->`, as a block
+_with_keywords(p) = p
+function _with_keywords(p::Expr)
+    p.head === :block || return p
+    y, kws... = filter(a -> !(a isa LineNumberNode), p.args)
+    kws = (a isa Expr && a.head === :(=) ? Expr(:kw, a.args...) : a for a in kws)
+    return Expr(:tuple, Expr(:parameters, kws...), y)
+end
+
+# the arguments of an anonymous function, whose default values see the arguments before
+# them; their names are added to `inner`
+function _lambda_arguments!(visit, p, inner)
+    if p isa Expr && p.head in (:tuple, :parameters)
+        # the keywords, written first in the expression, come last
+        order = sortperm(p.args; by=a -> a isa Expr && a.head === :parameters)
+        args = copy(p.args)
+        for i in order
+            args[i] = _lambda_arguments!(visit, p.args[i], inner)
+        end
+        return Expr(p.head, args...)
+    elseif p isa Expr && p.head in (:kw, :(=))
+        default = visit(p.args[2], copy(inner))
+        bound_names!(inner, p.args[1])
+        return Expr(p.head, p.args[1], default)
+    end
+    bound_names!(inner, p)
+    return p
+end
+
+# the iteration of a generator: a later range sees the names of the earlier ones only in
+# nested generators (`flatten`)
+function _generator(visit, e, bound)
+    if e.head === :flatten
+        g, inner = _generator(visit, e.args[1], bound)
+        return Expr(:flatten, g), inner
+    end
+    specs = e.args[2:end]
+    inner = copy(bound)
+    out = Any[]
+    for s in specs
+        if s isa Expr && s.head === :filter
+            names = copy(bound)
+            its = Any[]
+            for i in s.args[2:end]
+                push!(its, Expr(:(=), i.args[1], visit(i.args[2], bound)))
+                bound_names!(names, i.args[1])
+            end
+            push!(out, Expr(:filter, visit(s.args[1], names), its...))
+            union!(inner, names)
+        else
+            push!(out, Expr(:(=), s.args[1], visit(s.args[2], bound)))
+            bound_names!(inner, s.args[1])
+        end
+    end
+    return Expr(:generator, visit(e.args[1], inner), out...), inner
+end
+
+function _let(visit, e, bound)
+    heads = e.args[1]
+    heads = heads isa Expr && heads.head === :block ? heads.args : Any[heads]
+    inner = copy(bound)
+    out = Any[]
+    for b in heads
+        if b isa Expr && b.head === :(=)
+            r = visit(b.args[2], inner)
+            bound_names!(inner, b.args[1])
+            push!(out, Expr(:(=), b.args[1], r))
+        elseif b isa Symbol
+            push!(inner, b)
+            push!(out, b)
+        elseif !(b isa LineNumberNode)
+            _fail("`$(text(b))` is not understood in a `let`")
+        end
+    end
+    return Expr(:let, Expr(:block, out...), visit(e.args[2], inner))
+end
+
+# a block: its assignments are local to it (a `let` keeps them from the scope of the user)
+function _block(visit, e, bound)
+    inner = copy(bound)
+    locals = Set{Symbol}()
+    out = Any[]
+    for a in e.args
+        if a isa Expr && a.head === :(=)
+            a.args[1] isa Expr &&
+                a.args[1].head === :call &&
+                _fail(
+                    "`$(text(a))`: a function cannot be defined in a formula";
+                    suggestion="define it outside the block",
+                )
+            r = visit(a.args[2], inner)
+            bound_names!(locals, a.args[1])
+            bound_names!(inner, a.args[1])
+            push!(out, Expr(:(=), a.args[1], r))
+        else
+            push!(out, a isa LineNumberNode ? a : visit(a, inner))
+        end
+    end
+    isempty(locals) && return Expr(:block, out...)
+    return Expr(:let, Expr(:block, sort!(collect(locals))...), Expr(:block, out...))
+end
+
+# ---------------------------------------------------------------------------------------
+# Aliases, interpolations
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDSIGNATURES)
+
+`e` with the aliases replaced by their expressions, except where a local name hides them.
+"""
+substitute(e, aliases, bound=Set{Symbol}()) = e
+function substitute(e::Symbol, aliases, bound=Set{Symbol}())
+    (e in bound || !haskey(aliases, e)) && return e
+    a = aliases[e]
+    # the names of an alias are those of the block, not local ones
+    hidden = intersect(free_names(a), bound)
+    isempty(hidden) || _fail(
+        "the alias `$e` contains `$(first(hidden))`, which is a local name where `$e` is used";
+        suggestion="rename the local name, or write the expression of the alias",
+    )
+    return a
+end
+function substitute(e::Expr, aliases, bound=Set{Symbol}())
+    isempty(aliases) && return e
+    e.head === :$ && return e
+    visit(a, b) = substitute(a, aliases, b)
+    # the name of a function can be an alias too: `q = x₁`, then `q(0)`
+    if e.head === :call && e.args[1] isa Symbol && !Base.isoperator(e.args[1])
+        f = substitute(e.args[1], aliases, bound)
+        return Expr(:call, f, (visit(a, bound) for a in e.args[2:end])...)
+    elseif _is_broadcast(e)
+        f = substitute(e.args[1], aliases, bound)
+        return Expr(:., f, Expr(:tuple, (visit(a, bound) for a in e.args[2].args)...))
+    end
+    return descend(visit, e, bound)
+end
+
+# ---------------------------------------------------------------------------------------
+# Capture
+# ---------------------------------------------------------------------------------------
+
+"Place of a function in those that the block makes at run time."
+struct Slot
+    k::Int
+end
+
+"Place of an expression in those that the function `small` of the block evaluates."
+struct SmallSlot
+    k::Int
+end
+
+"One of the expressions of the function `small` of the block."
+struct Small
+    small::Any
+    k::Int
+end
+(s::Small)(n=0) = s.small(s.k, n)
+
+# The code of the functions of a block: one for each formula, and a single one for all the
+# small expressions (arguments of the sites, rows), since the time that Julia takes to
+# lower a function grows with the square of the number of its closures.
+struct Functions
+    formulas::Vector{Any}
+    small::Vector{Any}
+    n::Symbol               # argument of `small`, the value of `end`
+    names::Set{Symbol}      # of the sites: some are names of the user
+end
+Functions() = Functions(Any[], Any[], gensym(:n), Set{Symbol}())
+
+function _small!(fs::Functions, e)
+    e isa Number && return Constant(e)
+    k = findfirst(==(e), fs.small)
+    isnothing(k) && (push!(fs.small, e); k=length(fs.small))
+    return SmallSlot(k)
+end
+
+function _small_code(fs::Functions)
+    k = gensym(:k)
+    body = foldr(enumerate(fs.small); init=nothing) do (i, e), rest
+        return Expr(:if, :($k === $i), e, rest)
+    end
+    return :(($k, $(fs.n)) -> $body)
+end
+
+mutable struct Capture
+    S::Symbol
+    z::Symbol
+    sites::Vector{Site}
+    thunks::Vector{Any}
+    positions::Dict{Any,Int}    # of the arguments already evaluated by a thunk
+    interpolated::Set{Symbol}   # names of the interpolated values, seen by the thunks
+    functions::Functions
+end
+function Capture(functions, interpolated=Set{Symbol}())
+    S, z = gensym(:S), gensym(:z)
+    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions)
+end
+
+"A function with a constant value: a number in a block is not worth a closure."
+struct Constant{T}
+    value::T
+end
+(c::Constant)(args...) = c.value
+
+_slot!(fs::Functions, code) = (push!(fs.formulas, code); Slot(length(fs.formulas)))
+
+const RESERVED = (:nothing, :missing, :true, :false, :end, :begin, :(:), :Inf, :NaN)
+
+_ref(s::Symbol) = GlobalRef(Syntax, s)
+
+"The free names of an expression (the names of functions included)."
+function free_names(e)
+    out = Set{Symbol}()
+    visit(a, bound) = a
+    visit(a::Symbol, bound) = (a in bound || push!(out, a); a)
+    function visit(a::Expr, bound)
+        a.head === :$ && return a       # a value of the user, not a name
+        (a.head === :call || _is_broadcast(a)) &&
+            a.args[1] isa Symbol &&
+            visit(a.args[1], bound)
+        return descend(visit, a, bound)
+    end
+    visit(e, Set{Symbol}())
+    return out
+end
+
+"Whether `e` contains an `end` (or `begin`) of an indexing around it."
+_open_end(e) = e === :end || e === :begin
+_open_end(e::Expr) = e.head === :ref ? _open_end(e.args[1]) : any(_open_end, e.args)
+
+"`e` with the `end` of the indexing around it replaced by `n`, and `begin` by 1."
+_close_end(e, n) =
+    if e === :end
+        n
+    elseif e === :begin
+        1
+    else
+        e
+    end
+function _close_end(e::Expr, n)
+    e.head === :ref && return Expr(:ref, _close_end(e.args[1], n), e.args[2:end]...)
+    return Expr(e.head, (_close_end(a, n) for a in e.args)...)
+end
+
+function _thunk!(c::Capture, a, bound)
+    _open_end(a) && return 0
+    names = setdiff(free_names(a), c.interpolated)
+    isempty(intersect(names, bound)) || return 0
+    return get!(c.positions, a) do
+        push!(c.thunks, _small!(c.functions, a))
+        return length(c.thunks)
+    end
+end
+
+# `rows` holds the indices of the name itself, in `x[i](a)` or `v[i]`
+function _site!(c::Capture, name, kind, arg, bound, rows=())
+    thunk = isnothing(arg) ? 0 : _thunk!(c, arg, bound)
+    # the argument can be `v[i]`, a free time: its index is evaluated apart
+    index = 0
+    if _base(arg) isa Symbol && length(arg.args) == 2
+        index = _thunk!(c, _close_end(arg.args[2], c.functions.n), bound)
+    end
+    row, rowthunk = nothing, 0
+    if length(rows) == 1
+        row = only(rows)
+        if _is_numeric(row)
+            rowthunk = _thunk!(c, _close_end(row, c.functions.n), Set{Symbol}())
+        end
+    elseif length(rows) > 1
+        row, rowthunk = Expr(:tuple, rows...), -1
+    end
+    push!(c.sites, Site(name, kind, arg, thunk, index, 1:0, 1:0, row, rowthunk))
+    return length(c.sites)
+end
+
+# `2`, `end`, `1:end-1`, `[1, 3]`: nothing that can change after the block is run
+_is_numeric(e) = e isa Integer || e === :end || e === :begin
+function _is_numeric(e::Expr)
+    e.head === :vect && return all(_is_numeric, e.args)
+    return e.head === :call &&
+           e.args[1] in (:(:), :+, :-, :*) &&
+           all(_is_numeric, e.args[2:end])
+end
+
+# the argument of the site `k`, walked for the case of a name of the user
+function _argument!(visit, c::Capture, k, a, bound)
+    from = length(c.sites) + 1
+    e = visit(a, bound)
+    c.sites[k] = Site(c.sites[k]; inner=from:length(c.sites))
+    return e
+end
+
+function _choice(c::Capture, k, outside, inside)
+    return Expr(:if, :($(_ref(:isexternal))($(c.S)[$k])), outside, inside)
+end
+_indexable(x) = :($(_ref(:indexable))($x))
+
+# The indexing of `x`, already walked. A slice of a value of the problem is a view; what
+# belongs to the user is indexed as in Julia, with a copy.
+function _index(c::Capture, x, idx)
+    is_choice = x isa Expr && x.head === :if && _is_value(x.args[end])
+    is_choice || return _is_value(x) ? _slice(x, idx) : Expr(:ref, x, idx...)
+    return Expr(:if, x.args[1], Expr(:ref, x.args[2], idx...), _slice(x.args[3], idx))
+end
+_is_value(x) = false
+function _is_value(x::Expr)
+    x.head === :call && return x.args[1] == _ref(:value)
+    return x.head === :let && _is_slice(x.args[2])
+end
+_is_slice(x) = x isa Expr && x.head === :call && x.args[1] == _ref(:slice)
+function _slice(x, idx)
+    y, n = gensym(:y), gensym(:n)
+    closed = map(i -> _close_end(i, n), idx)
+    return Expr(
+        :let,
+        Expr(:block, :($y = $(_indexable(x))), :($n = $(GlobalRef(Base, :lastindex))($y))),
+        Expr(:call, _ref(:slice), y, closed...),
+    )
+end
+_value(c::Capture, k) = :($(_ref(:value))($(c.S)[$k], $(c.z)))
+
+# `at` is the argument of the enclosing group `(e)(at)`, or `nothing`
+walk(c::Capture, e, bound, at) = e
+walk(c::Capture, e::Symbol, bound, at) = _name(c, e, bound, at)
+function _name(c::Capture, e::Symbol, bound, at, rows=())
+    (e in bound || e in RESERVED) && return e
+    k = if isnothing(at)
+        _site!(c, e, :bare, nothing, bound, rows)
+    else
+        _site!(c, e, :member, at, bound, rows)
+    end
+    return _choice(c, k, e, _value(c, k))
+end
+function walk(c::Capture, e::Expr, bound, at)
+    visit(a, b) = walk(c, a, b, at)
+    if _iscall(e, INTEGRALS)
+        _fail(
+            "`$(text(e))`: an integral can only be a term of the cost, possibly with a factor";
+            suggestion=_own_function(e),
+        )
+    elseif _iscall(e, DERIVATIVES)
+        _fail(
+            "`$(text(e))`: a derivative can only be the left-hand side of the dynamics";
+            suggestion=_own_function(e),
+        )
+    elseif e.head === :call || _is_broadcast(e)
+        # `x.(t)`, written so by `@.`, is `x(t)`
+        dotted = e.head === :.
+        call(f, a) = dotted ? Expr(:., f, Expr(:tuple, a)) : Expr(:call, f, a)
+        f, args = e.args[1], dotted ? e.args[2].args : e.args[2:end]
+        base = f isa Symbol ? f : _base(f)
+        plain = !any(a -> a isa Expr && a.head in (:parameters, :kw, :...), args)
+        if base isa Symbol && !(base in bound) && !Base.isoperator(base)
+            if length(args) == 1 && plain
+                rows = f isa Symbol ? () : f.args[2:end]
+                k = _site!(c, base, :call, args[1], bound, rows)
+                inside = _value(c, k)
+                a = _argument!(visit, c, k, args[1], bound)
+                f isa Symbol && return _choice(c, k, call(f, a), inside)
+                idx = map(a -> visit(a, bound), f.args[2:end])
+                outside = call(Expr(:ref, base, idx...), a)
+                return _choice(c, k, outside, _slice(inside, idx))
+            end
+            _site!(c, base, :other, nothing, bound)
+            f isa Symbol && return descend(visit, e, bound)
+        elseif f isa Expr && length(args) == 1 && plain && _distributes(f)
+            # the group comes before its members, as a call comes before its argument
+            a = args[1]
+            k = _site!(c, :_, :group, a, bound)
+            inside = walk(c, f, bound, a)
+            c.sites[k] = Site(c.sites[k]; members=(k + 1):length(c.sites))
+            outside = call(f, _argument!(visit, c, k, a, bound))
+            return _choice(c, k, outside, inside)
+        end
+    elseif e.head === :ref
+        # `v[i]`, `x(t)[i]`, or `x[i]` in a group
+        a = e.args[1]
+        x = a isa Symbol ? _name(c, a, bound, at, e.args[2:end]) : visit(a, bound)
+        return _index(c, x, Any[visit(i, bound) for i in e.args[2:end]])
+    end
+    return descend(visit, e, bound)
+end
+
+# `integral(sin, 0, 1)`, a function of the user with a name of the syntax
+function _own_function(e)
+    f = e.args[1]
+    return if f in (:integral, :derivative)
+        "write `\$$f(…)` for a function of yours with this name"
+    else
+        ""
+    end
+end
+
+_base(f) = f isa Expr && f.head === :ref && f.args[1] isa Symbol ? f.args[1] : nothing
+# `(u^2)(t)`, `(x₁ + x₂)(t)`: a formula evaluated at a time; not `a.f(t)`, `(s -> s)(t)`
+_distributes(f::Expr) = f.head in (:call, :vect, :vcat, :ref, Symbol("'"))
+
+function _is_literal(e)
+    return e isa Expr &&
+           e.head === :vect &&
+           !isempty(e.args) &&
+           !any(a -> a isa Expr && a.head in (:..., :parameters, :kw, :(=)), e.args)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The expression `e` captured, its functions being `Slot`s in `functions`, to which their
+code is added. With `value=false`, only the sites are kept: the expression is examined,
+not evaluated. `interpolated` holds the names of the interpolated values, and `show` gives
+an expression as it is displayed. `line` is that of the statement, for the stack traces.
+"""
+function capture(
+    e,
+    functions,
+    show=identity;
+    interpolated=Set{Symbol}(),
+    value::Bool=true,
+    line::LineNumberNode=LineNumberNode(0),
+)
+    c = Capture(functions, interpolated)
+    literal = _is_literal(e)
+    body = walk(c, literal ? Expr(:tuple, e.args...) : e, copy(interpolated), nothing)
+    x = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
+    range = nothing
+    if _base(x) isa Symbol && length(x.args) == 2
+        range = _small!(functions, _close_end(x.args[2], functions.n))
+    end
+    f = nothing
+    if e isa Number
+        f = Constant(e)
+    elseif value
+        code = Expr(:->, Expr(:tuple, c.S, c.z), Expr(:block, line, body))
+        f = _slot!(functions, code)
+    end
+    sites = map(s -> Site(s; arg=show(s.arg), row=show(s.row)), c.sites)
+    for s in sites
+        s.kind in (:bare, :call, :other, :member) && push!(functions.names, s.name)
+    end
+    return Captured(show(e), sites, c.thunks, f, literal, range, Set{Symbol}())
+end
+
+# The statements with their functions: all that a block does at run time before it is
+# resolved, so that the code of a block is short. `missing` holds the undefined names.
+bind(x, fs, missing) = x
+bind(s::Slot, fs, missing) = fs[s.k]
+bind(s::SmallSlot, fs, missing) = Small(fs[end], s.k)
+function bind(c::Captured, fs, missing)
+    thunks = Any[bind(a, fs, missing) for a in c.thunks]
+    f, range = bind(c.f, fs, missing), bind(c.range, fs, missing)
+    return Captured(c.expr, c.sites, thunks, f, c.literal, range, missing)
+end
+bind(d::Derivative, fs, missing) = Derivative(bind(d.target, fs, missing), d.dotted)
+function bind(s::Statement, fs, missing)
+    parts = Any[bind(p, fs, missing) for p in s.parts]
+    d = bind(s.derivative, fs, missing)
+    return Statement(
+        s.role,
+        s.name,
+        s.components,
+        parts,
+        d,
+        s.label,
+        s.replace,
+        s.source,
+        s.expanded,
+        s.line,
+    )
+end
+function bind(
+    stmts::Vector{Statement},
+    fs::Core.SimpleVector,
+    names::Vector{Symbol},
+    defined::Core.SimpleVector,
+)
+    missing = Set{Symbol}(n for (n, d) in zip(names, defined) if !d)
+    return Statement[bind(s, fs, missing) for s in stmts]
+end
+
+# ---------------------------------------------------------------------------------------
+# Statements
+# ---------------------------------------------------------------------------------------
+
+# What is gathered while the block is read: aliases, and interpolated values, each bound
+# once to a new name around the block.
+mutable struct Reader
+    mod::Module
+    aliases::Dict{Symbol,Any}
+    interpolated::Vector{Pair{Symbol,Any}}
+    functions::Functions
+    line::LineNumberNode        # of the statement being read
+end
+
+"`e` with the macros expanded and `\$a` replaced by new names bound to the values."
+function _prepare(r::Reader, e)
+    e isa Expr || return e
+    if e.head === :$
+        g = gensym(:value)
+        push!(r.interpolated, g => e.args[1])
+        return g
+    elseif e.head === :macrocall
+        return _prepare(r, _expand_macro(r, e))
+    elseif e.head in (:quote, :inert)
+        return e
+    end
+    return Expr(e.head, (_prepare(r, a) for a in e.args)...)
+end
+
+function _expand_macro(r::Reader, e)
+    name = e.args[1]
+    name isa GlobalRef && (name = name.name)
+    shown = name === Symbol("@__dot__") ? "@." : string(name)
+    # `@.` would remove the `$` of `$a`, and `a` can be a name of the problem
+    shown == "@." && (e = _keep_values(r, e))
+    x = try
+        macroexpand(r.mod, e)
+    catch err
+        err isa InterruptException && rethrow()
+        err isa LoadError && (err = err.error)
+        _fail("the macro `$shown` cannot be expanded: $(sprint(showerror, err))")
+    end
+    # what a macro can tell the compiler has no place in a formula
+    _has_head(x, (:inbounds, :loopinfo, :simdloop, :meta, :gc_preserve, :boundscheck)) &&
+        _fail("the macro `$shown` is not understood in a formula"; suggestion="remove it")
+    return x
+end
+_keep_values(r::Reader, e) = e
+function _keep_values(r::Reader, e::Expr)
+    e.head === :$ && return e.args[1] isa Symbol ? _prepare(r, e) : e
+    return Expr(e.head, (_keep_values(r, a) for a in e.args)...)
+end
+_has_head(e, heads) = false
+_has_head(e::Expr, heads) = e.head in heads || any(a -> _has_head(a, heads), e.args)
+
+_show_interpolated(r::Reader, e) = e
+function _show_interpolated(r::Reader, s::String)
+    for (g, x) in r.interpolated
+        shown = text(Expr(:$, x))
+        # not the beginning of a longer generated name
+        s = replace(s, "var\"$g\"" => shown, Regex("\\Q$g\\E(?!\\d)") => shown)
+    end
+    return s
+end
+
+# labels, names and criteria are words of the block, not values
+function _no_interpolation(r::Reader, what, words...)
+    for w in words, (g, _) in r.interpolated
+        w === g &&
+            _fail("$what cannot be the interpolation `$w`"; suggestion="write a name")
+    end
+    return nothing
+end
+function _show_interpolated(r::Reader, e::Symbol)
+    k = findfirst(p -> first(p) === e, r.interpolated)
+    return isnothing(k) ? e : Expr(:$, last(r.interpolated[k]))
+end
+function _show_interpolated(r::Reader, e::Expr)
+    return Expr(e.head, (_show_interpolated(r, a) for a in e.args)...)
+end
+
+function _capture(r::Reader, e; value=true)
+    interpolated = Set{Symbol}(first(p) for p in r.interpolated)
+    show(x) = _strip(_show_interpolated(r, x))
+    return capture(e, r.functions, show; interpolated, value, line=r.line)
+end
+
+struct Draft     # what a statement says, without its source
+    role::Symbol
+    name::Symbol
+    components::Vector{Symbol}
+    parts::Vector{Any}
+    derivative::Any
+    label::Union{Nothing,Symbol}
+    replace::Bool
+end
+function Draft(
+    role;
+    name=:_,
+    components=Symbol[],
+    parts=Any[],
+    derivative=nothing,
+    label=nothing,
+    replace=false,
+)
+    return Draft(role, name, components, parts, derivative, label, replace)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The code that evaluates the block `e` to a vector of `Statement`s, in the scope of the
+user. `mod` is the module of the user, where the macros used in the block are expanded.
+"""
+function statement_code(e, mod::Module, line::LineNumberNode)
+    r = Reader(mod, Dict{Symbol,Any}(), Pair{Symbol,Any}[], Functions(), line)
+    stmts = Statement[]
+    function attempt(f, s, l)
+        return try
+            f()
+        catch err
+            err isa SyntaxFailure || rethrow()
+            push!(stmts, _invalid(r, s, l, err))
+            nothing
+        end
+    end
+    # the aliases first: like the declarations, they can be anywhere in the block
+    aliases, others = Any[], Any[]
+    for (s, l) in parse_block(e, line)
+        attempt(s, l) do
+            x = _prepare(r, s)
+            if x isa Expr && x.head === :(=) && !_is_declaration(x)
+                _alias!(r, x)
+                push!(aliases, (x.args[1], s, l))
+            else
+                push!(others, (x, s, l))
+            end
+        end
+    end
+    written = copy(r.aliases)
+    for (a, s, l) in aliases
+        attempt(s, l) do
+            r.aliases[a] = _expand_alias(written, a, Symbol[])
+            return push!(stmts, _alias_statement(a, _strip(s), l))
+        end
+    end
+    for (x, s, l) in others
+        r.line = l
+        attempt(() -> push!(stmts, _statement(r, x, s, l)), s, l)
+    end
+    svec = GlobalRef(Core, :svec)
+    names = sort!(collect(setdiff(r.functions.names, (first(p) for p in r.interpolated))))
+    code = :($(_ref(:bind))(
+        $stmts,
+        $svec($(r.functions.formulas...), $(_small_code(r.functions))),
+        $names,
+        $svec($((Expr(:isdefined, n) for n in names)...)),
+    ))
+    isempty(r.interpolated) && return code
+    return Expr(
+        :let, Expr(:block, (Expr(:(=), g, x) for (g, x) in r.interpolated)...), code
+    )
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The statements of a block, as pairs of an expression and its line; nested blocks are
+flattened, and a single statement needs no block.
+"""
+function parse_block(e, line::LineNumberNode=LineNumberNode(0))
+    out = Tuple{Any,LineNumberNode}[]
+    _flatten!(out, e, line)
+    return out
+end
+function _flatten!(out, e, line)
+    if e isa LineNumberNode
+        return e
+    elseif e isa Expr && e.head === :block
+        for a in e.args
+            line = _flatten!(out, a, line)
+        end
+    else
+        push!(out, (e, line))
+    end
+    return line
+end
+
+function _alias_statement(a, e, l)
+    return Statement(:alias, a, Symbol[], Any[], nothing, nothing, false, e, e, l)
+end
+
+function _invalid(r::Reader, s, l, err)
+    e = _strip(s)
+    parts = Any[_show_interpolated(r, m) for m in (err.reason, err.suggestion)]
+    return Statement(:invalid, :_, Symbol[], parts, nothing, nothing, false, e, e, l)
+end
+
+function _statement(r::Reader, e, s, l)
+    d, expanded = _draft(r, e)
+    return Statement(
+        d.role,
+        d.name,
+        d.components,
+        d.parts,
+        d.derivative,
+        d.label,
+        d.replace,
+        _strip(s),
+        _strip(_show_interpolated(r, expanded)),
+        l,
+    )
+end
+
+# `x = (q, v) ∈ R², state`
+function _is_declaration(e)
+    return e.args[2] isa Expr &&
+           e.args[2].head === :tuple &&
+           !isempty(e.args[2].args) &&
+           _iscall(e.args[2].args[1], (:∈, :in)) &&
+           length(e.args[2].args) > 1
+end
+
+function _alias!(r::Reader, e)
+    a, x = e.args
+    if a isa Expr && a.head === :call
+        # `f(x) = y` is parsed with a block on the right
+        _fail(
+            "`=` defines an alias, which is a name without argument; an equation is written with `==`";
+            suggestion="write `$(text(a)) == $(text(x))`",
+        )
+    end
+    a isa Symbol || _fail("`$(text(a))` is not the name of an alias")
+    _no_interpolation(r, "an alias", a)
+    haskey(r.aliases, a) && _fail(
+        "the alias `$a` is already defined";
+        suggestion="rename the second one, or remove the first one",
+    )
+    _iscall(x, (:∈, :in)) && _fail(
+        "the role is missing: `$(text(e))` declares nothing";
+        suggestion="write `$(text(e)), state` (or `control`, `variable`)",
+    )
+    r.aliases[a] = x
+    return nothing
+end
+
+# the expression of the alias `a`, with the aliases it contains replaced; `path` holds
+# those being replaced
+function _expand_alias(written, a, path)
+    a in path && _fail(
+        "the alias `$a` is defined from itself";
+        suggestion="rename the alias, or write `\$$a` for a value of yours with this name",
+    )
+    e = written[a]
+    inner = Dict{Symbol,Any}(
+        b => _expand_alias(written, b, [path; a]) for
+        b in free_names(e) if haskey(written, b)
+    )
+    return substitute(e, inner)
+end
+
+function _draft(r::Reader, e)
+    # a declaration with the names of its components
+    if e isa Expr && e.head === :(=)
+        a, t = e.args
+        expanded = Expr(:(=), a, _expanded_declaration(r, t))
+        return _declaration(r, a, t.args[1], t.args[2:end]; given=true), expanded
+    end
+    stmt, marks = e isa Expr && e.head === :tuple ? (e.args[1], e.args[2:end]) : (e, Any[])
+    _no_interpolation(r, "a label or a role", marks...)
+    if _iscall(stmt, (:∈, :in)) && length(stmt.args) == 3
+        _check_membership(stmt, marks)
+        d = _declaration(r, stmt.args[2], stmt, marks; given=false)
+        return d, _expanded_declaration(r, e)
+    end
+    if length(marks) == 1 && marks[1] === :remove
+        n = _label(stmt)
+        _no_interpolation(r, "what is removed", n)
+        isnothing(n) && _fail(
+            "`$(text(stmt))` is not a label nor the name of an argument";
+            suggestion="write `label, remove`",
+        )
+        return Draft(:remove; name=n), e
+    end
+    label, replace = _marks(marks)
+    stmt isa Symbol &&
+        haskey(r.aliases, stmt) &&
+        _fail(
+            "`$stmt` is an alias, not a statement";
+            suggestion="write the statement itself: an alias stands for a part of a formula",
+        )
+    stmt isa Expr && stmt.head === :-> && _check_relations(stmt)
+    x = substitute(stmt, r.aliases)
+    y = _expanded_derivative(r, stmt, x)
+    expanded = isempty(marks) ? y : Expr(:tuple, y, marks...)
+    if _iscall(stmt, (:→, :(=>))) && length(stmt.args) == 3
+        isnothing(label) ||
+            _fail("the cost cannot have a label"; suggestion="remove `$label`")
+        return _objective(r, x, stmt.args[3], replace), expanded
+    end
+    return _constraint(r, stmt, x, label, replace), expanded
+end
+
+function _check_membership(stmt, marks)
+    a, set = stmt.args[2:3]
+    interval = set isa Expr && set.head === :vect && length(set.args) == 2
+    if !(a isa Symbol) && interval
+        l, u = map(text, set.args)
+        _fail(
+            "`$(text(stmt))` is not a constraint: `∈` declares an argument";
+            suggestion="write `$l ≤ $(text(a)) ≤ $u`",
+        )
+    end
+    isempty(marks) && _fail(
+        "the role is missing";
+        suggestion=if interval
+            "write `$(text(stmt)), time`, or `$(text(set.args[1])) ≤ $(text(a)) ≤ $(text(set.args[2]))` for a constraint"
+        else
+            "write `$(text(stmt)), state` (or `control`, `variable`)"
+        end,
+    )
+    return nothing
+end
+
+# `x ∈ R^m, state` or `t ∈ [0, T], time`, with the aliases `m` or `T` replaced
+function _expanded_declaration(r::Reader, e)
+    m = e.args[1]
+    set = substitute(m.args[3], r.aliases)
+    return Expr(:tuple, Expr(:call, m.args[1], m.args[2], set), e.args[2:end]...)
+end
+
+# `ẇ(t) == …` with an alias `w = x₂` is `∂(x₂)(t) == …`: the dot hides the alias
+function _expanded_derivative(r::Reader, written, x)
+    (_iscall(written, :(==)) && length(written.args) == 3) || return x
+    l = written.args[2]
+    (l isa Expr && l.head === :call && length(l.args) == 2) || return x
+    f, arg = l.args
+    b = f isa Symbol ? f : _base(f)
+    (isnothing(b) || haskey(r.aliases, b) || arg isa Number) && return x
+    u = undotted(b)
+    (isnothing(u) || !haskey(r.aliases, u)) && return x
+    target = substitute(f isa Symbol ? u : Expr(:ref, u, f.args[2:end]...), r.aliases)
+    left = Expr(:call, Expr(:call, :∂, target), substitute(arg, r.aliases))
+    return Expr(:call, :(==), left, x.args[3])
+end
+
+_label(l::Symbol) = l
+_label(l::Integer) = l < 0 ? nothing : Symbol(:eq, l)
+_label(l) = nothing
+
+function _marks(marks)
+    replace = !isempty(marks) && marks[end] === :replace
+    rest = replace ? marks[1:(end - 1)] : marks
+    isempty(rest) && return nothing, replace
+    length(rest) == 1 || _fail(
+        "too many words after the statement: `$(join(text.(rest), ", "))`";
+        suggestion="write one label, then possibly `replace`",
+    )
+    l = _label(rest[1])
+    isnothing(l) && _fail(
+        "`$(text(rest[1]))` is not a label";
+        suggestion="write a name, or an integer that is not negative",
+    )
+    l in MARKS && _fail(
+        "`$l` cannot be a label, nor stand here";
+        suggestion="write `statement, label, replace` or `label, remove`",
+    )
+    return l, replace
+end
+
+# --- declarations ----------------------------------------------------------------------
+
+function _declaration(r::Reader, name, membership, marks; given)
+    role = marks[1]
+    _no_interpolation(r, "a role", marks...)
+    _no_interpolation(r, "the name of an argument", name)
+    replace = length(marks) == 2 && marks[2] === :replace
+    length(marks) == 1 ||
+        replace ||
+        _fail(
+            "`$(text(marks[2]))` is not understood after the role";
+            suggestion="only `replace` can follow",
+        )
+    role === :parameter && _fail(
+        "parameters are not part of the abstract syntax yet";
+        suggestion="use a constant, or a variable",
+    )
+    role in ROLES || _fail(
+        "unknown role `$(text(role))`";
+        suggestion="the roles are $(join(ROLES, ", ", " and "))",
+    )
+    name isa Symbol || _fail("`$(text(name))` is not a name")
+    set = membership.args[3]
+    if role === :time
+        given &&
+            _fail("the time has no components"; suggestion="write `t ∈ [t0, tf], time`")
+        (set isa Expr && set.head === :vect && length(set.args) == 2) ||
+            _fail("the time is in an interval"; suggestion="write `$name ∈ [t0, tf], time`")
+        bounds = Any[_capture(r, substitute(a, r.aliases)) for a in set.args]
+        return Draft(:time; name, parts=bounds, replace)
+    end
+    n = _dimension(set)
+    comps = Symbol[]
+    if given
+        c = membership.args[2]
+        list = c isa Expr && c.head in (:tuple, :vect) ? c.args : Any[c]
+        all(a -> a isa Symbol, list) ||
+            _fail("the components `$(text(c))` are not a list of names")
+        _no_interpolation(r, "the name of a component", list...)
+        comps = Symbol[list...]
+        n == 1 && _fail(
+            "a $role of dimension 1 has no other name than its own";
+            suggestion="write `$name ∈ R, $role`",
+        )
+        n isa Integer &&
+            n != length(comps) &&
+            _fail("$(length(comps)) names for a $role of dimension $n")
+    end
+    return Draft(
+        role;
+        name,
+        components=comps,
+        parts=Any[_capture(r, substitute(n, r.aliases))],
+        replace,
+    )
+end
+
+function _dimension(set)
+    set in (:R, :ℝ) && return 1
+    _iscall(set, :^) &&
+        length(set.args) == 3 &&
+        set.args[2] in (:R, :ℝ) &&
+        return set.args[3]
+    if set isa Symbol
+        n = superscript_dimension(set)
+        isnothing(n) || return n
+    end
+    return _fail(
+        "the set `$(text(set))` is not understood"; suggestion="write `R`, `R²` or `R^n`"
+    )
+end
+
+# --- cost ------------------------------------------------------------------------------
+
+function _objective(r::Reader, x, criterion, replace)
+    _no_interpolation(r, "the criterion", criterion)
+    criterion in (:min, :max) ||
+        _fail("the cost goes to `min` or `max`, not `$(text(criterion))`")
+    mayer, lagrange, factors = split_cost(x.args[2])
+    parts = Any[
+        isnothing(mayer) ? nothing : _capture(r, mayer),
+        isnothing(lagrange) ? nothing : _capture(r, lagrange),
+        (_capture(r, f; value=false) for f in factors)...,
+    ]
+    return Draft(:objective; name=criterion, parts, replace)
+end
+
+_has_integral(e) = false
+_has_integral(e::Expr) = _iscall(e, INTEGRALS) || any(_has_integral, e.args)
+
+"""
+$(TYPEDSIGNATURES)
+
+A cost as `(mayer, lagrange, factors)`: the sum of the terms without integral, the
+integrand that gathers the integrals with their factors, and these factors. A missing part
+is `nothing`.
+"""
+function split_cost(e)
+    terms = Tuple{Bool,Any}[]          # (positive, term)
+    _terms!(terms, e, true)
+    factors = Any[]
+    mayer = nothing
+    lagrange = nothing
+    for (positive, x) in terms
+        if _has_integral(x)
+            y = _integrand!(factors, x)
+            lagrange = _add(lagrange, positive, y)
+        else
+            mayer = _add(mayer, positive, x)
+        end
+    end
+    return mayer, lagrange, factors
+end
+
+_add(::Nothing, positive, x) = positive ? x : :(-$x)
+_add(s, positive, x) = positive ? :($s + $x) : :($s - $x)
+
+# a sum is opened only when it contains an integral
+function _terms!(out, e, positive)
+    if _has_integral(e) && _iscall(e, :+)
+        foreach(a -> _terms!(out, a, positive), e.args[2:end])
+    elseif _has_integral(e) && _iscall(e, :-)
+        length(e.args) == 2 && return _terms!(out, e.args[2], !positive)
+        _terms!(out, e.args[2], positive)
+        _terms!(out, e.args[3], !positive)
+    elseif _has_integral(e) && e.head === :block
+        x = _strip(e)
+        x.head === :block && _fail(
+            "the cost is a block of several expressions";
+            suggestion="write one sum, in parentheses if it is on several lines",
+        )
+        _terms!(out, x, positive)
+    else
+        push!(out, (positive, e))
+    end
+    return nothing
+end
+
+# the integrand of a term `a * ∫(e) * b / c`
+function _integrand!(factors, x)
+    if _iscall(x, INTEGRALS)
+        length(x.args) == 2 || _fail(
+            "`$(text(x))`: an integral has one argument, the integrand";
+            suggestion=_own_function(x),
+        )
+        _has_integral(x.args[2]) && _fail("`$(text(x))`: an integral inside an integral")
+        return x.args[2]
+    elseif _iscall(x, :*)
+        k = findall(_has_integral, x.args)
+        length(k) == 1 || _fail("`$(text(x))`: a product of integrals")
+        ys = map(enumerate(x.args)) do (i, a)
+            i == 1 && return a
+            i == only(k) && return _integrand!(factors, a)
+            push!(factors, a)
+            return a
+        end
+        return Expr(:call, ys...)
+    elseif _iscall(x, :/) && length(x.args) == 3 && !_has_integral(x.args[3])
+        push!(factors, x.args[3])
+        return Expr(:call, :/, _integrand!(factors, x.args[2]), x.args[3])
+    end
+    below = _iscall(x, :/) && length(x.args) == 3 && _has_integral(x.args[3])
+    return _fail(
+        "`$(text(x))`: an integral can only be a term of the cost, possibly with a factor";
+        suggestion=if below
+            "`1/2∫(…)` is `1/(2∫(…))` for Julia: write `0.5∫(…)` or `(1/2) * ∫(…)`"
+        else
+            ""
+        end,
+    )
+end
+
+# --- constraints and dynamics ------------------------------------------------------------
+
+function _constraint(r::Reader, written, x, label, replace)
+    cap(a) = _capture(r, a)
+    if _iscall(x, :(==)) && length(x.args) == 3
+        d = _derivative(r, written.args[2])
+        if !isnothing(d) && _iscall(written.args[2].args[1], DERIVATIVES)
+            # `∂(x)(t)`: nothing else than the dynamics
+            isnothing(label) ||
+                _fail("the dynamics cannot have a label"; suggestion="remove `$label`")
+            return Draft(
+                :equation; parts=Any[nothing, cap(x.args[3])], derivative=d, replace
+            )
+        end
+        return Draft(
+            :equation;
+            parts=Any[cap(x.args[2]), cap(x.args[3])],
+            derivative=d,
+            label,
+            replace,
+        )
+    elseif _iscall(x, (LESS..., GREATER...)) && length(x.args) == 3
+        a, b = x.args[2:3]
+        x.args[1] in GREATER && ((a, b) = (b, a))
+        return Draft(
+            :inequality;
+            name=x.args[1] in LESS ? :≤ : :≥,
+            parts=Any[cap(a), cap(b)],
+            label,
+            replace,
+        )
+    elseif x isa Expr && x.head === :comparison && length(x.args) == 5
+        a, o1, b, o2, c = x.args
+        if o1 in LESS && o2 in LESS
+            return Draft(
+                :inequality; name=:≤, parts=Any[cap(a), cap(b), cap(c)], label, replace
+            )
+        elseif o1 in GREATER && o2 in GREATER
+            return Draft(
+                :inequality; name=:≥, parts=Any[cap(c), cap(b), cap(a)], label, replace
+            )
+        end
+        _check_relations(x)
+        _fail(
+            "`$(text(x))`: the two relations do not go together";
+            suggestion="write `a ≤ e ≤ b` or `b ≥ e ≥ a`",
+        )
+    end
+    _check_relations(x)
+    return _fail(
+        "`$(text(x))` is not understood";
+        suggestion="a statement is a declaration, an equation, an inequality, a cost (`→ min`) or an alias (`=`)",
+    )
+end
+
+const STRICT = (:<, :>)
+const DOTTED = (:.≤, :.<=, :.≥, :.>=, :.==, :.<, :.>)
+
+# what looks like a constraint or a cost, and is not
+function _check_relations(x)
+    x isa Expr || return nothing
+    if x.head === :->
+        _fail(
+            "`$(text(x))`: `->` is a function for Julia";
+            suggestion="write `→` or `=>` before `min` or `max`",
+        )
+    end
+    ops = if x.head === :comparison
+        x.args[2:2:end]
+    elseif x.head === :call
+        x.args[1:1]
+    else
+        ()
+    end
+    any(in(STRICT), ops) && _fail(
+        "`$(text(x))` is not a constraint: an inequality is not strict";
+        suggestion="use `≤`, `≥` or `==`",
+    )
+    any(in(DOTTED), ops) && _fail(
+        "`$(text(x))` is not a constraint: a relation has no dot";
+        suggestion="use `≤`, `≥` or `==`, which hold for each component",
+    )
+    x.head === :comparison &&
+        length(ops) > 2 &&
+        _fail(
+            "`$(text(x))` is not a constraint: it has at most two relations, `≤` or `≥`";
+            suggestion="write several constraints",
+        )
+    return nothing
+end
+
+# the derivative written on the left of an equation, or `nothing`
+function _derivative(r::Reader, e)
+    (e isa Expr && e.head === :call && length(e.args) == 2) || return nothing
+    f, arg = e.args
+    if _iscall(f, DERIVATIVES)
+        length(f.args) == 2 || _fail("`$(text(f))`: a derivative has one argument")
+        # an alias can stand for a component: `q = x₁`, then `∂(q)(t)`
+        x = substitute(f.args[2], r.aliases)
+        dotted = false
+    else
+        b = f isa Symbol ? f : _base(f)
+        (isnothing(b) || haskey(r.aliases, b)) && return nothing
+        u = undotted(b)
+        isnothing(u) && return nothing
+        x = f isa Symbol ? u : Expr(:ref, u, f.args[2:end]...)
+        x = substitute(x, r.aliases)
+        dotted = true
+    end
+    if x isa Symbol || _base(x) isa Symbol
+        # the time can be an alias too
+        return Derivative(_capture(r, Expr(:call, x, substitute(arg, r.aliases))), dotted)
+    end
+    return _fail(
+        "`$(text(e))`: the derivative is that of the state, or of some of its components";
+        suggestion="write `∂(x)(t)`, `∂(x₁)(t)` or `∂(x[1:2])(t)`",
+    )
+end
+
+end # module

@@ -149,7 +149,7 @@ ocp = build(pre)
 | `control!(pre, m, name="u", components)` | control | none |
 | `variable!(pre, q, name="v", components)` | variable | none |
 | `dynamics!(pre, f!)` | full dynamics | none |
-| `dynamics!(pre, rg, f!)`, `dynamics!(pre, i, f!)` | dynamics on rows `rg` (or `i:i`) | `state!` |
+| `dynamics!(pre, rg, f!)`, `dynamics!(pre, i, f!)` | dynamics on rows `rg`, a range or a vector of rows (or `i:i`) | `state!` |
 | `objective!(pre, criterion=:min; mayer, lagrange)` | objective | none |
 | `constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` | one constraint | depends on the kind (below) |
 | `time_dependence!(pre; autonomous)` | time dependence | none |
@@ -172,10 +172,11 @@ The rules are the following.
    Callbacks are functions: a number, an array, a string or a symbol given in place of
    a callback is rejected.
 4. **Dynamics.** Full dynamics and partial dynamics exclude each other. The pieces of a
-   partial definition have nonempty ranges in `1:n` that do not overlap; at `build`
+   partial definition have nonempty sets of distinct rows in `1:n` (`1:2`, `1:2:5`,
+   `[1, 3]`), written in the order given, that do not overlap; at `build`
    they must cover `1:n`. `dynamics!(pre, i, f!)` is `dynamics!(pre, i:i, f!)`: the
    buffer is a vector of length 1. With `replace=true`, the full form replaces all
-   dynamics; a partial form replaces the piece on the same range, and drops the full
+   dynamics; a partial form replaces the piece on the same rows, and drops the full
    dynamics, the pieces it overlaps and the pieces outside `1:n` (left by a change of
    dimension), so that a partial definition can always be repaired.
 5. **Objective.** `criterion` is `:min` or `:max` (`:MIN` and `:MAX` are accepted, and
@@ -183,7 +184,8 @@ The rules are the following.
    `lagrange` is given; both give a Bolza cost.
 6. **Time dependence.** `time_dependence!` must be called before `build`; there is no
    default, so that an autonomous problem is never declared non-autonomous by omission,
-   or the converse ([D2](#Decisions)).
+   or the converse ([D2](#Decisions)). It is not needed when the functions come from
+   statements, which show whether they contain the time ([Updates](abstract.md#Updates)).
 7. **Checks.** A setter checks only what it receives, against what is already declared:
    for example `dynamics!(pre, 2:3, f!)` checks that `2:3` lies in `1:n` for the current
    ``n``. Global consistency (dynamics covering `1:n` after a change of ``n``, free-time
@@ -211,8 +213,8 @@ setter that needs a dimension to check its input requires the argument that carr
    componentwise; `lb = +Inf` and `ub = -Inf` are rejected, and so is a constraint with
    no finite bound. The bounds are stored as floats of the type of the values (promoted).
    A constraint with `lb == ub` is an equality.
-2. **Box constraints.** `rg` is an integer or a range of integers inside the dimension
-   of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
+2. **Box constraints.** `rg` is an integer, a range or a vector of distinct integers
+   (`[3, 1]`, with the bounds in this order) inside the dimension of the argument; the dimension of the constraint is `length(rg)`. `f` and `codim_f`
    are not accepted.
 3. **Nonlinear constraints.** `f` is required and `rg` is not accepted. The dimension of
    the constraint is the length of the bounds; `codim_f`, when given, must be equal to
@@ -236,14 +238,18 @@ setter that needs a dimension to check its input requires the argument that carr
 instance an expression produced by a parser that targets the functional API).
 `definition!(pre, ex::Expr)` wraps `ex` in an `ExpressionDefinition`. OCM treats the
 definition as opaque: it stores, returns and displays it, and never interprets it. A
-pre-model without definition holds an `EmptyDefinition`.
+pre-model without definition holds an `EmptyDefinition`. A problem written with the
+[abstract syntax](abstract.md) holds a `StatementDefinition`, which knows what each
+statement declared: the getters and `build` drop what no longer holds
+(`current_definition`).
 
 ## Build and validation
 
 `build(pre)` returns a `Model`. It checks the global consistency of the pre-model and
 reports every problem at once, in a single `InconsistentModel` exception. The checks are:
 
-1. `time!`, `state!`, `dynamics!`, `objective!` and `time_dependence!` have been called;
+1. `time!`, `state!`, `dynamics!`, `objective!` and, unless it is inferred from
+   statements, `time_dependence!` have been called;
 2. the pieces of a partial dynamics tile `1:n`;
 3. the free-time indices lie in `1:q`, and a variable is declared when a time is free;
    two free times do not share an index;
@@ -254,7 +260,9 @@ reports every problem at once, in a single `InconsistentModel` exception. The ch
 7. the merged box constraints are not empty;
 8. the issues of each kind (`kind_issues`), in particular those of the kinds of
    extensions;
-9. names are pairwise distinct (see [Names](#Names)).
+9. names are pairwise distinct (see [Names](#Names));
+10. the functions made from statements read arguments that are still there, with the
+    dimensions for which they were written.
 
 Callbacks are not called: their signatures and the size of what they write are not
 checked by `build` (see `TestKit.check_conventions`).
@@ -446,7 +454,7 @@ it is not an `EmptyDefinition`, and `expression(ocp)` its expression, or `nothin
 `show(io, MIME"text/plain"(), pre)` and `show(io, MIME"text/plain"(), ocp)` print the
 problem in mathematical form: arguments with their names and dimensions, times, objective,
 dynamics and constraints by kind with their labels, then the abstract definition when
-there is one. A pre-model also lists what is still missing for `build`. The compact form
+there is one. The functions made from statements are shown by their formulas. A pre-model also lists what is still missing for `build`. The compact form
 `show(io, ocp)` prints one line.
 
 ## Errors
@@ -459,11 +467,12 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 | --- | --- |
 | `IncorrectArgument` | a setter or getter receives an invalid value (negative dimension, `lb > ub`, unknown kind, bad index, duplicate name) |
 | `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
+| `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
 
 ## Public API
 
-`using OptimalControlModels` exports the user API: `PreModel`, the setters, `build`,
+`using OptimalControlModels` exports the user API: `@def`, `@update`, `@update!`, `PreModel`, the setters, `build`,
 `validate`, the editing operations, the getters, the traits and their predicates, and the
 exceptions, including `Model`, `AbstractModel`, `Issue`, `name`, `dimension`,
 `components` and `arguments`. A package built on OCM can re-export these names; where a
@@ -484,8 +493,9 @@ core code never lists the members of a family.
 2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
 3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
 4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.
-5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition` and
-   `ExpressionDefinition`.
+5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
+   `ExpressionDefinition` and `StatementDefinition`; `current_definition`. The statements of a
+   problem are read with `statements` (`StatementRecord`) and `has_complete_definition`.
 
 ### Constraint-kind interface
 

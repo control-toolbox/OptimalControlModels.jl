@@ -34,7 +34,7 @@ pkg> add OptimalControlModels
 
 ## Motivation
 
-OptimalControlModels.jl describes optimal control problems through a functional API: a pre-model is filled by setters, then built into a model, which is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The package depends on no other package of the ecosystem, and new kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
+OptimalControlModels.jl describes optimal control problems. A problem is written with a functional API, where a pre-model is filled by setters, then built into a model, or almost as on paper with the macro `@def`, which calls the same setters. In both cases, the model is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The package depends on no other package of the ecosystem, and new kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
 
 ## Basic usage
 
@@ -57,7 +57,21 @@ ocp = build(pre)
 state_dimension(ocp), control_dimension(ocp), criterion(ocp)   # (2, 1, :min)
 ```
 
-For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/): getting started, tutorial, editing and reading models, specification, developer guide.
+The same model can be written as on paper:
+
+```julia
+ocp = @def begin
+    t ∈ [0, 1], time
+    x = (q, v) ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0]
+    x(1) == [0, 0]
+    ẋ(t) == [v(t), u(t)]
+    0.5∫(u(t)^2) → min
+end
+```
+
+For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/): getting started, tutorial, editing and reading models, specification, abstract syntax, developer guide.
 
 ## Testing
 
@@ -77,4 +91,4 @@ If you want to ask a question, feel free to start a discussion [here](https://gi
 
 ## Developer resources
 
-The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed; `legacy.md` lists the differences with CTModels.jl. The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.
+The plan (`PLAN.md`) and the development notes (`dev-note.md`) record how the package was designed; `PLAN-abstract.md` is the plan of the abstract syntax; `legacy.md` lists the differences with CTModels.jl and CTParser.jl. The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.

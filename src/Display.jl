@@ -13,6 +13,8 @@ using ..Objective
 using ..PreModels
 using ..Constraints
 using ..Models
+using ..Definitions
+using ..Definitions: formulas
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
 @compat public DisplayNames,
@@ -38,12 +40,15 @@ struct DisplayNames
     timed::Dict{Symbol,Bool}
     has_control::Bool
     has_variable::Bool
+    formulas::Dict{Any,String}              # of the functions made from statements
 end
 
 _nm(a, default) = isnothing(a) ? default : name(a)
 _cs(a) = isnothing(a) ? String[] : collect(String, components(a))
 
-function _names(time, times, state, control, variable, extensions=nothing)
+function _names(
+    time, times, state, control, variable, extensions=nothing, formulas=Dict{Any,String}()
+)
     ext = if isnothing(extensions)
         Pair{Symbol,AbstractArgument}[]
     else
@@ -78,13 +83,20 @@ function _names(time, times, state, control, variable, extensions=nothing)
         timed,
         !isnothing(control),
         !isnothing(variable),
+        formulas,
     )
 end
 function _names(pre::PreModel)
-    return _names(pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions)
+    fs = formulas(definition(pre))
+    return _names(
+        pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions, fs
+    )
 end
 function _names(ocp::Model)
-    return _names(ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions)
+    fs = formulas(ocp.definition)
+    return _names(
+        ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions, fs
+    )
 end
 
 """
@@ -95,7 +107,9 @@ variable: for a block displayed outside a model.
 """
 function default_names()
     nm = _names(nothing, nothing, nothing, nothing, nothing)
-    return DisplayNames(nm.names, nm.components, nm.extensions, nm.timed, true, true)
+    return DisplayNames(
+        nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas
+    )
 end
 
 """
@@ -231,7 +245,9 @@ function show_math(
         r = rows(block, l)
         # the rows of the label in the stacked function of the block
         rr = length(r) == 1 ? string(first(r)) : "$(first(r)):$(last(r))"
-        expr = if dimension(block) == 1
+        expr = if haskey(nm.formulas, (:constraint, l))
+            nm.formulas[(:constraint, l)]
+        elseif dimension(block) == 1
             "$(_function_name(kind))($args)"
         else
             "$(_function_name(kind))($args)[$rr]"
@@ -321,9 +337,12 @@ Text of a cost term in the display of a model; `names` is a `DisplayNames`. A ne
 type adds a method; the fallback is the name of the type.
 """
 term_text(term, nm) = string(nameof(typeof(term)))
-term_text(::MayerTerm, nm::DisplayNames) = "g($(endpoint_arguments(nm)))"
+function term_text(::MayerTerm, nm::DisplayNames)
+    return get(() -> "g($(endpoint_arguments(nm)))", nm.formulas, :mayer)
+end
 function term_text(::LagrangeTerm, nm::DisplayNames)
-    return "∫ f⁰($(path_arguments(nm))) d$(argument_name(nm, :time))"
+    f0 = get(() -> "f⁰($(path_arguments(nm)))", nm.formulas, :lagrange)
+    return "∫ $f0 d$(argument_name(nm, :time))"
 end
 
 """
@@ -339,6 +358,9 @@ function declaration_text(d::BoxDeclaration)
     return what * ", " * _bounds_text(d.lb, d.ub, "·")
 end
 declaration_text(d::NonlinearDeclaration) = "nonlinear, " * _bounds_text(d.lb, d.ub, "·")
+
+_declaration_text(d, formula) = declaration_text(d)
+_declaration_text(d::NonlinearDeclaration, f::String) = _bounds_text(d.lb, d.ub, f)
 
 _criterion_text(o) = criterion(o) === :min ? "minimise" : "maximise"
 
@@ -358,15 +380,32 @@ type.
 """
 dynamics_text(d, nm, n) = string(nameof(typeof(d)))
 function dynamics_text(::FullDynamics, nm::DisplayNames, n)
-    return "d$(argument_name(nm, :state))/d$(argument_name(nm, :time)) = f($(path_arguments(nm)))"
+    f = get(() -> "f($(path_arguments(nm)))", nm.formulas, (:dynamics,))
+    return "d$(argument_name(nm, :state))/d$(argument_name(nm, :time)) = $f"
 end
 function dynamics_text(d::PartialDynamics, nm::DisplayNames, n)
+    any(p -> haskey(nm.formulas, (:dynamics, first(p))), d.parts) &&
+        return _dynamics_formulas(d, nm, n)
     s = dynamics_text(FullDynamics(nothing), nm, n)
     rs = sort(first.(d.parts); by=first)
     s *= ", given on rows " * join(map(_rows_text, rs), ", ")
     missing_rows = setdiff(1:n, (i for r in rs for i in r))
     isempty(missing_rows) || (s *= "; rows " * join(missing_rows, ", ") * " missing")
     return s
+end
+
+# one line per piece, with its formula when it is known
+function _dynamics_formulas(d::PartialDynamics, nm::DisplayNames, n)
+    x, t = argument_name(nm, :state), argument_name(nm, :time)
+    comps = component_names(nm, :state)
+    lines = map(sort(d.parts; by=p -> first(first(p)))) do (r, _)
+        left = length(r) == 1 && r[1] ≤ length(comps) ? comps[r[1]] : "$x[$(_rows_text(r))]"
+        f = get(() -> "f($(path_arguments(nm)))", nm.formulas, (:dynamics, r))
+        return "d$left/d$t = $f"
+    end
+    missing_rows = setdiff(1:n, (i for p in d.parts for i in first(p)))
+    isempty(missing_rows) || push!(lines, "rows $(join(missing_rows, ", ")) missing")
+    return join(lines, "\n" * " "^13)
 end
 
 function _dynamics_line(io, d, nm, n)
@@ -383,6 +422,7 @@ definition type adds a method; the fallback is the name of the type.
 """
 definition_text(d) = string(nameof(typeof(d)))
 definition_text(::EmptyDefinition) = nothing
+definition_text(::StatementDefinition) = nothing      # its formulas are in the other lines
 function definition_text(d::ExpressionDefinition)
     s = "expression"
     for l in split(string(Base.remove_linenums!(deepcopy(d.expr))), '\n')
@@ -452,7 +492,7 @@ end
 function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     nm = _names(pre)
     t = argument_name(nm, :time)
-    print(io, "Pre-model of an optimal control problem (", _td(pre.time_dependence), ")")
+    print(io, "Pre-model of an optimal control problem (", _td(time_dependence(pre)), ")")
     _times_line(io, pre.times, pre.time, pre.variable)
     _argument_line(io, "state", pre.state, true, t)
     _argument_line(io, "control", pre.control, true, t)
@@ -472,12 +512,14 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
                 "  ",
                 kind_symbol(declaration_kind(d)),
                 ", ",
-                declaration_text(d),
+                _declaration_text(d, get(nm.formulas, (:constraint, l), nothing)),
             )
         end
     end
-    _definition_line(io, pre.definition)
-    missing_parts = [s for (w, s) in Models._REQUIRED if !is_declared(pre, w)]
+    _definition_line(io, definition(pre))
+    has(w) =
+        is_declared(pre, w) || (w === :time_dependence && !isnothing(time_dependence(pre)))
+    missing_parts = [s for (w, s) in Models._REQUIRED if !has(w)]
     isempty(missing_parts) ||
         print(io, "\n  missing for build: ", join(missing_parts, ", "))
     return nothing
