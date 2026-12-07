@@ -159,7 +159,7 @@ end
 7. **Arguments that change.** When an argument is removed, or declared again with another
    dimension, the statements that read it have to be declared again in the same block
    (`…, replace`): the update is refused otherwise. A statement that reads only components
-   that are still there, such as `x₁(t) + x₂(t) ≤ 1`, is kept.
+   that are still there, by their names, as `x₁(t) + x₂(t) ≤ 1`, is kept.
 8. A name that is both a label and an argument cannot be removed with `name, remove`: use
    `remove_constraint!`, `remove_control!` or `remove_variable!`.
 

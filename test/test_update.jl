@@ -319,9 +319,19 @@ end
         ∫(u(t)^2) → min
     end
     @test is_autonomous(build(pre))
+    # a statement with the time, added then removed: what was declared comes back
+    b = build(pre)
+    c = @update b t * x₁(t) ≤ 1, c, replace
+    @test !is_autonomous(c)
+    d = @update c c, remove
+    @test is_autonomous(d) && d == @update b c, remove
     # the functions of a model can be wrapped
     wrapped = map_functions(f -> ((args...) -> f(args...)), ocp)
     @test is_autonomous(wrapped)
+    pre = PreModel(ocp)
+    OptimalControlModels.map_functions!(identity, pre)
+    @test !is_declared(pre, :time_dependence) && has_complete_definition(pre)
+    @test !occursin("missing for build", plain(pre))
 end
 
 @testset "formulas whose arguments have changed" begin
@@ -360,6 +370,10 @@ end
     @test startswith(
         only(e.issues).reason, "`x₁(t) + x₂(t) ≤ 1, c` was written for a state"
     )
+    # once for a cost with two functions
+    bolza = @update ocp tf + ∫(tf * u(t)^2) → min, replace
+    e = thrown(() -> @update bolza tf ∈ R², variable, replace)
+    @test length(e.issues) == 2
     # in a pre-model, the display does not show the old text
     pre = PreModel(ocp)
     @update! pre tf ∈ R², variable, replace

@@ -13,7 +13,7 @@ using ..Constraints
 using ..Models
 using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable, StatementFunction
-using ..Models: _callbacks, _dimensions
+using ..Models: _callbacks, _dimensions, _known_time_dependence
 using ..Basics: obsolete_reason
 import ..PreModels: current_definition
 import ..Models: expression
@@ -235,8 +235,10 @@ part was declared with the functional API.
 """
 has_complete_definition(ocp::Model) = has_complete_definition(PreModel(ocp))
 function has_complete_definition(pre::PreModel)
-    # a time dependence declared, interior times and extensions are not in the statements
-    isnothing(pre.time_dependence) && isempty(pre.extensions) || return false
+    # extensions, interior times, and a time dependence other than the one that the
+    # statements show, are not in them
+    isempty(pre.extensions) || return false
+    _known_time_dependence(pre) === (time_dependence(pre), true) || return false
     reg = pre.times
     isnothing(reg) || isempty(interior_points(reg)) || return false
     items = Set{Any}(r.item for r in statements(pre))

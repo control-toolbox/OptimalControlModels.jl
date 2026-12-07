@@ -125,6 +125,8 @@ struct Model{
     constraint_declarations::OrderedDict{Symbol,Any}
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
+    "time dependence declared (`nothing` when it is inferred), kept for reopening"
+    declared_time_dependence::Union{Nothing,TimeDependence}
     "abstract definition"
     definition::DEF
 end
@@ -274,16 +276,11 @@ function validate(pre::PreModel)
     append!(issues, check_names(declared_names(pre)))
     append!(issues, constraints_issues(pre))
     dims = _dimensions(pre)
-    for c in _callbacks(pre)
-        reason = obsolete_reason(c.f, dims; rows=c.rows)
-        isnothing(reason) || push!(
-            issues,
-            Issue(
-                reason;
-                suggestion="declare it again, with `replace`",
-                context="statements",
-            ),
-        )
+    # once per statement: a cost can have two functions
+    reasons = unique(obsolete_reason(c.f, dims; rows=c.rows) for c in _callbacks(pre))
+    for reason in filter(!isnothing, reasons)
+        suggestion = "declare it again, with `replace`"
+        push!(issues, Issue(reason; suggestion, context="statements"))
     end
     return issues
 end
@@ -336,6 +333,7 @@ function build(pre::PreModel; warn::Bool=true)
         blocks,
         _copy_declarations(pre.constraints),
         copy(pre.default_labels),
+        pre.time_dependence,
         def,
     )
 end
@@ -396,9 +394,8 @@ function PreModel(ocp::Model)
     pre.constraints = _copy_declarations(ocp.constraint_declarations)
     pre.default_labels = copy(ocp.default_labels)
     pre.definition = ocp.definition
-    # a time dependence that was inferred is inferred again after the next edit
-    td = time_dependence(ocp)
-    pre.time_dependence = _known_time_dependence(pre) === (td, true) ? nothing : td
+    # when it was inferred, it is inferred again after the next edit
+    pre.time_dependence = ocp.declared_time_dependence
     return pre
 end
 
