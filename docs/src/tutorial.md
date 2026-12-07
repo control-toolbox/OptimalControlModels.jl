@@ -73,7 +73,7 @@ is_control_free(ocp), control_dimension(ocp)
 
 ## Partial dynamics, merged boxes
 
-The dynamics can be given piece by piece on ranges of rows; the pieces must cover `1:n`.
+The dynamics can be given piece by piece on sets of rows (`1`, `1:2`, `[1, 3]`); the pieces must cover `1:n`.
 Box constraints on the same component are merged at `build`: the bounds are intersected,
 a warning is issued, and both labels are kept.
 

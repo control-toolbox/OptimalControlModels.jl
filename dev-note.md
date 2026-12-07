@@ -2,6 +2,10 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (dynamics on any set of rows)
+
+- **`dynamics!(pre, rg, f!)` accepts any set of distinct rows** (jb asked that the dynamics can be given on a subset of coordinates): `1:2:5`, `[1, 3]`, `[3, 1]`, the buffer being in the order of `rg`. Consecutive rows are still stored as a `UnitRange`, others as a vector, copied on the way in and out. Rejected: one piece per row, which would evaluate a function of several rows once for each.
+
 ## 2026-12-07 (plan of the abstract syntax)
 
 - **Request (jb).** A full plan, without implementation, for a parser from the abstract syntax to the functional API, from a blank page, that replaces CTParser; interior points and parameters left out for now; assess macros, `eval` and the update of models. The plan is `PLAN-abstract.md`; its decisions are in §13.
