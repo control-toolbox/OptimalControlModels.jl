@@ -11,6 +11,9 @@ hero:
       text: Get started
       link: /getting-started
     - theme: alt
+      text: Abstract syntax
+      link: /abstract
+    - theme: alt
       text: Specification
       link: /spec
     - theme: alt
@@ -40,4 +43,5 @@ Pkg.add(url="https://github.com/control-toolbox/OptimalControlModels.jl")
 
 The package is under development, towards v0.1. Start with
 [Getting started](getting-started.md), then the [tutorial](tutorial.md); the
-[specification](spec.md) describes every convention and rule.
+[specification](spec.md) describes every convention and rule of the functional API, and
+[Abstract syntax](abstract.md) those of `@def` and `@update`.

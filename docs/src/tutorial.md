@@ -2,8 +2,9 @@
 
 This page goes through each setter on three problems: the double integrator in minimum
 time (free final time), a problem without control, and a problem with partial
-dynamics. The rules of each setter are in the [specification](spec.md#Setters). The last
-problem, the Goddard rocket, is written with the [abstract syntax](abstract.md).
+dynamics. Each of them is then written with the [abstract syntax](abstract.md), as is the
+last problem, the Goddard rocket. The rules of each setter are in the
+[specification](spec.md#Setters).
 
 ## Minimum time: free final time
 
@@ -51,6 +52,25 @@ has_free_final_time(ocp), final_time_index(ocp), final_time(ocp, 2.0)
 control_constraints_box(ocp)
 ```
 
+With the abstract syntax, the final time is the variable itself, and the kinds of the
+constraints, the shapes of the functions and the time dependence are found from the
+statements:
+
+```@example tour
+@def begin
+    tf ∈ R, variable
+    t ∈ [0, tf], time
+    x ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0]
+    x(tf) == [0, 0]
+    -1 ≤ u(t) ≤ 1, u_box
+    tf ≥ 0.05
+    ẋ(t) == [x₂(t), u(t)]
+    tf → min
+end
+```
+
 ## A problem without control
 
 A problem without control does not call `control!`. Its callbacks receive `u = nothing`,
@@ -70,6 +90,19 @@ ocp = build(pre)
 
 ```@example tour
 is_control_free(ocp), control_dimension(ocp)
+```
+
+With the abstract syntax, there is no statement for the control:
+
+```@example tour
+@def begin
+    a ∈ R, variable
+    t ∈ [0, 1], time
+    x ∈ R, state
+    x(0) == 1
+    ẋ(t) == a * x(t)
+    (x(1) - 2)^2 → min
+end
 ```
 
 ## Partial dynamics, merged boxes
@@ -99,6 +132,22 @@ lower_bounds(blk), row_labels(blk)
 
 ```@example tour
 dynamics_parts(ocp)
+```
+
+With the abstract syntax, the rows are written in the derivative, and the boxes are merged
+in the same way:
+
+```@example tour
+@def begin
+    t ∈ [0, 1], time
+    x ∈ R³, state
+    u ∈ R², control
+    [-10, -10, -10] ≤ x(t) ≤ [10, 10, 10], x_box
+    x₂(t) ≥ -1, v_min
+    ∂(x[1:2])(t) == [x₂(t), u₁(t)]
+    ∂(x₃)(t) == u₂(t)
+    ∫(u₁(t)^2 + u₂(t)^2) → min
+end
 ```
 
 ## The Goddard rocket, with the abstract syntax

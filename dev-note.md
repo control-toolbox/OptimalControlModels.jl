@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (abstract syntax, independent review and merge)
+
+- **Order of the merge changed by jb**: independent review (R2, by Fable, from a session of its own), decisions of jb on its findings, fixes, then merge of `abstract-syntax` into `main` and a new beta in ct-registry, without waiting for the registration of v0.1.0. It replaces the choice of `PLAN-abstract.md` §13, decision 6. The registration itself still waits for jb's explicit go.
+- **Documentation**: the three problems of the tutorial are now also written with `@def`, and the page on reading a model shows the statements that a model keeps.
+
 ## 2026-12-07 (abstract syntax, phases 7 and 8)
 
 - **Replay of CTParser** (v0.9.7): 623 of the 647 assertions on the syntax pass; every other one has its reason in `legacy.md` §9. The scripts are in `test/ctparser`, run by hand.
