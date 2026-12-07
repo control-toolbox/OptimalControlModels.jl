@@ -2,6 +2,13 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (abstract syntax, phases 7 and 8)
+
+- **Replay of CTParser** (v0.9.7): 623 of the 647 assertions on the syntax pass; every other one has its reason in `legacy.md` §9. The scripts are in `test/ctparser`, run by hand.
+- **Collection of OptimalControlProblems.jl** (jb): the 22 problems are parsed without a change, and 19 of 19 scalar versions agree with the vector ones.
+- **Taken from the tests of CTParser**: better suggestions for a control at a fixed time, and for a bound that depends on the problem.
+- **Left for jb**: the independent review, then the merge of `abstract-syntax` into `main` after the registration of v0.1.0.
+
 ## 2026-12-07 (abstract syntax, phases 5 and 6)
 
 - **Records are checked when read**, not when a setter is called: the setters know nothing of the statements. A record holds what it made, the meaning of its names and, when it uses them, the initial and final times. Rejected: the text carried by the function itself, which would still show `x(0)` after the initial time has changed, or `u(t)` after the control has been renamed.
