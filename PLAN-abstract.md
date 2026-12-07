@@ -153,7 +153,7 @@ Each of these is rejected today for a reason of implementation, not of mathemati
 
 ### 4.6 What stays rejected
 
-Each with the line, the reason and the form to write: `ẋ(t) = e`; an alias defined twice; `u = (z,) ∈ R, control`; a state or a control without a time; `u(0)`; `x(0.5)`; a bound that depends on the problem on both sides (`x₁(t) ≤ u(t)`, decision 4 of §13); a scalar bound on a vector, when the dimension is known (CTParser issue 400); a label on the dynamics or on the cost.
+Each with the line, the reason and the form to write: `ẋ(t) = e`; an alias defined twice; `u = (z,) ∈ R, control`; a state or a control without a time; `u(0)`; `x(0.5)`; a bound that depends on the problem on both sides (`x₁(t) ≤ u(t)`, decision 4 of §13); a scalar bound on a vector, when the dimension is known (CTParser issue 400); a label on the dynamics or on the cost; `operator` or `operators` after the expression of an alias, reserved for a later extension, and `replace` or `remove` there (`dev-note.md`, 2026-12-07).
 
 ## 5. Updating a model
 

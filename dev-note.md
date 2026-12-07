@@ -4,6 +4,9 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 ## 2026-12-07 (abstract syntax, independent review and merge)
 
+- **Release of v0.1.0 in two pull requests (jb)**: after jb's go, #20 is merged with its texts only (README, documentation, notes), then a pull request `release/v0.1.0` changes `Project.toml`, `CHANGELOG.md` and `BREAKING.md`. The release gate of control-toolbox refuses any other file in a release pull request. Rejected: merging #20 as it is, without the gate.
+- **No mark after an alias (jb)**: `a = b, replace` and `a = b, remove` (whatever follows the word) are errors. They were read as an alias of a tuple that holds the function of Julia, so that nothing was replaced, silently; refusing them after v0.1.0 would be breaking. `$replace` gives the function.
+- **Reserved words**: `a = b, operator` and `a = b, operators` (whatever follows the word) are errors, reserved for a later extension. They were read as an alias of a tuple; reserving them after v0.1.0 would be breaking. `a = (b, operator)` is the same expression for Julia, so it is refused too; `$operator` gives the value of the user.
 - **Order of the merge changed by jb**: independent review (R2, by Fable, from a session of its own), decisions of jb on its findings, fixes, then merge of `abstract-syntax` into `main` and a new beta in ct-registry, without waiting for the registration of v0.1.0. It replaces the choice of `PLAN-abstract.md` §13, decision 6. The registration itself still waits for jb's explicit go.
 - **v0.0.3-beta (jb)**: `main` at `bdf7ae9`, with the parser, is in ct-registry, with a tag and a GitHub pre-release. Only the version number differs.
 - **v0.1.0 includes the parser (jb)**: after the merge into `main`, `main` is merged into `release-v0.1.0` (#20).
