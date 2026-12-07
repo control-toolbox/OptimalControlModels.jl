@@ -1,6 +1,6 @@
 **Abstract syntax in OptimalControlModels.jl — design and implementation plan**
 
-Status: proposal, for jb's approval. Nothing is implemented. The decisions to take are in §13.
+Status: approved by jb (2026-12-07); the decisions are in §13.
 
 This plan adds to OCM a parser from the abstract syntax (https://control-toolbox.org/OptimalControl.jl/dev/modelling/abstract-syntax) to the functional API. It is designed from a blank page: CTParser.jl was read as a checklist of features and mistakes, not as a starting point. The strong rules of `PLAN.md` hold without exception.
 
@@ -121,7 +121,7 @@ Stage 4 uses only the public setters. A block therefore gives exactly the model 
 | `v ∈ R^q, variable`, `x ∈ R^n, state`, `u ∈ R^m, control`, with or without names of components | `variable!`, `state!`, `control!` |
 | `t ∈ [a, b], time` | `time!` |
 | `ẋ(t) == e`, `∂(x)(t) == e`, `derivative(x)(t) == e` | `dynamics!(pre, f!)` |
-| `∂(q)(t) == e`, `∂(x[i])(t) == e`, `∂(x[i:j])(t) == e` | `dynamics!(pre, rg, f!)` |
+| `∂(q)(t) == e`, `∂(x[i])(t) == e`, `∂(x[rg])(t) == e`, with `rg` any set of rows (`1:2`, `1:2:3`, `[1, 3]`) | `dynamics!(pre, rg, f!)` |
 | `lb ≤ e ≤ ub`, one-sided forms, `e == b`, with an optional label | `constraint!` |
 | `e → min`, `e → max`, with or without integrals | `objective!` |
 | `a = e` | none: an alias, local to the block |
@@ -248,7 +248,7 @@ Until then, if a model has extension arguments, the functions made from a block 
 
 `Display` gets methods for the new definition. No new dependency: the grammar is small enough for plain functions on `Expr`, without MLStyle. Estimated size: 900 to 1200 lines of source.
 
-Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The setters do not change.
+Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The setters do not change, except `dynamics!(pre, rg, f!)`, which accepts any set of rows and not only consecutive ones (jb, 2026-12-07).
 
 ## 11. Tests
 
@@ -262,7 +262,7 @@ Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The se
 
 ## 12. Phases
 
-One branch and one pull request per phase, with `/code-review medium` and green CI. This work is independent of the release of v0.1.0 (#20) and changes nothing in it: it starts after the registration. As it only adds features, it can be released as 0.1.x.
+One branch and one pull request per phase, with `/code-review medium` and green CI. This work is independent of the release of v0.1.0 (#20) and changes nothing in it: the pull requests of the phases go into the branch `abstract-syntax`, which is merged into `main` after the registration, on jb's go. As it only adds features, it can be released as 0.1.x.
 
 | Phase | Deliverable | Exit criterion |
 | --- | --- | --- |
@@ -270,7 +270,7 @@ One branch and one pull request per phase, with `/code-review medium` and green 
 | 1 | Specification page `abstract.md`: grammar, names, times, updates, errors | reviewed by jb |
 | 2 | `Syntax` | tests 1; sites correct under local scopes |
 | 3 | `Resolution` | kinds, times and dependence on time, on hand-made pre-models |
-| 4 | `@def`, `ParsingError` | tests 2, 3, 5 |
+| 4 | `@def`, `ParsingError`; `dynamics!` on any set of rows | tests 2, 3, 5 |
 | 5 | `StatementDefinition`, display, `statements` | snapshots; obsolete records detected |
 | 6 | `@update`, `@update!` | tests 6 |
 | 7 | Replay of CTParser, section on CTParser in `legacy.md` | every difference has a reason |
@@ -284,9 +284,9 @@ Phases 2 and 3 carry the risk and are reviewed before the others build on them.
 2. *Name clashes in updates*: a constant of the user hidden by a name of the model. `$name` solves it, and the display of the model shows its names.
 3. *Compilation time* on large problems: measured from phase 2 on, with precompilation of the resolution.
 
-## 13. Decisions for jb
+## 13. Decisions
 
-The recommended option comes first.
+Taken by jb on 2026-12-07: option (a) for 1 to 5, option (b) for 6.
 
 1. **Resolution of names:** (a) at run time, one mechanism for definitions and updates; (b) at expansion, updates having to repeat the declarations.
 2. **Names of the macros:** (a) `@def`, `@update`, `@update!`; (b) others. The forms `@def ocp begin … end` and its trailing `true` are not kept: the first is `ocp = @def …`, and the display shows what the trace showed.

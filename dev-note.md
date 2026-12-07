@@ -4,7 +4,9 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 ## 2026-12-07 (plan of the abstract syntax)
 
-- **Request (jb).** A full plan, without implementation, for a parser from the abstract syntax to the functional API, from a blank page, that replaces CTParser; interior points and parameters left out for now; assess macros, `eval` and the update of models. The plan is `PLAN-abstract.md`; its decisions (§13) wait for jb.
+- **Request (jb).** A full plan, without implementation, for a parser from the abstract syntax to the functional API, from a blank page, that replaces CTParser; interior points and parameters left out for now; assess macros, `eval` and the update of models. The plan is `PLAN-abstract.md`; its decisions are in §13.
+- **Decisions (jb, 2026-12-07).** Option (a) for 1 to 5; for 6, start now, in autonomous mode. The phases are merged into the branch `abstract-syntax`, not into `main`, so that v0.1.0 (#20) is released without the parser; that branch goes into `main` after the registration, on jb's go.
+- **Dynamics on any set of rows (jb asked for a subset of coordinates).** `dynamics!(pre, rg, f!)` accepts one row or consecutive rows only; it will accept any set of distinct rows, as will `∂(x[rg])(t) == e`.
 - **Scope (jb).** The generation of code for a modeller is not considered. `@init` belongs for now to the OptimalControl.jl hierarchy, to be discussed later. The parser is independent of the release of v0.1.0 (#20), which it does not touch. Removed from the first version of the plan: the functions meant for such generators (out-of-place values, dependencies).
 - **Finding: names can be resolved at run time without `eval`.** A prototype (not kept in the repository) gives the same speed as closures written by hand, without allocation, for about 20 ms of compilation per statement instead of 8 (Julia 1.10 and 1.13). The resolution must not be specialised on the statement: without this care, 190 ms.
 
