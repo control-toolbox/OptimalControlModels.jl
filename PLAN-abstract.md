@@ -264,7 +264,7 @@ Changes in existing code: `ParsingError` in `Basics`; hooks in `Display`. The se
 
 ## 12. Phases
 
-One branch and one pull request per phase, with `/code-review medium` and green CI. This work is independent of the release of v0.1.0 (#20) and changes nothing in it: the pull requests of the phases go into the branch `abstract-syntax`, which is merged into `main` after the independent review and its fixes, without waiting for the registration (jb, `dev-note.md`, 2026-12-07).
+One branch and one pull request per phase, with `/code-review medium` and green CI. The pull requests of the phases go into the branch `abstract-syntax`, which is merged into `main` after the independent review and its fixes, without waiting for the registration (jb, `dev-note.md`, 2026-12-07). v0.1.0 (#20) then includes the parser.
 
 | Phase | Deliverable | Exit criterion |
 | --- | --- | --- |

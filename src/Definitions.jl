@@ -48,7 +48,8 @@ struct StatementRecord
     made::Any
     "meaning of the names of the statement, when declared"
     names::Dict{Symbol,Any}
-    "initial and final times, when a formula uses them"
+    "initial and final times, when a formula uses them, and the names of the statement that are
+    also in the declaration of the time"
     times::Any
 end
 
@@ -130,7 +131,7 @@ function _is_live(r::StatementRecord, pre::PreModel, tab::NameTable)
     c = current_item(pre, r.item)
     isnothing(c) && return false
     (c === r.made || c == r.made) || return false
-    isnothing(r.times) || r.times == _end_times(pre) || return false
+    isnothing(r.times) || first(r.times) == _end_times(pre) || return false
     r.item[1] in (:dynamics, :objective, :constraint) &&
         _is_obsolete(c, pre) &&
         return false
@@ -153,6 +154,11 @@ by other means, or whose names have another meaning now.
 function current_definition(d::StatementDefinition, pre::PreModel)
     tab = NameTable(pre)
     rs = filter(r -> _is_live(r, pre, tab), d.records)
+    # `x(T)` can be read again only if `T` is still in the declaration of the time
+    if any(r -> r.item == (:time,), rs)
+        given = time_names(rs)
+        filter!(r -> isnothing(r.times) || issubset(last(r.times), given), rs)
+    end
     isempty(rs) && return EmptyDefinition()
     # the constraints in the order of the problem
     ks = findall(r -> r.item[1] === :constraint, rs)
@@ -172,6 +178,18 @@ The statements that define the problem, as `StatementRecord`s: those of the bloc
 which it was written that still hold. Empty for a problem written with the functional API.
 """
 statements(x::Union{Model,PreModel}) = _records(definition(x))
+
+"The names in the declaration of the time, as `T` in `t ∈ [0, T], time`."
+function time_names(rs::Vector{StatementRecord})
+    out = Set{Symbol}()
+    for r in rs
+        r.item == (:time,) && _time_names!(out, r.expanded)
+    end
+    return out
+end
+# the interpolated ones included: after `t ∈ [0, $T], time`, `x(T)` is clear
+_time_names!(out, e) = e isa Symbol && push!(out, e)
+_time_names!(out, e::Expr) = foreach(a -> _time_names!(out, a), e.args)
 
 "Symbols of an expression, except the interpolated ones."
 function _symbols!(out, e)
@@ -194,7 +212,11 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
     foreach(p -> _symbols!(symbols, p), s.parts)
     _symbols!(symbols, s.derivative)
     names = Dict{Symbol,Any}(n => get(tab.names, n, nothing) for n in symbols)
-    times = isdisjoint(uses, (:initial, :final)) ? nothing : _end_times(pre)
+    times = if isdisjoint(uses, (:initial, :final))
+        nothing
+    else
+        (_end_times(pre), intersect(symbols, tab.given))
+    end
     r = StatementRecord(
         item,
         s.source,

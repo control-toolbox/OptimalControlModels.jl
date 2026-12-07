@@ -48,9 +48,11 @@ struct NameTable
     times::Union{Nothing,Tuple{AbstractTimePoint,AbstractTimePoint}}
     "the initial and final times as they are written: a value, or a component of the variable"
     ends::Tuple{String,String}
+    "names of the user in the declaration of the time, as `T` in `t ∈ [0, T], time`"
+    given::Set{Symbol}
 end
 
-function NameTable(pre::PreModel)
+function NameTable(pre::PreModel, given::Set{Symbol}=Set{Symbol}())
     names = Dict{Symbol,Tuple{Symbol,Int}}()
     dims = Dict{Symbol,Int}()
     ta = pre.time       # read once: a Union field
@@ -78,7 +80,7 @@ function NameTable(pre::PreModel)
     reg = pre.times
     ts = isnothing(reg) ? nothing : (initial_point(reg), final_point(reg))
     ends = isnothing(ts) ? ("", "") : map(p -> _written(p, pre.variable), ts)
-    return NameTable(names, dims, ts, ends)
+    return NameTable(names, dims, ts, ends, given)
 end
 
 function _written(p, v)
@@ -247,6 +249,10 @@ function _at(tab, c::Captured, s::Site, what)
             "write `$(s.name)($(_time_name(tab)))`"
         end,
     )
+    where === :outside && _fail(
+        "$written: `$(_outside(tab, s.arg))` is a variable outside the block, not in a statement that declares the time `$(_time_name(tab))`";
+        suggestion="write `$(s.name)($(_time_name(tab)))` for the current time, or `$(s.name)($(text(Expr(:$, s.arg))))` for the value",
+    )
     t0, tf = tab.ends
     return _fail(
         "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
@@ -266,7 +272,8 @@ function _time_name(tab)
     return :t
 end
 
-# the instant of a site: `:now`, `:initial`, `:final` or `:other`
+# the instant of a site: `:now`, `:initial`, `:final`, `:other`, or `:outside` for a variable
+# that has the value of an end time by chance, as `t = 1.0` when the time is `s ∈ [0, 1]`
 function _instant(tab, c::Captured, s::Site)
     isnothing(tab.times) &&
         _fail("the time is not declared"; suggestion="add `t ∈ [t0, tf], time`")
@@ -282,11 +289,30 @@ function _instant(tab, c::Captured, s::Site)
     end
     isempty(_names_of_problem(tab, a)) || return :other
     t = _call(c.thunks[s.thunk], a)
-    t isa Real || return :other
-    is_fixed(p0) && _same_time(p0, t) && return :initial
-    is_fixed(pf) && _same_time(pf, t) && return :final
-    return :other
+    (t isa Real && !(t isa Bool)) || return :other
+    at = if is_fixed(p0) && _same_time(p0, t)
+        :initial
+    elseif is_fixed(pf) && _same_time(pf, t)
+        :final
+    else
+        return :other
+    end
+    return isnothing(_outside(tab, a)) ? at : :outside
 end
+
+# the first name of `a` that is a variable of the user and is not in the declaration of the
+# time; names of functions, and what Julia exports (`π`, `Float64`), are not variables
+function _outside(tab, a)
+    a isa Symbol && return a in tab.given || _is_exported(a) ? nothing : a
+    (a isa Expr && a.head !== :$) || return nothing
+    skip = a.head === :kw || (a.head === :call && a.args[1] isa Symbol)
+    for b in a.args[(1 + skip):end]
+        n = _outside(tab, b)
+        isnothing(n) || return n
+    end
+    return nothing
+end
+_is_exported(n::Symbol) = Base.isexported(Base, n) || Base.isexported(Core, n)
 
 # the registry holds the times converted to one float type
 function _same_time(p, t)

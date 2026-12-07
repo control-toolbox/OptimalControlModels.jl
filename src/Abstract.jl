@@ -17,8 +17,9 @@ using ..Editing
 using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
-using ..Resolution: _fail, _time_name
-using ..Definitions: StatementDefinition, record!, _symbols!
+using ..Resolution: _fail, _instant, _time_name
+using ..Definitions:
+    StatementDefinition, record!, time_names, _symbols!, _time_names!, _records
 
 export @def, @update, @update!
 
@@ -265,7 +266,8 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     # names are missing after a wrong declaration: the other statements would fail for it
     length(failures) == failed || _throw(failures)
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
-    tab = NameTable(pre)
+    given = _names_of_times(pre, stmts)
+    tab = NameTable(pre, given)
     for s in stmts
         (s.role in (:invalid, :alias) || s.role in ORDER) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
@@ -276,12 +278,21 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         pre.definition = EmptyDefinition()
     end
     # recorded once the block is applied: the names have their final meaning
-    tab = NameTable(pre)
+    tab = NameTable(pre, given)
     for (s, d) in declared
         record!(pre, s, d.item, d.formulas, d.uses, tab)
     end
     _warn_undefined(declared)
     return pre
+end
+
+# the names in the declaration of the time, in this block or in a previous one
+function _names_of_times(pre::PreModel, stmts)
+    out = Set{Symbol}()
+    k = findlast(s -> s.role === :time, stmts)      # the last one holds
+    isnothing(k) && return time_names(_records(current_definition(pre.definition, pre)))
+    foreach(p -> _time_names!(out, p.expr), stmts[k].parts)
+    return out
 end
 
 # A name that is not one of the problem is one of the user, read when the function is
@@ -407,10 +418,11 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
     d = s.derivative
     # `q̇(0) == 0`: a dotted name that is one of the problem is not a derivative
     if !isnothing(d) && !(d.dotted && haskey(tab.names, s.parts[1].sites[1].name))
-        ref = reference(tab, resolve(tab, d.target))
+        outside = _is_outside(tab, d.target)
+        ref = outside ? nothing : reference(tab, resolve(tab, d.target))
         if !isnothing(ref) && ref.what === :state
             return _dynamics!(pre, s, tab, ref)
-        elseif !d.dotted || !isnothing(ref)
+        elseif !d.dotted || !isnothing(ref) || outside
             _fail(
                 "the left-hand side is not the derivative of the state, or of some of its components, at the current time";
                 suggestion="write `∂(x)(t) == …`, with the names of the state and of the time",
@@ -429,6 +441,16 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
     e, b = _sides(tab, left, right, "==")
     v = _bound(b, "the value")
     return _constraint!(pre, s, tab, e, v, v)
+end
+
+# `ẋ(t)` with `t` a variable outside the block
+function _is_outside(tab::NameTable, c::Captured)
+    return any(c.sites) do s
+        what, _ = get(tab.names, s.name, (:none, 0))
+        return what === :state &&
+               s.kind in (:call, :member) &&
+               _instant(tab, c, s) === :outside
+    end
 end
 
 # derivatives written in a way that is not that of the syntax
