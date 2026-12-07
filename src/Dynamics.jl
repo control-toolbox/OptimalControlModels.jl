@@ -69,23 +69,35 @@ struct FullDynamics{F} <: AbstractDynamics
     f!::F
 end
 
+# Rows of a piece: a range when they are consecutive (the common case), a vector otherwise.
+const Rows = Union{UnitRange{Int},Vector{Int}}
+
+_rows(i::Integer) = Int(i):Int(i)
+_rows(r::AbstractUnitRange{<:Integer}) = Int(first(r)):Int(last(r))
+function _rows(r::AbstractVector{<:Integer})
+    v = collect(Int, r)     # a copy: the caller's vector is not shared
+    isempty(v) && return 1:0
+    return all(==(1), diff(v)) ? (first(v):last(v)) : v
+end
+
 """
 $(TYPEDEF)
 
-Dynamics given by pieces `rg => f!`, each writing the rows `rg`. The pieces must tile
-`1:n` at build.
+Dynamics given by pieces `rg => f!`, each writing the rows `rg`: a unit range, or a vector
+of distinct rows in any order when they are not consecutive. The pieces must tile `1:n` at
+build.
 
 $(TYPEDFIELDS)
 """
 struct PartialDynamics <: AbstractDynamics
     "pieces, in declaration order"
-    parts::Vector{Pair{UnitRange{Int},Any}}
+    parts::Vector{Pair{Rows,Any}}
 end
-PartialDynamics() = PartialDynamics(Pair{UnitRange{Int},Any}[])
+PartialDynamics() = PartialDynamics(Pair{Rows,Any}[])
 
 map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
 function map_functions(w, d::PartialDynamics)
-    return PartialDynamics(Pair{UnitRange{Int},Any}[rg => w(f) for (rg, f) in d.parts])
+    return PartialDynamics(Pair{Rows,Any}[copy(rg) => w(f) for (rg, f) in d.parts])
 end
 function map_functions(w, d::AbstractDynamics)
     return throw(
@@ -102,8 +114,10 @@ $(TYPEDSIGNATURES)
 
 Pieces of the dynamics, as a vector of `rg => f!` pairs, for a state of dimension `n`.
 """
-dynamics_parts(d::FullDynamics, n::Integer) = Pair{UnitRange{Int},Any}[(1:n) => d.f!]
-dynamics_parts(d::PartialDynamics, n::Integer) = copy(d.parts)
+dynamics_parts(d::FullDynamics, n::Integer) = Pair{Rows,Any}[(1:n) => d.f!]
+dynamics_parts(d::PartialDynamics, n::Integer) = _copy_parts(d.parts)
+
+_copy_parts(parts) = Pair{Rows,Any}[copy(rg) => f for (rg, f) in parts]
 
 """
 $(TYPEDSIGNATURES)
@@ -140,7 +154,7 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
             )
             continue
         end
-        if first(rg) < 1 || last(rg) > n
+        if minimum(rg) < 1 || maximum(rg) > n
             push!(
                 issues,
                 Issue(
@@ -151,7 +165,9 @@ function dynamics_issues(d::PartialDynamics, n::Integer)
             )
             continue
         end
-        covered[rg] .+= 1
+        for i in rg
+            covered[i] += 1
+        end
     end
     missing_rows = findall(==(0), covered)
     isempty(missing_rows) || push!(
@@ -192,6 +208,6 @@ end
 # Copies of a declared form, so that a model and pre-models share no mutable state: an
 # immutable form is itself; a form holding mutable containers adds a method.
 Base.copy(d::AbstractDynamics) = d
-Base.copy(d::PartialDynamics) = PartialDynamics(copy(d.parts))
+Base.copy(d::PartialDynamics) = PartialDynamics(_copy_parts(d.parts))
 
 end # module

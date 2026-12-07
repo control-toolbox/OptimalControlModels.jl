@@ -149,7 +149,7 @@ ocp = build(pre)
 | `control!(pre, m, name="u", components)` | control | none |
 | `variable!(pre, q, name="v", components)` | variable | none |
 | `dynamics!(pre, f!)` | full dynamics | none |
-| `dynamics!(pre, rg, f!)`, `dynamics!(pre, i, f!)` | dynamics on rows `rg` (or `i:i`) | `state!` |
+| `dynamics!(pre, rg, f!)`, `dynamics!(pre, i, f!)` | dynamics on rows `rg`, a range or a vector of rows (or `i:i`) | `state!` |
 | `objective!(pre, criterion=:min; mayer, lagrange)` | objective | none |
 | `constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` | one constraint | depends on the kind (below) |
 | `time_dependence!(pre; autonomous)` | time dependence | none |
@@ -172,10 +172,11 @@ The rules are the following.
    Callbacks are functions: a number, an array, a string or a symbol given in place of
    a callback is rejected.
 4. **Dynamics.** Full dynamics and partial dynamics exclude each other. The pieces of a
-   partial definition have nonempty ranges in `1:n` that do not overlap; at `build`
+   partial definition have nonempty sets of distinct rows in `1:n` (`1:2`, `1:2:5`,
+   `[1, 3]`), written in the order given, that do not overlap; at `build`
    they must cover `1:n`. `dynamics!(pre, i, f!)` is `dynamics!(pre, i:i, f!)`: the
    buffer is a vector of length 1. With `replace=true`, the full form replaces all
-   dynamics; a partial form replaces the piece on the same range, and drops the full
+   dynamics; a partial form replaces the piece on the same rows, and drops the full
    dynamics, the pieces it overlaps and the pieces outside `1:n` (left by a change of
    dimension), so that a partial definition can always be repaired.
 5. **Objective.** `criterion` is `:min` or `:max` (`:MIN` and `:MAX` are accepted, and

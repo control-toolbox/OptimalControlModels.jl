@@ -736,29 +736,30 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Declare the dynamics on the rows `rg` (a unit range, or an integer `i` for `i:i`):
-`f!(dx, t, x, u, v)` writes these rows into `dx`, of length `length(rg)`. The pieces must
-not overlap, and must cover `1:n` at build. Requires the state.
+Declare the dynamics on the rows `rg`: an integer `i` (for `i:i`), a range (`1:2`, `1:2:5`)
+or a vector of distinct rows (`[1, 3]`). `f!(dx, t, x, u, v)` writes these rows into `dx`,
+of length `length(rg)`, in the order of `rg`. The pieces must not overlap, and must cover
+`1:n` at build. Requires the state.
 """
 function dynamics!(
-    pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false
+    pre::PreModel, rg::Union{Integer,AbstractVector{<:Integer}}, f!; replace::Bool=false
 )
     setter = "dynamics!"
     _check_callback(f!, "the dynamics", setter)
     _require(pre, :state, setter, "the rows are checked against its dimension")
-    r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
+    r = Dynamics._rows(rg)
     n = dimension(pre.state::StateArgument)
     isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
-    (first(r) ≥ 1 && last(r) ≤ n) ||
+    (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
         throw(IncorrectArgument("rows $r are outside 1:$n"; context=setter))
+    allunique(r) || throw(IncorrectArgument("rows $r repeat a row"; context=setter))
     pre.dynamics = _partial(pre.dynamics, replace, setter)
     parts = (pre.dynamics::PartialDynamics).parts
     if replace
         # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
         # overlapping r are dropped, so that a partial definition can always be repaired
         filter!(
-            p -> first(p) == r || (last(first(p)) ≤ n && isempty(intersect(first(p), r))),
-            parts,
+            p -> first(p) == r || (maximum(first(p)) ≤ n && isdisjoint(first(p), r)), parts
         )
     end
     k = findfirst(p -> first(p) == r, parts)
@@ -774,7 +775,7 @@ function dynamics!(
         return nothing
     end
     for (s, _) in parts
-        isempty(intersect(s, r)) || throw(
+        isdisjoint(s, r) || throw(
             IncorrectArgument(
                 "rows $r overlap rows $s, already declared";
                 suggestion="declare disjoint pieces",
