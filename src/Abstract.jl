@@ -347,9 +347,7 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
         _fail("`$x` is not the state, nor one of its components")
     end
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
-    e, b = _sides(
-        left, right, "$(text(left.captured.expr)) - ($(text(right.captured.expr))) == 0"
-    )
+    e, b = _sides(left, right, "$(_difference(left, right)) == 0")
     v = constant(b, "the value")
     return _constraint!(pre, s, tab, e, v, v)
 end
@@ -428,6 +426,15 @@ end
 
 # --- constraints -----------------------------------------------------------------------
 
+# the text of `a - b`
+function _difference(a::Resolved, b::Resolved)
+    y = b.captured.expr
+    simple =
+        !(y isa Expr) || y.head === :ref || (y.head === :call && !(y.args[1] in (:+, :-)))
+    s = text(y)
+    return string(text(a.captured.expr), " - ", simple ? s : "($s)")
+end
+
 # the side with the problem, and the constant one
 function _sides(a, b, rewritten)
     is_of_problem(a) &&
@@ -443,6 +450,14 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
     if length(rs) == 3
         lower, e, upper = rs
         is_of_problem(e) || _fail("no name of the problem in `$(text(e.captured.expr))`")
+        for (b, side) in ((lower, "lower"), (upper, "upper"))
+            is_of_problem(b) || continue
+            x, y = side == "lower" ? (b, e) : (e, b)
+            _fail(
+                "the $side bound `$(text(b.captured.expr))` depends on the problem";
+                suggestion="write two constraints, one of them `$(_difference(x, y)) ≤ 0`",
+            )
+        end
         return _constraint!(
             pre,
             s,
@@ -453,7 +468,7 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
         )
     end
     a, b = rs
-    e, c = _sides(a, b, "$(text(a.captured.expr)) - ($(text(b.captured.expr))) ≤ 0")
+    e, c = _sides(a, b, "$(_difference(a, b)) ≤ 0")
     v = constant(c, "the bound")
     return if e === a
         _constraint!(pre, s, tab, e, nothing, v)

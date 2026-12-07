@@ -177,8 +177,10 @@ function _at(tab, c::Captured, s::Site, what)
         where === :final && return :final, StateFinal
     end
     written = "`$(s.name)($(text(s.arg)))`"
-    what === :control &&
-        _fail("$written: the control is evaluated at the time `$(_time_name(tab))` only")
+    what === :control && _fail(
+        "$written: the control is evaluated at the time `$(_time_name(tab))` only";
+        suggestion="write `$(s.name)($(_time_name(tab)))`",
+    )
     return _fail(
         "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
         suggestion="interior points are not part of the abstract syntax",

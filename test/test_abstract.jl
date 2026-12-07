@@ -557,6 +557,36 @@ end
     @test thrown(() -> Abstract.apply!(pre, @statements((d, remove)))) isa ParsingError
 end
 
+@testset "suggestions" begin
+    for (e, s) in (
+        @wrong(q(t) ≤ u(t)) => "write `q(t) - u(t) ≤ 0`",
+        @wrong(q(t) == u(t) + 1) => "write `q(t) - (u(t) + 1) == 0`",
+        @wrong(0 ≤ q(0) ≤ tf) => "write two constraints, one of them `q(0) - tf ≤ 0`",
+        @wrong(tf ≤ q(0) ≤ 1) => "write two constraints, one of them `tf - q(0) ≤ 0`",
+        @wrong(u(0) ≤ 1) => "write `u(t)`",
+    )
+        @test e isa ParsingError && e.issues[1].suggestion == s
+    end
+end
+
+# the names of the package are not looked up where the macro is used
+module Hidden
+    using OptimalControlModels: @def, @update
+    const OptimalControlModels, Syntax, Abstract, Base, build = 1, 2, 3, 4, 5
+    const ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        ẋ(t) == -x(t)
+        x(1)^2 → min
+    end
+    const new = @update ocp x(0) == 1
+end
+
+@testset "hygiene" begin
+    @test Hidden.ocp isa Model && Hidden.new isa Model
+    @test dyn(Hidden.ocp, 0.0, 2.0, nothing, nothing) == [-2]
+end
+
 @testset "errors in declarations" begin
     e = @thrown @def begin
         t ∈ [0, 1], time
