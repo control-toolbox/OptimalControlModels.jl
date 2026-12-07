@@ -243,6 +243,8 @@ end
         (u(t) > 0 && p(t) > 0 ? p(t) : -1) ≤ 1, conditional
         (g(1) ∘ abs)(q(t)) ≤ 1, composed
         (:a === :a) * u(t) ≤ 1, quoted
+        length(Vector{Float64}(undef, 2)) + u(t) ≤ 1, parametric
+        (:(u + q) isa Expr) * u(t) ≤ 1, expression
         (
             begin
                 ∫(u(t))
@@ -261,6 +263,8 @@ end
         :conditional => 2,
         :composed => 2,
         :quoted => 5,
+        :parametric => 7,
+        :expression => 5,
     )
         @test con(ocp, l, 0.0, x̂, 5.0, nothing) == [v]
     end
@@ -457,6 +461,9 @@ end
         "at the initial time or at the final time" => @wrong(q(0.5) == 1),
         "at the initial time or at the final time" => @wrong(q(tf / 2) == 1),
         "at the initial time or at the final time" => @wrong(sum(q(s) for s in 0:1) == 1),
+        # a component of the variable that is not a time, and the whole variable
+        "at the initial time or at the final time" => @wrong(q(λ) == 1),
+        "at the initial time or at the final time" => @wrong(q(v) == 1),
         "outside the components" => @wrong(x[3](0) == 0),
         "selects no component" => @wrong(x[2:1](0) == 0),
         "a mask of length 1" => @wrong(x[[true]](0) == 0),
@@ -558,6 +565,11 @@ end
 end
 
 @testset "suggestions" begin
+    # the time is not declared yet
+    pre = PreModel()
+    state!(pre, 1)
+    e = thrown(() -> Abstract.apply!(pre, @statements(x == 1)))
+    @test startswith(e.issues[1].suggestion, "write `x(t)`")
     for (e, s) in (
         @wrong(q(t) ≤ u(t)) => "write `q(t) - u(t) ≤ 0`",
         @wrong(q(t) == u(t) + 1) => "write `q(t) - (u(t) + 1) == 0`",
