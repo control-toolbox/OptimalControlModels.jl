@@ -55,6 +55,8 @@ The order of the statements is free.
    then `D`) or without (`e = x₁ + u`, then `e(t)`). It cannot have a name of the problem:
    `tf = 2` is an error when `tf` is the variable, and an equation is written `tf == 2`.
    Since it is local, it takes no mark: `a = b, replace` and `a = b, remove` are errors.
+   So is `a = (b, replace)`, the same expression for Julia; `a = (b, $replace)` gives the
+   function `replace`.
 6. **Reserved words.** `operator` and `operators` are reserved for a later extension after
    the expression of an alias: `a = b, operator` is an error, and so is `a = (b, operator)`,
    which is the same expression for Julia. Write `a = (b, $operator)` for a value defined

@@ -1157,15 +1157,15 @@ function _alias!(r::Reader, e)
             suggestion="write `$(text(a)) == $(text(x))`",
         )
     end
-    w = _reserved_word(x)
+    w = _word_after(x, ALIAS_MARKS)
     isnothing(w) || _fail(
         "the word `$w` after the expression of an alias is reserved for a later extension";
         suggestion="rename it, or write `\$$w` for a value defined outside the block",
     )
-    m = x isa Expr && x.head === :tuple && length(x.args) > 1 ? x.args[end] : nothing
-    m in MARKS && _fail(
+    m = _word_after(x, MARKS)
+    isnothing(m) || _fail(
         "an alias cannot be followed by `$m`: it is local to its block";
-        suggestion="remove `$m`, or write `\$$m` for a value defined outside the block",
+        suggestion="remove `$m` (an equation is written with `==`); if it is a value, rename it, or write `\$$m` when it is defined outside the block",
     )
     a isa Symbol || _fail("`$(text(a))` is not the name of an alias")
     _no_interpolation(r, "an alias", a)
@@ -1181,11 +1181,11 @@ function _alias!(r::Reader, e)
     return nothing
 end
 
-# the reserved word of `a = e, operator`, whatever follows it, or `nothing`; Julia gives the
-# same expression for `a = (e, operator)`
-function _reserved_word(x)
+# the first of `words` after the expression of an alias, as in `a = e, operator`, or
+# `nothing`; Julia gives the same expression for `a = (e, operator)`
+function _word_after(x, words)
     x isa Expr && x.head === :tuple || return nothing
-    k = findfirst(in(ALIAS_MARKS), x.args[2:end])
+    k = findfirst(in(words), x.args[2:end])
     return isnothing(k) ? nothing : x.args[k + 1]
 end
 

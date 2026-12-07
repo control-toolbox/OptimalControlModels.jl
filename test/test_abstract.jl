@@ -624,11 +624,13 @@ end
         a = M, replace
         b = (M, remove)
         (c, d) = M, 1, replace
+        f = M, replace, label
         ẋ(t) == x(t)
     end
-    @test e isa ParsingError && length(e.issues) == 3
+    @test e isa ParsingError && length(e.issues) == 4
     @test all(occursin("an alias cannot be followed by", r) for r in reasons(e))
     @test occursin("remove `replace`", e.issues[1].suggestion)
+    @test occursin("with `==`", e.issues[1].suggestion)
     # the functions of Julia with these names can be used elsewhere
     ocp = @def begin
         t ∈ [0, 1], time
