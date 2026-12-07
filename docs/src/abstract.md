@@ -42,12 +42,13 @@ The order of the statements is free.
 1. `in`, `<=`, `>=`, `=>`, `derivative` and `integral` can be written for `∈`, `≤`, `≥`,
    `→`, `∂` and `∫`.
 2. **Dimensions.** `R` is of dimension 1, `R²` and `R^2` of dimension 2, and `n` in `R^n`
-   is any expression of the user. `Rⁿ` is a name for Julia, and is rejected.
+   is any expression of the user, with an integer value. `ℝ` can be written for `R`. `Rⁿ` is
+   a name for Julia, and is rejected.
 3. **Dynamics.** They are given at once, or on any sets of rows that cover the state:
    one component (`∂(x₁)(t)`, `ẋ₁(t)`, `∂(x[1])(t)`), a range (`∂(x[1:2])(t)`,
    `∂(x[1:2:3])(t)`), or a vector of rows (`∂(x[[3, 1]])(t)`, in this order).
-4. **Labels.** A constraint may end with a label: `x(0) == [-1, 0], start`. An integer `k`
-   gives the label `:eqk`. `replace` and `remove` are reserved.
+4. **Labels.** A constraint may end with a label: `x(0) == [-1, 0], start`. An integer
+   `k ≥ 0` gives the label `:eqk`. `replace` and `remove` are reserved.
 5. **Aliases.** An alias is replaced by its expression everywhere in the block. It is
    local to the block, and defined once, anywhere in it. It may stand for a component
    (`w = x₂`, then `w(t)`, `ẇ(t)`) or for a formula, with its times (`D = drag(x₁(t))`,
@@ -69,7 +70,12 @@ to its dimension, unless they name something else in the problem.
 
 The values of the user are read when the functions of the model are called, as in any
 function. `$a` is the value of `a` when the block is run, even when `a` is also a name of
-the problem. It is a value: it cannot be a label, a name or a role.
+the problem. It is a value: it cannot be a label, a name or a role. `$integral(f, 0, 1)` calls
+a function of the user that has a name of the syntax.
+
+A name that is neither one of the problem nor defined when the block is run gives a warning
+when it is used as a value (`a`) or evaluated at a time: it is most often a misspelling, such
+as `x_2(t)` for `x₂(t)`. A function, as in `g(x(t), u(t))`, can be defined after the block.
 
 ```@example abstract
 u = 2.0
@@ -204,7 +210,8 @@ A slice of the state, of the control or of the variable, as `x[1:2](t)` or `x(t)
 view: a formula must not modify it. The arrays of the user are indexed as in Julia.
 
 A formula can use calls, operators, broadcasts, indexing, comprehensions, conditions,
-anonymous functions, `let`, `begin` blocks with assignments, and macros. Other forms of
+anonymous functions, `let`, `begin` blocks with assignments, and macros, except those that
+only speak to the compiler (`@inbounds`, `@simd`). Other forms of
 Julia (loops, function definitions, …) go to a function defined outside the block.
 
 ## Errors

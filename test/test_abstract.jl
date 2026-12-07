@@ -803,6 +803,189 @@ end
     @test occursin("1. ", sprint(showerror, @wrong(u(0) == 1)))
 end
 
+module UserNames
+    integral(f, a, b) = 42.0
+    const scale, real_dim, T3 = 3.0, 2.0, 0.1 * 3
+end
+
+@testset "reasons and suggestions for likely slips" begin
+    for (e, reason, suggestion) in (
+        # derivatives
+        (@wrong([p(t), u(t)] == ẋ(t)), "on the right", "write `ẋ(t) == …`"),
+        (@wrong(u(t) == q̇(t)), "on the right", "write `∂(q)(t) == …`"),
+        (@wrong(u(t) == ∂(q)(t)), "left-hand side", ""),
+        (@wrong(x'(t) == [p(t), u(t)]), "not how the dynamics", "write `ẋ(t) == …`"),
+        (@wrong(ẍ(t) == [p(t), u(t)]), "not how the dynamics", "write `ẋ(t) == …`"),
+        (@wrong(∂x(t) == [p(t), u(t)]), "not how the dynamics", "write `ẋ(t) == …`"),
+        (@wrong(ẋ == [p(t), u(t)]), "not how the dynamics", "write `ẋ(t) == …`"),
+        (@wrong(ẋ=[p(t), u(t)]), "`=` defines an alias", "write `ẋ(t) == …`"),
+        (@wrong(ẋ(t) == 0), "length 1", ""),
+        # constraints
+        (@wrong(u(t) ∈ [-1, 1]), "`∈` declares", "write `-1 ≤ u(t) ≤ 1`"),
+        (@wrong((q(t) ∈ [0, 1], c)), "`∈` declares", "write `0 ≤ q(t) ≤ 1`"),
+        (@wrong(s ∈ [0, 1]), "role is missing", "write `s ∈ [0, 1], time`"),
+        (@wrong(0 ≤ q(t) ≤ p(t) ≤ 1), "at most two relations", "several constraints"),
+        (@wrong(x(t) .≤ [1, 2]), "has no dot", "each component"),
+        (@wrong(q(t) < 1), "not strict", "use `≤`"),
+        (@wrong(q(0.3) == 1), "at the initial time", "they are `0.0` and `tf`"),
+        (@wrong(sum(q(t) for q in 1:2) ≤ 1), "time only", "`q` is a local name"),
+        (@wrong(q(t) == not_defined(t)), "`not_defined` is not defined", "check the name"),
+        (@wrong((q(t) ≤ 1, -1)), "not a label", "not negative"),
+        # values
+        (@wrong(q(t) ≤ sin), "not a number", ""),
+        (@wrong(x(0) == missing), "not a number", ""),
+        (@wrong((y ∈ R^2.0, variable, replace)), "not an integer", ""),
+        # indices
+        (@wrong(x[3](t) + 0 ≤ 1), "outside the components 1:2", ""),
+        (@wrong(x[1, 2](t) ≤ 1), "has one index", ""),
+        # cost
+        (@wrong(tf -> min), "is a function for Julia", "write `→`"),
+        (@wrong(1 / 2∫(u(t)^2) → min), "term of the cost", "0.5∫"),
+        (@wrong(integral(sin, 0, 1) * q(tf) → min), "one argument", "`\$integral(…)`"),
+        (@wrong(q(t) ≤ derivative(sin, 0)), "left-hand side", "`\$derivative(…)`"),
+        # macros
+        (@wrong(@not_a_macro(q(t)) ≤ 1), "`@not_a_macro` cannot be expanded", ""),
+        (@wrong(@inbounds(x(t)[2]) ≤ 1), "`@inbounds` is not understood", "remove it"),
+        (@wrong(0 < q(t) < 1), "not strict", "use `≤`"),
+        (@wrong(0 .≤ x(t) .≤ 1), "has no dot", "each component"),
+    )
+        @test e isa ParsingError
+        e isa ParsingError || continue
+        @test length(e.issues) == 1
+        @test occursin(reason, e.issues[1].reason)
+        @test occursin(suggestion, e.issues[1].suggestion)
+        @test occursin("test_abstract.jl", e.issues[1].context)
+    end
+    # a second declaration: the word of the syntax, not the keyword of the setter
+    e = @wrong((x ∈ R², state))
+    @test e isa PreconditionError && occursin("`, replace`", e.suggestion)
+    # an empty block
+    e = @thrown @def begin end
+    @test e isa InconsistentModel && length(e.issues) == 4
+    @test !any(i -> occursin("!", i.suggestion), e.issues)
+end
+
+@testset "what looks like a slip and is not" begin
+    # an empty slice, a generator, `$` in `@.`, also for a name of the problem
+    n, x = 1, 10.0
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R^n, state
+        u ∈ R, control
+        ẋ(t) == [x[2:end](t); u(t)]
+        (@. $x * x(t) + $n) ≤ 1, c
+        x(1) → min
+    end
+    @test dyn(ocp, 0.0, 2.0, 3.0, nothing) == [3]
+    @test constraint_function(ocp, :c)(0.0, 2.0, 3.0, nothing) == 21
+    # values of the user with the name of a derivative
+    q̇ = 3.0
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x = (q, w) ∈ R², state
+        ẋ(t) == (i * q(t) for i in 1:2)
+        w(0) == q̇, c
+        q(1) → min
+    end
+    @test dyn(ocp, 0.0, [2.0, 1.0], nothing, nothing) == [2, 4]
+    @test constraint_bounds(ocp, :c) == ([3.0], [3.0])
+    # an alias with the name of a derivative, when the dynamics is known
+    new = @update ocp begin
+        ẋ = w(t)^2
+        ẋ + q(t) ≤ 1, d
+    end
+    @test constraint_function(new, :d)(0.0, [2.0, 3.0], nothing, nothing) == 11
+    # rows that are missing, and a cost with `->` beside an alias
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ₁(t) == x₂(t)
+        x₁(1) → min
+    end
+    @test occursin("∂(x[i])(t)", only(e.issues).suggestion)
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        q = x₁
+        ẋ(t) == x(t)
+        q(1) -> min
+    end
+    @test occursin("write `→`", only(e.issues).suggestion)
+end
+
+@testset "wrong number of arguments of the macros" begin
+    for (e, s) in (
+        (@thrown @def ocp begin
+            x ∈ R, state
+        end) => "write `ocp = @def begin … end`",
+        (@thrown @def begin
+            x ∈ R, state
+        end true) => "write `@def begin … end`",
+        (@thrown @update ocp) => "write `@update ocp begin … end`",
+        (@thrown @update! pre) => "write `@update! pre begin … end`",
+    )
+        @test e isa ParsingError && e.issues[1].suggestion == s
+        @test occursin("test_abstract.jl", e.issues[1].context)
+    end
+end
+
+@testset "names that are not defined" begin
+    make() = @def begin
+        t ∈ [0, 1], time
+        x ∈ ℝ², state
+        ẋ(t) == [x_2(t), 0]
+        x₁(1) → min
+    end
+    @test (@test_logs (:warn, r"`x_2` is not a name of the problem") make()) isa Model
+    # a function can be defined after the block
+    function later()
+        ocp = @def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            u ∈ R, control
+            ẋ(t) == g(x(t), u(t))
+            h(x(1)) → min
+        end
+        g(x, u) = x + u
+        h(x) = 2x
+        return ocp
+    end
+    ocp = @test_logs later()
+    @test dyn(ocp, 0.0, 1.0, 2.0, nothing) == [3] && mayer(ocp)(0.0, 1.0, nothing) == 2
+    # nothing for names that are defined, for local names, nor for those of the problem
+    ocp = @test_logs @def begin
+        t ∈ [0, 1], time
+        x ∈ ℝ^2, state
+        ẋ(t) == [sum(k * x₂(t) for k in 1:2), UserNames.scale]
+        ((y; p=2) -> p * y)(x₁(t)) ≤ 1, c
+        $(UserNames.integral)(sin, 0, 1) * x₁(1) → min
+    end
+    @test dyn(ocp, 0.0, [1.0, 2.0], nothing, nothing) == [6, 3]
+    @test constraint_function(ocp, :c)(0.0, [3.0, 0.0], nothing, nothing) == 6
+    @test mayer(ocp)([0.0, 0.0], [2.0, 0.0], nothing) == 84
+end
+
+@testset "errors when a function is called" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == [x₂(t) 0]
+        error("here") + x₁(t) ≤ 1, c
+        x₁(1) → min
+    end
+    line = @__LINE__() - 3
+    e = thrown(() -> dyn(ocp, 0.0, [1.0, 2.0], nothing, nothing))
+    @test e isa DimensionMismatch && occursin("1×2 array", e.msg)
+    # the stack trace has the line of the statement
+    frames = try
+        constraint_function(ocp, :c)(0.0, [1.0, 2.0], nothing, nothing)
+    catch
+        stacktrace(catch_backtrace())
+    end
+    here = f -> f.line == line && endswith(string(f.file), "test_abstract.jl")
+    @test any(here, frames)
+end
+
 @testset "wrong length at run time" begin
     z = zeros(3)
     ocp = @def begin
