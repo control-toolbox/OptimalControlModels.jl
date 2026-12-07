@@ -11,7 +11,6 @@
 module CTParserCoverage
 
 using Test
-using LinearAlgebra: dot
 using OptimalControlModels
 using OptimalControlModels: ParsingError
 
@@ -151,6 +150,7 @@ const A, B = [0.0 1.0; -1.0 0.0], [0.0, 1.0]
 f(x, u) = sum(x) + sum(u)
 g(x) = x[1]^2 + x[2]^2
 h(u) = sum(abs2, u)
+dot(a, b) = sum(a .* b)
 x̂, ŷ, û = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.5, -2.0]
 
 @testset "formulas of the dynamics" begin
