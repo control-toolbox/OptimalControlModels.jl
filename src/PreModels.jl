@@ -12,7 +12,7 @@ using ..Times
 using ..Dynamics
 using ..Objective
 
-export current_definition
+export current_definition, inferred_time_dependence
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!,
     state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
@@ -130,7 +130,8 @@ symbol of an extension argument.
 """
 function is_declared(pre::PreModel, what::Symbol)
     what === :time && return !isnothing(pre.times)
-    what === :definition && return !(pre.definition isa EmptyDefinition)
+    what === :definition &&
+        return !(current_definition(pre.definition, pre) isa EmptyDefinition)
     what in (:state, :control, :variable, :dynamics, :objective, :time_dependence) &&
         return !isnothing(getfield(pre, what))
     return haskey(pre.extensions, what)
@@ -305,6 +306,14 @@ by `build`. By default, `d` itself; a definition type that can tell which of its
 obsolete adds a method.
 """
 current_definition(d::AbstractDefinition, pre) = d
+
+"""
+    inferred_time_dependence(d, pre)
+
+The time dependence of the pre-model `pre` known from its definition `d`, or `nothing`: used
+when `time_dependence!` was not called. By default, `nothing`.
+"""
+inferred_time_dependence(d::AbstractDefinition, pre) = nothing
 
 # ---------------------------------------------------------------------------------------
 # Setters

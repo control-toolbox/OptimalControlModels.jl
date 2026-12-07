@@ -492,7 +492,7 @@ end
 function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     nm = _names(pre)
     t = argument_name(nm, :time)
-    print(io, "Pre-model of an optimal control problem (", _td(pre.time_dependence), ")")
+    print(io, "Pre-model of an optimal control problem (", _td(time_dependence(pre)), ")")
     _times_line(io, pre.times, pre.time, pre.variable)
     _argument_line(io, "state", pre.state, true, t)
     _argument_line(io, "control", pre.control, true, t)

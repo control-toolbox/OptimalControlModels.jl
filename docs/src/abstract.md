@@ -149,8 +149,9 @@ end
 5. **Names** are those of the model, also when it was written with the functional API or
    elsewhere: `$a` is safe for a value of the user. Aliases are local to their block.
 6. **Time dependence.** When every function of the problem comes from a statement, it is
-   computed again. Otherwise, a statement with the time makes the problem non-autonomous,
-   and only `time_dependence!` makes it autonomous.
+   inferred. Otherwise, a statement with the time makes the problem non-autonomous, and
+   `time_dependence!` is needed as with the setters: a function given by hand may depend on
+   the time.
 
 A problem can thus be written in several steps:
 
