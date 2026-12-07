@@ -18,7 +18,7 @@ using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
 using ..Resolution: _fail, _time_name
-using ..Definitions: StatementDefinition, record!, _symbols!
+using ..Definitions: StatementDefinition, record!, _symbols!, _records
 
 export @def, @update, @update!
 
@@ -265,7 +265,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     # names are missing after a wrong declaration: the other statements would fail for it
     length(failures) == failed || _throw(failures)
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
-    tab = NameTable(pre)
+    tab = NameTable(pre, _names_of_times(pre, stmts))
     for s in stmts
         (s.role in (:invalid, :alias) || s.role in ORDER) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
@@ -282,6 +282,20 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     end
     _warn_undefined(declared)
     return pre
+end
+
+# the names in the declaration of the time, in this block or in a previous one
+function _names_of_times(pre::PreModel, stmts)
+    out = Set{Symbol}()
+    k = findfirst(s -> s.role === :time, stmts)
+    if !isnothing(k)
+        foreach(p -> _symbols!(out, p), stmts[k].parts)
+        return out
+    end
+    for r in _records(current_definition(pre.definition, pre))
+        r.item == (:time,) && _symbols!(out, r.expanded)
+    end
+    return out
 end
 
 # A name that is not one of the problem is one of the user, read when the function is

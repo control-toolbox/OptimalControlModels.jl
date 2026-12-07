@@ -48,9 +48,11 @@ struct NameTable
     times::Union{Nothing,Tuple{AbstractTimePoint,AbstractTimePoint}}
     "the initial and final times as they are written: a value, or a component of the variable"
     ends::Tuple{String,String}
+    "names of the user in the declaration of the time, as `T` in `t ∈ [0, T], time`"
+    given::Set{Symbol}
 end
 
-function NameTable(pre::PreModel)
+function NameTable(pre::PreModel, given::Set{Symbol}=Set{Symbol}())
     names = Dict{Symbol,Tuple{Symbol,Int}}()
     dims = Dict{Symbol,Int}()
     ta = pre.time       # read once: a Union field
@@ -78,7 +80,7 @@ function NameTable(pre::PreModel)
     reg = pre.times
     ts = isnothing(reg) ? nothing : (initial_point(reg), final_point(reg))
     ends = isnothing(ts) ? ("", "") : map(p -> _written(p, pre.variable), ts)
-    return NameTable(names, dims, ts, ends)
+    return NameTable(names, dims, ts, ends, given)
 end
 
 function _written(p, v)
@@ -282,10 +284,34 @@ function _instant(tab, c::Captured, s::Site)
     end
     isempty(_names_of_problem(tab, a)) || return :other
     t = _call(c.thunks[s.thunk], a)
-    t isa Real || return :other
-    is_fixed(p0) && _same_time(p0, t) && return :initial
-    is_fixed(pf) && _same_time(pf, t) && return :final
-    return :other
+    (t isa Real && !(t isa Bool)) || return :other
+    at = if is_fixed(p0) && _same_time(p0, t)
+        :initial
+    elseif is_fixed(pf) && _same_time(pf, t)
+        :final
+    else
+        return :other
+    end
+    # a variable that has this value by chance, as `t = 1.0` when the time is `s ∈ [0, 1]`
+    for n in sort!(collect(_values!(Set{Symbol}(), a)))
+        n in tab.given && continue
+        now = _time_name(tab)
+        _fail(
+            "`$(s.name)($(text(a)))`: `$n` is a variable outside the block, not in the declaration of the time `$now`";
+            suggestion="write `$now` for the current time, or `$(text(Expr(:$, a)))` for the $at time, $t",
+        )
+    end
+    return at
+end
+
+# the names of an expression, without those of functions nor `π`
+function _values!(out, e)
+    e isa Symbol && !(e in (:π, :pi)) && push!(out, e)
+    if e isa Expr && e.head !== :$
+        skip = e.head === :call && e.args[1] isa Symbol
+        foreach(a -> _values!(out, a), e.args[(1 + skip):end])
+    end
+    return out
 end
 
 # the registry holds the times converted to one float type

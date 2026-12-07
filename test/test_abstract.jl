@@ -913,6 +913,39 @@ end
     @test occursin("write `→`", only(e.issues).suggestion)
 end
 
+@testset "variables outside the block as times" begin
+    t, T = 1.0, 1
+    e = @thrown @def begin
+        s ∈ [0, 1], time
+        x ∈ R², state
+        x₁(t) ≤ 1
+        (x₁ + x₂)(t) ≤ 1
+        ẋ(s) == x(s)
+        x₁(1) → min
+    end
+    @test length(e.issues) == 2
+    for i in e.issues
+        @test occursin("`t` is a variable outside the block", i.reason)
+        @test occursin("`\$t` for the final time", i.suggestion)
+    end
+    # an alias, an interpolation, a name of the declaration, also in an update
+    ocp = @def begin
+        r = 1
+        s ∈ [0, T], time
+        x ∈ R², state
+        x₁(r) == 1, a
+        x₁($t) + x₂(2T - 1) ≤ 1, b
+        ẋ(s) == x(s)
+        x₁(sqrt(1)) → min
+    end
+    @test constraint_function(ocp, :a)([0.0, 0.0], [3.0, 4.0], nothing) == 3
+    @test constraint_function(ocp, :b)([0.0, 0.0], [3.0, 4.0], nothing) == 7
+    new = @update ocp x₂(T) ≤ 1, c
+    @test constraint_function(new, :c)([0.0, 0.0], [3.0, 4.0], nothing) == 4
+    @test (@thrown @update ocp x₂(t) ≤ 1, c) isa ParsingError
+    @test (@thrown @update ocp x₂(true) ≤ 1, c) isa ParsingError
+end
+
 @testset "wrong number of arguments of the macros" begin
     for (e, s) in (
         (@thrown @def ocp begin

@@ -191,7 +191,7 @@ The 315 assertions that do not pass:
 3. **A cost with any number of terms**, without added parentheses, with several integrals, and with a constant factor or divisor on each.
 4. **`ẋ₁(t) == …`, `q̇(t) == …`** for a component, and dynamics on any set of components, `∂(x[[1, 3]])(t) == …`.
 5. **`x₁₂` with a symbolic dimension, and `R²¹`**: the names of the components are those of the model, without a limit.
-6. **Fixed times by value**: after `t ∈ [t0, 1], time` with `t0 = 0`, both `x(t0)` and `x(0)` are the initial state. CTParser compares the text.
+6. **Fixed times by value**: after `t ∈ [t0, 1], time` with `t0 = 0`, both `x(t0)` and `x(0)` are the initial state. A variable that is not in the declaration of the time is not a time, even when it has the right value. CTParser compares the text.
 7. **Local names**: those of a comprehension, of an anonymous function or of a `let` hide the names of the problem, as in Julia.
 8. **`$a`** for a value of the user whose name is one of the problem.
 9. **Updates**: `@update`, `@update!` and the marks `replace` and `remove` (§8).
