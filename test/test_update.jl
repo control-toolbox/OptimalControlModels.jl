@@ -38,9 +38,16 @@ end
     ocp = base()
     @test definition(ocp) isa StatementDefinition && has_abstract_definition(ocp)
     @test items(ocp) == [
-        (:variable,), (:time,), (:state,), (:control,), (:constraint, :u_box),
-        (:constraint, :start), (:constraint, :boundary_1), (:constraint, :path_1),
-        (:dynamics,), (:objective,),
+        (:variable,),
+        (:time,),
+        (:state,),
+        (:control,),
+        (:constraint, :u_box),
+        (:constraint, :start),
+        (:constraint, :boundary_1),
+        (:constraint, :path_1),
+        (:dynamics,),
+        (:objective,),
     ]
     r = statements(ocp)[8]
     @test r.source == :(v(t)^2 + e ≤ 4) && r.expanded == :(v(t)^2 + u(t)^2 ≤ 4)
@@ -75,7 +82,7 @@ end
 end
 
 @testset "obsolete records" begin
-    f!(r, t, x, u, v) = (r[1] = x[2]; r[2] = u; nothing)
+    f!(r, t, x, u, v) = (r[1]=x[2]; r[2]=u; nothing)
     edits = [
         (:dynamics,) => pre -> dynamics!(pre, f!; replace=true),
         (:constraint, :u_box) => pre -> update_constraint!(pre, :u_box; ub=3),
@@ -92,8 +99,13 @@ end
     # names that changed, and times: the statements that use them
     pre = PreModel(base())
     control!(pre, 1, "w"; replace=true)
-    @test setdiff(items(base()), items(pre)) ==
-        [(:control,), (:constraint, :u_box), (:constraint, :path_1), (:dynamics,), (:objective,)]
+    @test setdiff(items(base()), items(pre)) == [
+        (:control,),
+        (:constraint, :u_box),
+        (:constraint, :path_1),
+        (:dynamics,),
+        (:objective,),
+    ]
     @test occursin("dx/dt = f(t, x(t), w(t), tf)", plain(pre))
     pre = PreModel(base())
     time!(pre; t0=1, indf=1, replace=true)
@@ -156,7 +168,8 @@ end
         x(0) == [0, 0, 0], start, replace
         x(tf) == [1, 1, 1], boundary_1, replace
     end
-    @test state_dimension(new) == 3 && isempty(OptimalControlModels.TestKit.check_conventions(new))
+    @test state_dimension(new) == 3 &&
+        isempty(OptimalControlModels.TestKit.check_conventions(new))
 end
 
 @testset "@update: names and values of the user" begin
@@ -203,7 +216,7 @@ end
     @test is_autonomous(@update timed c, remove)            # every formula is known
     # a function of the functional API: autonomous only if declared so
     pre = PreModel(ocp)
-    dynamics!(pre, (r, t, x, u, v) -> (r .= t; nothing); replace=true)
+    dynamics!(pre, (r, t, x, u, v) -> (r.=t; nothing); replace=true)
     time_dependence!(pre; autonomous=false, replace=true)
     @update! pre q(t) + v(t) ≤ 1
     @test !is_autonomous(build(pre))
@@ -222,7 +235,7 @@ end
         ẏ(s) == [b(s), 0]
         a(1) → max
     end
-    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0[1]; nothing), lb=0, ub=0)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, ub=0)
     ocp = build(pre)
     @test items(ocp) == [(:dynamics,), (:objective,)]
     s = plain(ocp)
@@ -258,7 +271,9 @@ end
     # a label that is also a name
     pre = PreModel(ocp)
     constraint!(pre, :control; ub=3, label=:u)
-    @test occursin("both a label and a name", thrown(() -> (@update! pre u, remove)).issues[1].reason)
+    @test occursin(
+        "both a label and a name", thrown(() -> (@update! pre u, remove)).issues[1].reason
+    )
 end
 
 end # module

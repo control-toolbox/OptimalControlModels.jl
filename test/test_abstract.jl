@@ -79,7 +79,7 @@ alloc_path(f, r, t, x, u, v) = @allocated f(r, t, x, u, v)
     @test (@inferred mayer(ocp)(big.(x̂), big.(ŷ), big(3.0))) isa BigFloat
     # extension arguments are accepted and ignored
     @test lagrange(ocp)(0.0, x̂, 5.0, 3.0, :p) == 12.5
-    @test occursin("u(t) ^ 2", sprint(show, lagrange(ocp)))
+    @test occursin("u(t)^2", sprint(show, lagrange(ocp)))
 end
 
 @testset "dynamics: at once, by component, by rows" begin

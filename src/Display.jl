@@ -107,7 +107,9 @@ variable: for a block displayed outside a model.
 """
 function default_names()
     nm = _names(nothing, nothing, nothing, nothing, nothing)
-    return DisplayNames(nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas)
+    return DisplayNames(
+        nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas
+    )
 end
 
 """

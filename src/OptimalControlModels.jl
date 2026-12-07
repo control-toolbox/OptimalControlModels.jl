@@ -158,9 +158,12 @@ dynamics_issues
 MayerTerm, LagrangeTerm, ObjectiveFunction, find_term, has_term,
 terms
 @compat public is_declared, declared_names, argument
-@compat public AbstractDefinition, EmptyDefinition, ExpressionDefinition, StatementDefinition,
-StatementRecord, statements, current_definition
-@compat public Constraints, Models, Editing, Syntax, Resolution, Definitions, Abstract, Display, TestKit
+@compat public AbstractDefinition,
+EmptyDefinition, ExpressionDefinition, StatementDefinition, StatementRecord, statements,
+current_definition
+@compat public Constraints,
+Models, Editing, Syntax, Resolution, Definitions, Abstract, Display,
+TestKit
 @compat public show_math,
 term_text,
 declaration_text,

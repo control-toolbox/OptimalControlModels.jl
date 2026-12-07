@@ -246,7 +246,6 @@ function _time_dependence!(pre::PreModel, timed::Bool)
     return nothing
 end
 
-
 # a statement with an error of syntax that was meant as a declaration
 function _may_declare(s::Statement)
     e = s.source

@@ -70,17 +70,27 @@ _copy(e::Expr) = copy(e)
 function Base.copy(r::StatementRecord)
     formulas = Dict{Symbol,Any}(k => _copy(e) for (k, e) in r.formulas)
     return StatementRecord(
-        r.item, _copy(r.source), _copy(r.expanded), r.line, formulas, r.timed, r.made, r.names, r.times
+        r.item,
+        _copy(r.source),
+        _copy(r.expanded),
+        r.line,
+        formulas,
+        r.timed,
+        r.made,
+        r.names,
+        r.times,
     )
 end
 Base.copy(d::StatementDefinition) = StatementDefinition(map(copy, d.records))
 
 # the items themselves are compared by the models
 _key(r::StatementRecord) = (r.item, r.expanded)
-Base.:(==)(a::StatementDefinition, b::StatementDefinition) =
-    map(_key, a.records) == map(_key, b.records)
-Base.hash(d::StatementDefinition, h::UInt) =
-    hash(map(_key, d.records), hash(:StatementDefinition, h))
+function Base.:(==)(a::StatementDefinition, b::StatementDefinition)
+    return map(_key, a.records) == map(_key, b.records)
+end
+function Base.hash(d::StatementDefinition, h::UInt)
+    return hash(map(_key, d.records), hash(:StatementDefinition, h))
+end
 
 # ---------------------------------------------------------------------------------------
 # Live and obsolete records
@@ -94,7 +104,7 @@ _current(::Val{:control}, pre) = pre.control
 _current(::Val{:variable}, pre) = pre.variable
 function _current(::Val{:time}, pre)
     ta = pre.time
-    return isnothing(ta) ? nothing : (name(ta), _end_times(pre)...)
+    return isnothing(ta) ? nothing : (name(ta), _end_times(pre))
 end
 _current(::Val{:dynamics}, pre) = pre.dynamics isa FullDynamics ? pre.dynamics : nothing
 function _current(::Val{:dynamics}, pre, rows)
