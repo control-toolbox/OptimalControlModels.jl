@@ -148,13 +148,17 @@ function _resolve!(r::Resolved, tab, range)
         elseif haskey(tab.names, s.name)
             r.selectors[k] = _selector!(r, tab, s)
         else
-            s.name in r.captured.undefined && push!(r.undefined, s.name)
+            s.name in r.captured.undefined && _is_value(s) && push!(r.undefined, s.name)
             _resolve!(r, tab, s.inner)
         end
         k = next
     end
     return nothing
 end
+
+# `a`, `x_2(t)` or `x_2(0)`, but not `g(x(t))` nor `g(x(t), u(t))`: a function is often
+# defined after the block
+_is_value(s::Site) = s.kind in (:bare, :member) || (s.kind === :call && !(s.arg isa Expr))
 
 # `(e)(a)` is the formula `e` at the time `a` only if a state or a control of `e` takes its
 # time from `a`, or if they are all at `a` already: otherwise `a` would be ignored, and
@@ -216,7 +220,7 @@ function _selector!(r::Resolved, tab, s::Site)
         if s.rowthunk > 0
             n = i == 0 ? tab.dims[what] : 1
             rg = _call(r.captured.thunks[s.rowthunk], s.row, n)
-            _checked_rows(rg, n, e)
+            _checked_rows(rg, n, e; empty=true)
         end
     end
     return i == 0 ? S() : Component{S,i}()
@@ -392,13 +396,14 @@ function reference(tab::NameTable, r::Resolved)
     return Reference(what, i == 0 ? nothing : i, n)
 end
 
-function _checked_rows(rg, n, e)
+# in a formula, `x[2:end](t)` can be empty
+function _checked_rows(rg, n, e; empty=false)
     if rg isa AbstractVector{Bool}
         length(rg) == n ||
             _fail("`$(text(e))`: a mask of length $(length(rg)) for $n components")
         rg = findall(rg)
     end
-    isempty(rg) && _fail("`$(text(e))` selects no component")
+    empty || !isempty(rg) || _fail("`$(text(e))` selects no component")
     all(i -> 1 ≤ i ≤ n, rg) || _fail("`$(text(e))` is outside the components 1:$n")
     return rg
 end
@@ -528,7 +533,7 @@ end
 end
 @inline function _write!(r, y, w)
     length(r) == length(y) || _length_error(length(r), length(y), w)
-    size(y, 1) == length(y) || _matrix_error(y, w)
+    y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, w)
     r .= y
     return nothing
 end

@@ -957,12 +957,8 @@ function _expand_macro(r::Reader, e)
     name = e.args[1]
     name isa GlobalRef && (name = name.name)
     shown = name === Symbol("@__dot__") ? "@." : string(name)
-    shown == "@." &&
-        _has_head(e, (:$,)) &&
-        _fail(
-            "`@.` removes the `\$` of what it contains";
-            suggestion="write the dots, or give the value another name outside the block",
-        )
+    # `@.` would remove the `$` of `$a`, and `a` can be a name of the problem
+    shown == "@." && (e = _keep_values(r, e))
     x = try
         macroexpand(r.mod, e)
     catch err
@@ -974,6 +970,11 @@ function _expand_macro(r::Reader, e)
     _has_head(x, (:inbounds, :loopinfo, :simdloop, :meta, :gc_preserve, :boundscheck)) &&
         _fail("the macro `$shown` is not understood in a formula"; suggestion="remove it")
     return x
+end
+_keep_values(r::Reader, e) = e
+function _keep_values(r::Reader, e::Expr)
+    e.head === :$ && return e.args[1] isa Symbol ? _prepare(r, e) : e
+    return Expr(e.head, (_keep_values(r, a) for a in e.args)...)
 end
 _has_head(e, heads) = false
 _has_head(e::Expr, heads) = e.head in heads || any(a -> _has_head(a, heads), e.args)
@@ -1214,6 +1215,7 @@ function _draft(r::Reader, e)
             "`$stmt` is an alias, not a statement";
             suggestion="write the statement itself: an alias stands for a part of a formula",
         )
+    stmt isa Expr && stmt.head === :-> && _check_relations(stmt)
     x = substitute(stmt, r.aliases)
     y = _expanded_derivative(r, stmt, x)
     expanded = isempty(marks) ? y : Expr(:tuple, y, marks...)
@@ -1506,6 +1508,7 @@ function _constraint(r::Reader, written, x, label, replace)
                 :inequality; name=:≥, parts=Any[cap(c), cap(b), cap(a)], label, replace
             )
         end
+        _check_relations(x)
         _fail(
             "`$(text(x))`: the two relations do not go together";
             suggestion="write `a ≤ e ≤ b` or `b ≥ e ≥ a`",
@@ -1545,10 +1548,12 @@ function _check_relations(x)
         "`$(text(x))` is not a constraint: a relation has no dot";
         suggestion="use `≤`, `≥` or `==`, which hold for each component",
     )
-    x.head === :comparison && _fail(
-        "`$(text(x))` is not a constraint: it has at most two relations, `≤` or `≥`";
-        suggestion="write several constraints",
-    )
+    x.head === :comparison &&
+        length(ops) > 2 &&
+        _fail(
+            "`$(text(x))` is not a constraint: it has at most two relations, `≤` or `≥`";
+            suggestion="write several constraints",
+        )
     return nothing
 end
 

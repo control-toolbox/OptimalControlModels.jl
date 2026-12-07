@@ -73,8 +73,9 @@ function. `$a` is the value of `a` when the block is run, even when `a` is also 
 the problem. It is a value: it cannot be a label, a name or a role. `$integral(f, 0, 1)` calls
 a function of the user that has a name of the syntax.
 
-A name that is neither one of the problem nor defined when the block is run gives a warning:
-it can be defined later, but is most often a misspelling, such as `x_2(t)` for `x₂(t)`.
+A name that is neither one of the problem nor defined when the block is run gives a warning
+when it is used as a value (`a`) or evaluated at a time: it is most often a misspelling, such
+as `x_2(t)` for `x₂(t)`. A function, as in `g(x(t), u(t))`, can be defined after the block.
 
 ```@example abstract
 u = 2.0

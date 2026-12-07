@@ -846,7 +846,8 @@ end
         # macros
         (@wrong(@not_a_macro(q(t)) ≤ 1), "`@not_a_macro` cannot be expanded", ""),
         (@wrong(@inbounds(x(t)[2]) ≤ 1), "`@inbounds` is not understood", "remove it"),
-        (@wrong((@. $(UserNames.scale) * x(t)) ≤ [1, 1]), "`@.` removes", "write the dots"),
+        (@wrong(0 < q(t) < 1), "not strict", "use `≤`"),
+        (@wrong(0 .≤ x(t) .≤ 1), "has no dot", "each component"),
     )
         @test e isa ParsingError
         e isa ParsingError || continue
@@ -862,6 +863,54 @@ end
     e = @thrown @def begin end
     @test e isa InconsistentModel && length(e.issues) == 4
     @test !any(i -> occursin("!", i.suggestion), e.issues)
+end
+
+@testset "what looks like a slip and is not" begin
+    # an empty slice, a generator, `$` in `@.`, also for a name of the problem
+    n, x = 1, 10.0
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R^n, state
+        u ∈ R, control
+        ẋ(t) == [x[2:end](t); u(t)]
+        (@. $x * x(t) + $n) ≤ 1, c
+        x(1) → min
+    end
+    @test dyn(ocp, 0.0, 2.0, 3.0, nothing) == [3]
+    @test constraint_function(ocp, :c)(0.0, 2.0, 3.0, nothing) == 21
+    # values of the user with the name of a derivative
+    q̇ = 3.0
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x = (q, w) ∈ R², state
+        ẋ(t) == (i * q(t) for i in 1:2)
+        w(0) == q̇, c
+        q(1) → min
+    end
+    @test dyn(ocp, 0.0, [2.0, 1.0], nothing, nothing) == [2, 4]
+    @test constraint_bounds(ocp, :c) == ([3.0], [3.0])
+    # an alias with the name of a derivative, when the dynamics is known
+    new = @update ocp begin
+        ẋ = w(t)^2
+        ẋ + q(t) ≤ 1, d
+    end
+    @test constraint_function(new, :d)(0.0, [2.0, 3.0], nothing, nothing) == 11
+    # rows that are missing, and a cost with `->` beside an alias
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ₁(t) == x₂(t)
+        x₁(1) → min
+    end
+    @test occursin("∂(x[i])(t)", only(e.issues).suggestion)
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        q = x₁
+        ẋ(t) == x(t)
+        q(1) -> min
+    end
+    @test occursin("write `→`", only(e.issues).suggestion)
 end
 
 @testset "wrong number of arguments of the macros" begin
@@ -888,6 +937,21 @@ end
         x₁(1) → min
     end
     @test (@test_logs (:warn, r"`x_2` is not a name of the problem") make()) isa Model
+    # a function can be defined after the block
+    function later()
+        ocp = @def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            u ∈ R, control
+            ẋ(t) == g(x(t), u(t))
+            h(x(1)) → min
+        end
+        g(x, u) = x + u
+        h(x) = 2x
+        return ocp
+    end
+    ocp = @test_logs later()
+    @test dyn(ocp, 0.0, 1.0, 2.0, nothing) == [3] && mayer(ocp)(0.0, 1.0, nothing) == 2
     # nothing for names that are defined, for local names, nor for those of the problem
     ocp = @test_logs @def begin
         t ∈ [0, 1], time

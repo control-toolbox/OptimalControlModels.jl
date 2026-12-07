@@ -141,7 +141,11 @@ const MISSING = Dict(
     "call objective!" => "add `… → min`",
 )
 function _in_statements(i::Issue)
-    suggestion = get(MISSING, i.suggestion, i.suggestion)
+    suggestion = if startswith(i.suggestion, "add pieces with dynamics!")
+        "add `∂(x[i])(t) == …` for each of them"
+    else
+        get(MISSING, i.suggestion, i.suggestion)
+    end
     return Issue(i.reason; suggestion, context=i.context)
 end
 
@@ -256,7 +260,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         s.role === role || continue
         _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
     end
-    _check_aliases!(failures, stmts, NameTable(pre))
+    _check_aliases!(failures, stmts, pre)
     # names are missing after a wrong declaration: the other statements would fail for it
     length(failures) == failed || _throw(failures)
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
@@ -290,8 +294,12 @@ end
 
 # An alias is replaced before the names are known: with a name of the problem, it would
 # hide it everywhere (`tf = 2`, written for `tf == 2`).
-function _check_aliases!(failures, stmts, tab::NameTable)
-    no_dynamics = !any(s -> s.role === :equation && !isnothing(s.derivative), stmts)
+function _check_aliases!(failures, stmts, pre::PreModel)
+    tab = NameTable(pre)
+    # `ẋ = …` is meant as the dynamics when nothing else is, or can be
+    is_dynamics(s) =
+        s.role === :invalid || (s.role === :equation && !isnothing(s.derivative))
+    no_dynamics = !is_declared(pre, :dynamics) && !any(is_dynamics, stmts)
     for s in stmts
         s.role === :alias || continue
         if no_dynamics && _is_state(tab, Syntax.undotted(s.name))
@@ -415,7 +423,7 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
         x = d.target.sites[1].name
         _fail("`$x` is not the state, nor one of its components")
     end
-    _check_derivatives(tab, s.parts[1].expr, s.parts[2].expr)
+    _check_derivatives(tab, s.parts[1], s.parts[2])
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
     e, b = _sides(tab, left, right, "==")
     v = _bound(b, "the value")
@@ -425,8 +433,9 @@ end
 # derivatives written in a way that is not that of the syntax
 function _check_derivatives(tab::NameTable, left, right)
     t = _time_name(tab)
-    for (e, side) in ((left, :left), (right, :right))
-        x = _derived_state(tab, e)
+    for (c, side) in ((left, :left), (right, :right))
+        e = c.expr
+        x = _derived_state(tab, c)
         isnothing(x) && continue
         # `ẋ(t)` for the state, `∂(q)(t)` for a component
         d = _is_state(tab, x) ? Unicode.normalize("$x\u0307") : "∂($x)"
@@ -440,11 +449,13 @@ function _check_derivatives(tab::NameTable, left, right)
     return nothing
 end
 
-# the state, or its component, derived in `ẋ`, `ẋ(t)`, `ẍ(t)`, `x'(t)`, `∂x(t)`
-function _derived_state(tab::NameTable, e)
+# the state, or its component, derived in `ẋ`, `ẋ(t)`, `ẍ(t)`, `x'(t)`, `∂x(t)`,
+# unless the user has a value with this name
+function _derived_state(tab::NameTable, c)
+    e = c.expr
     f = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
     x = if f isa Symbol
-        haskey(tab.names, f) ? nothing : Syntax.underived(f)
+        f in c.undefined && !haskey(tab.names, f) ? Syntax.underived(f) : nothing
     elseif f isa Expr && f.head === Symbol("'") && f !== e
         f.args[1]
     end
