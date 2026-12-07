@@ -118,7 +118,8 @@ lagrange(ocp)(0.0, 0.0, 3.0, nothing)
    `x(t0)` and `x(0)` are the initial state. A free time is recognised by its name. A
    variable of the user is a time only if it is in the declaration of the time; `$a` is
    always accepted. With `s ∈ [0, 1], time` and `t = 1.0` outside the block, `x(t)` is thus an
-   error, rather than the final state: write `x(s)`, `x(1)` or `x($t)`.
+   error, rather than the final state: write `x(s)`, `x(1)` or `x($t)`. After `time!(pre; …)`,
+   which is not a statement, write `x(1)` or `x($T)`.
 3. The control is evaluated at the time only: `u(t)`.
 4. `(e)(t)` is the formula `e` with its names evaluated at `t`: `(x₁^2 + u)(t)` is
    `x₁(t)^2 + u(t)`. Parentheses after a formula are thus never a product: write

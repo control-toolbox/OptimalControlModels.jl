@@ -926,7 +926,9 @@ end
     @test length(e.issues) == 2
     for i in e.issues
         @test occursin("`t` is a variable outside the block", i.reason)
-        @test occursin("`\$t` for the final time", i.suggestion)
+        @test occursin(
+            r"write `x₁\(s\)` for the current time, or `x₁\(\$t\)`", i.suggestion
+        )
     end
     # an alias, an interpolation, a name of the declaration, also in an update
     ocp = @def begin
@@ -944,6 +946,36 @@ end
     @test constraint_function(new, :c)([0.0, 0.0], [3.0, 4.0], nothing) == 4
     @test (@thrown @update ocp x₂(t) ≤ 1, c) isa ParsingError
     @test (@thrown @update ocp x₂(true) ≤ 1, c) isa ParsingError
+    # the last declaration holds, interpolated or not; keywords and types are not variables
+    ocp = @def begin
+        s ∈ [0, 2], time
+        s ∈ [0, $T], time, replace
+        x ∈ R², state
+        u ∈ R, control
+        x₁(T) + x₂(round(T; digits=2)) + x₁(zero(Float64)) ≤ 1, a
+        ẋ(s) == x(s)
+        x₁(1) → min
+    end
+    @test constraint_function(ocp, :a)([1.0, 0.0], [3.0, 4.0], nothing) == 8
+    # suggestions that can be followed
+    e = @thrown @update ocp u(t) ≤ 1
+    @test only(e.issues).suggestion == "write `u(s)`"
+    e = @thrown @update ocp ẋ(t) == x(s), replace
+    @test occursin("at the current time", only(e.issues).reason)
+    e = @thrown @update ocp (x₁(0) + x₂(0))(t) ≤ 1
+    @test occursin("write `*`", only(e.issues).suggestion)
+    # without `T` in the new declaration, `x₁(T)` could not be read again
+    @test OptimalControlModels.has_complete_definition(ocp)
+    new = @update ocp s ∈ [0, 1], time, replace
+    @test !OptimalControlModels.has_complete_definition(new)
+    @test constraint_function(new, :a)([1.0, 0.0], [3.0, 4.0], nothing) == 8
+    # the time of the functional API is not a statement
+    pre = PreModel()
+    time!(pre; t0=0, tf=T)
+    state!(pre, 2)
+    @test (@thrown @update! pre x₁(T) ≤ 1) isa ParsingError
+    @update! pre x₁($T) ≤ 1
+    @test length(constraint_labels(pre)) == 1
 end
 
 @testset "wrong number of arguments of the macros" begin

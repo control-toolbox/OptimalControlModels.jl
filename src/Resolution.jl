@@ -249,6 +249,10 @@ function _at(tab, c::Captured, s::Site, what)
             "write `$(s.name)($(_time_name(tab)))`"
         end,
     )
+    where === :outside && _fail(
+        "$written: `$(_outside(tab, s.arg))` is a variable outside the block, not in a statement that declares the time `$(_time_name(tab))`";
+        suggestion="write `$(s.name)($(_time_name(tab)))` for the current time, or `$(s.name)($(text(Expr(:$, s.arg))))` for the value",
+    )
     t0, tf = tab.ends
     return _fail(
         "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
@@ -268,7 +272,8 @@ function _time_name(tab)
     return :t
 end
 
-# the instant of a site: `:now`, `:initial`, `:final` or `:other`
+# the instant of a site: `:now`, `:initial`, `:final`, `:other`, or `:outside` for a variable
+# that has the value of an end time by chance, as `t = 1.0` when the time is `s ∈ [0, 1]`
 function _instant(tab, c::Captured, s::Site)
     isnothing(tab.times) &&
         _fail("the time is not declared"; suggestion="add `t ∈ [t0, tf], time`")
@@ -292,27 +297,22 @@ function _instant(tab, c::Captured, s::Site)
     else
         return :other
     end
-    # a variable that has this value by chance, as `t = 1.0` when the time is `s ∈ [0, 1]`
-    for n in sort!(collect(_values!(Set{Symbol}(), a)))
-        n in tab.given && continue
-        now = _time_name(tab)
-        _fail(
-            "`$(s.name)($(text(a)))`: `$n` is a variable outside the block, not in the declaration of the time `$now`";
-            suggestion="write `$now` for the current time, or `$(text(Expr(:$, a)))` for the $at time, $t",
-        )
-    end
-    return at
+    return isnothing(_outside(tab, a)) ? at : :outside
 end
 
-# the names of an expression, without those of functions nor `π`
-function _values!(out, e)
-    e isa Symbol && !(e in (:π, :pi)) && push!(out, e)
-    if e isa Expr && e.head !== :$
-        skip = e.head === :call && e.args[1] isa Symbol
-        foreach(a -> _values!(out, a), e.args[(1 + skip):end])
+# the first name of `a` that is a variable of the user and is not in the declaration of the
+# time; names of functions, and what Julia exports (`π`, `Float64`), are not variables
+function _outside(tab, a)
+    a isa Symbol && return a in tab.given || _is_exported(a) ? nothing : a
+    (a isa Expr && a.head !== :$) || return nothing
+    skip = a.head === :kw || (a.head === :call && a.args[1] isa Symbol)
+    for b in a.args[(1 + skip):end]
+        n = _outside(tab, b)
+        isnothing(n) || return n
     end
-    return out
+    return nothing
 end
+_is_exported(n::Symbol) = Base.isexported(Base, n) || Base.isexported(Core, n)
 
 # the registry holds the times converted to one float type
 function _same_time(p, t)
