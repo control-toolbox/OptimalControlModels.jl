@@ -296,7 +296,7 @@ function Base.:(==)(
     @nospecialize(a::NonlinearDeclaration), @nospecialize(b::NonlinearDeclaration)
 )
     fa, fb = getfield(a, :f), getfield(b, :f)
-    return getfield(a, :kind) === getfield(b, :kind) &&
+    return isequal(getfield(a, :kind), getfield(b, :kind)) &&
            (fa === fb || isequal(fa, fb)) &&
            isequal(getfield(a, :lb), getfield(b, :lb)) &&
            isequal(getfield(a, :ub), getfield(b, :ub))
@@ -385,6 +385,13 @@ function _vector(b, what, context)
     )
 end
 
+# A label (or kind name) given as a symbol or a string; empty names are rejected.
+function _label(x::Union{Symbol,AbstractString}, what="label")
+    s = Symbol(x)
+    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
+    return s
+end
+
 """
     check_bounds(lb, ub, context)
 
@@ -393,13 +400,6 @@ infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`, no `lb = 
 `ub = -Inf`, at least one finite bound; returns two vectors of floats, of the type of the
 values (promoted). A helper for the `declare` method of a kind.
 """
-# A label (or kind name) given as a symbol or a string; empty names are rejected.
-function _label(x::Union{Symbol,AbstractString}, what="label")
-    s = Symbol(x)
-    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
-    return s
-end
-
 function check_bounds(lb, ub, context)
     isnothing(lb) &&
         isnothing(ub) &&
