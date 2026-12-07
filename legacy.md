@@ -204,7 +204,7 @@ The 315 assertions that do not pass:
 | `@def … true`, `log=true` | The display of the model shows what was understood. | `ocp` |
 | `PRAGMA(…)` | A block declares a problem. | Code outside the block |
 | An alias with a name of the problem: `tf = 2` when `tf` is the variable | It hides the name everywhere, and is most likely a slip for `tf == 2`. | `tf == 2`, or another name for the alias |
-| An alias that ends with `operator` or `operators`: `a = b, operator` | These words are reserved there for a later extension. | `a = (b, $operator)`, or another name |
+| `operator` or `operators` after the expression of an alias: `a = b, operator` | These words are reserved there for a later extension. | `a = (b, $operator)`, or another name |
 
 ### Errors
 

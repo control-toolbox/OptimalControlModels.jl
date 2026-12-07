@@ -54,8 +54,10 @@ The order of the statements is free.
    (`w = x₂`, then `w(t)`, `ẇ(t)`) or for a formula, with its times (`D = drag(x₁(t))`,
    then `D`) or without (`e = x₁ + u`, then `e(t)`). It cannot have a name of the problem:
    `tf = 2` is an error when `tf` is the variable, and an equation is written `tf == 2`.
-6. **Reserved words.** `operator` and `operators` are reserved for a later extension at the
-   end of an alias: `a = b, operator` is an error. They are ordinary names elsewhere.
+6. **Reserved words.** `operator` and `operators` are reserved for a later extension after
+   the expression of an alias: `a = b, operator` is an error, and so is `a = (b, operator)`,
+   which is the same expression for Julia. Write `a = (b, $operator)` for a value defined
+   outside the block. They are ordinary names elsewhere.
 
 ## Names
 

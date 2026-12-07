@@ -590,13 +590,15 @@ end
         b = M, operators, replace
         (c, d) = M, operators
         c = (M, operator)
+        f = M, operator, remove
+        g = M, operator, label
         ẋ(t) == x(t)
     end
-    @test e isa ParsingError && length(e.issues) == 4
+    @test e isa ParsingError && length(e.issues) == 6
     @test all(occursin("reserved for a later extension", r) for r in reasons(e))
     @test occursin("`\$operator`", e.issues[1].suggestion)
     @test occursin("`\$operators`", e.issues[2].suggestion)
-    # ordinary names elsewhere: a value, a label, an element that is not the last one
+    # ordinary names elsewhere: a value, a label, the first element
     ocp = @def begin
         t ∈ [0, 1], time
         x ∈ R, state
