@@ -157,7 +157,7 @@ thrust ``u``, and the final altitude is maximised. The functions and the constan
 ordinary Julia, defined outside the block, and aliases shorten the formulas.
 
 ```@example tour
-Cd, β, Tmax, b, vmax, mf = 310, 500, 3.5, 2, 0.1, 0.6
+const Cd, β, Tmax, b, vmax, mf = 310, 500, 3.5, 2, 0.1, 0.6
 drag(r, v) = Cd * v^2 * exp(-β * (r - 1))
 
 goddard = @def begin

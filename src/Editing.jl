@@ -60,13 +60,16 @@ keeps the other bound, unless that bound is infinite (a one-sided constraint), i
 case it follows the new dimension.
 """
 function update_constraint!(pre::PreModel, label::Symbol; kw...)
+    return _update_constraint!(pre, label, Constraints.untyped(values(kw)))
+end
+function _update_constraint!(pre::PreModel, label::Symbol, kw::NamedTuple)
     context = "update_constraint!(pre, :$label)"
     _check_label(pre, label, context)
     d = pre.constraints[label]
     kind = declaration_kind(d)
     Constraints._check_keywords(kind, keys(kw), context; label=false)
     old = declaration_keywords(d)
-    new_kw = merge(old, values(kw))
+    new_kw = merge(Constraints.untyped(old), kw)
     # a one-sided bound left out follows the new dimension
     for (b, other) in ((:lb, :ub), (:ub, :lb))
         if haskey(kw, other) && !haskey(kw, b) && haskey(old, b) && all(isinf, old[b])
@@ -74,12 +77,12 @@ function update_constraint!(pre::PreModel, label::Symbol; kw...)
         end
     end
     new = try
-        declare(kind, pre; new_kw...)
+        declare(kind, pre; Constraints.untyped(new_kw)...)
     catch e
         e isa IncorrectArgument || rethrow()
         throw(IncorrectArgument(e.reason; suggestion=e.suggestion, context=context))
     end
-    pre.constraints[label] = new   # same key: position kept
+    PreModels._store!(pre.constraints, label, new)   # same key: position kept
     return nothing
 end
 

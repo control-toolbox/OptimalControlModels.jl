@@ -331,7 +331,7 @@ function build(pre::PreModel; warn::Bool=true)
         dyn,
         pre.objective,
         blocks,
-        _copy_declarations(pre.constraints),
+        PreModels._copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         def,
@@ -368,13 +368,6 @@ function _merges(b::BoxBlock)
 end
 _merges(ocp::Model) = [m for b in values(ocp.constraints) for m in _merges(b)]
 
-# Declarations are copied (bounds vectors included) when a model is built or reopened, so
-# that a model shares no mutable state with a pre-model (`copy` of a declaration has a
-# generic method, field by field).
-function _copy_declarations(ds::OrderedDict{Symbol,Any})
-    return OrderedDict{Symbol,Any}(k => copy(d) for (k, d) in ds)
-end
-
 """
 $(TYPEDSIGNATURES)
 
@@ -391,7 +384,7 @@ function PreModel(ocp::Model)
     pre.extensions = OrderedDict{Symbol,AbstractArgument}(pairs(ocp.extensions))
     pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
-    pre.constraints = _copy_declarations(ocp.constraint_declarations)
+    pre.constraints = PreModels._copy_declarations(ocp.constraint_declarations)
     pre.default_labels = copy(ocp.default_labels)
     pre.definition = ocp.definition
     # when it was inferred, it is inferred again after the next edit

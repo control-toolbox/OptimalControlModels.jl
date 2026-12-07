@@ -140,7 +140,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.Display` | `show` for pre-model and model |
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
 
-Dependencies: OrderedCollections, DocStringExtensions, Compat, Logging (standard library, for `TestKit`).
+Dependencies: OrderedCollections, DocStringExtensions, Compat, PrecompileTools (see `dev-note.md`, 2026-12-07), Logging (standard library, for `TestKit`).
 
 ## 9. Documentation
 

@@ -11,6 +11,7 @@ using ..Arguments
 using ..Dynamics
 using ..PreModels
 using ..Constraints
+using ..Constraints: untyped
 using ..Models
 using ..Editing
 using ..Syntax
@@ -672,8 +673,7 @@ end
 # returns the label; not specialised on `kw`, which holds a function of its own for each statement
 function _declare!(pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple))
     s.replace && return _redeclare!(pre, s, kind, kw)
-    constraint!(pre, kind; label=s.label, kw...)
-    return last(constraint_labels(pre))
+    return Constraints._constraint!(pre, kind, s.label, untyped(kw))
 end
 
 function _redeclare!(
@@ -687,25 +687,11 @@ function _redeclare!(
     old = constraint(pre, l)
     if !isnothing(old) && kind_symbol(declaration_kind(old)) !== kind
         remove_constraint!(pre, l)
-        constraint!(pre, kind; label=l, kw...)
+        Constraints._constraint!(pre, kind, l, untyped(kw))
     else
-        update_constraint!(pre, l; kw...)       # the position is kept
+        Editing._update_constraint!(pre, l, untyped(kw))       # the position is kept
     end
     return l
-end
-
-# What does not depend on the statements is compiled with the package.
-precompile(statement_code, (Expr, Module, LineNumberNode))
-precompile(
-    Syntax.bind, (Vector{Statement}, Core.SimpleVector, Vector{Symbol}, Core.SimpleVector)
-)
-precompile(define, (Vector{Statement},))
-precompile(apply!, (PreModel, Vector{Statement}))
-precompile(NameTable, (PreModel,))
-precompile(resolve, (NameTable, Captured))
-precompile(reference, (NameTable, Resolved))
-for role in (ORDER..., :equation, :inequality, :objective)
-    precompile(apply_statement!, (Val{role}, PreModel, Statement, NameTable))
 end
 
 end # module

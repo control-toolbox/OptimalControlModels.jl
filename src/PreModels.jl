@@ -440,6 +440,20 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
     return nothing
 end
 
+# Declarations are copied (bounds vectors included) when a pre-model is copied, and when a
+# model is built or reopened, so that they share no mutable state (`copy` of a declaration
+# has a generic method, field by field).
+function _copy_declarations(ds::OrderedDict{Symbol,Any})
+    new = OrderedDict{Symbol,Any}()
+    for k in keys(ds)
+        _store!(new, k, copy(ds[k]))
+    end
+    return new
+end
+
+# the type of a declaration, one for each function, is hidden from the caller
+_store!(ds, k::Symbol, @nospecialize(d)) = (ds[k]=d; nothing)
+
 """
 $(TYPEDSIGNATURES)
 
@@ -458,7 +472,7 @@ function Base.copy(pre::PreModel)
         copy(pre.extensions),
         isnothing(d) ? nothing : copy(d),
         pre.objective,
-        OrderedDict{Symbol,Any}(k => copy(c) for (k, c) in pre.constraints),
+        _copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         pre.definition,

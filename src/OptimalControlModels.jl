@@ -28,6 +28,7 @@ include("Definitions.jl")
 include("Abstract.jl")
 include("Display.jl")
 include("TestKit.jl")
+include("Workload.jl")
 
 using .Basics
 using .Basics: map_functions
