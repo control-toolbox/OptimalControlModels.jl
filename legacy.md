@@ -144,4 +144,4 @@ The text of the messages, of the warnings and of the display also differs.
 11. **A package that reads models can refuse what it does not handle**: `check_supported` lists the members of a model outside its scope, extensions included.
 12. **All the callbacks can be transformed at once**, with `map_functions`.
 13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
-14. **Dynamics on any set of rows**: `dynamics!(pre, [1, 3], f!)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.
+14. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.

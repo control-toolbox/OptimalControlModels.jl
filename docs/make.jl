@@ -85,6 +85,7 @@ makedocs(;
         "Editing models" => "editing.md",
         "Reading a model" => "reading.md",
         "Specification" => "spec.md",
+        "Abstract syntax" => "abstract.md",
         "Developer guide" => "developer.md",
         "API reference" => "api.md",
     ],

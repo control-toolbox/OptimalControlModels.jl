@@ -81,7 +81,7 @@ end
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1:2, lb=0)          # 1 bound, 2 comps
     @test_throws IncorrectArgument constraint!(pre, :state; rg=4, lb=0)            # outside
     @test_throws IncorrectArgument constraint!(pre, :state; rg=2:1, lb=0)          # empty
-    @test_throws IncorrectArgument constraint!(pre, :state; rg=[1, 1], lb=[0, 0])  # not a range
+    @test_throws IncorrectArgument constraint!(pre, :state; rg=[1, 1], lb=[0, 0])  # repeated
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1)                  # no bound
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=2, ub=1)      # lb > ub
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=NaN)

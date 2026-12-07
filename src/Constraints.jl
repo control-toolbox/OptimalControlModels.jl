@@ -319,6 +319,12 @@ function Base.copy(d::AbstractConstraintDeclaration)
     return typeof(d)(fs...)
 end
 
+# the same for the built-in declarations, written out: the generic method is compiled
+# again for each function, which takes about 0.1 s
+function Base.copy(d::NonlinearDeclaration)
+    return NonlinearDeclaration(d.kind, d.f, copy(d.lb), copy(d.ub))
+end
+
 """
     declaration_keywords(d)
 
@@ -444,9 +450,12 @@ end
 
 function _range(rg, n, context)
     r = rg isa Integer ? (Int(rg):Int(rg)) : rg
-    r isa OrdinalRange{<:Integer} || throw(
-        IncorrectArgument("rg must be an integer or a range of integers"; context=context),
+    r isa AbstractVector{<:Integer} || throw(
+        IncorrectArgument(
+            "rg must be an integer, a range or a vector of integers"; context=context
+        ),
     )
+    r isa OrdinalRange || (r = collect(Int, r))     # not shared with the caller
     isempty(r) && throw(IncorrectArgument("empty range rg"; context=context))
     (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
         throw(IncorrectArgument("range $r is outside 1:$n"; context=context))

@@ -1,0 +1,755 @@
+# Abstract syntax: `@def`. Each block is compared with functions written by hand.
+module TestAbstract
+
+using Test
+using OptimalControlModels
+using OptimalControlModels: Abstract, Syntax, TestKit
+
+# the values of the functions of a problem at given points
+function path(f!, n, t, x, u, v)
+    r = fill(NaN, n)
+    f!(r, t, x, u, v)
+    return r
+end
+con(ocp, label, args...) = vcat(constraint_function(ocp, label)(args...))
+dyn(ocp, t, x, u, v) = path(dynamics(ocp), state_dimension(ocp), t, x, u, v)
+function kind(ocp, l)
+    return only(
+        k for k in constraint_kinds(ocp) if
+        l in reduce(vcat, row_labels(constraint_block(ocp, k)))
+    )
+end
+
+# the exception thrown by a block: `@def` throws at run time, not at expansion
+macro thrown(e)
+    return quote
+        try
+            $(esc(e))
+            nothing
+        catch err
+            err
+        end
+    end
+end
+constraint_range(ocp) = OptimalControlModels.constraint_range(constraint(ocp, :b1), 3)
+macro statements(e)
+    return esc(Syntax.statement_code(e, __module__, __source__))
+end
+thrown(f) =
+    try
+        f()
+        nothing
+    catch e
+        e
+    end
+reasons(e) = map(i -> i.reason, e.issues)
+
+const x̂ = [1.0, 2.0]
+const ŷ = [3.0, 4.0]
+alloc_path(f, r, t, x, u, v) = @allocated f(r, t, x, u, v)
+
+@testset "a problem with everything" begin
+    ocp = @def begin
+        tf ∈ R, variable
+        t ∈ [0, tf], time
+        x = (q, v) ∈ R², state
+        u ∈ R, control
+        tf ≥ 0.5
+        -1 ≤ u(t) ≤ 1, u_box
+        q(0) == -1, start
+        x(tf) == [0, 1], (2)
+        v(t)^2 + (u^2)(t) ≤ 4
+        1 ≤ x₂(t)
+        ẋ(t) == [v(t), u(t)]
+        tf + 0.5∫(u(t)^2) → min
+    end
+    @test ocp isa Model
+    @test is_autonomous(ocp)
+    @test state_components(ocp) == ["q", "v"]
+    @test initial_time(ocp) == 0 && final_time_index(ocp) == 1
+    @test dyn(ocp, 0.0, x̂, 5.0, 3.0) == [2, 5]
+    @test lagrange(ocp)(0.0, x̂, 5.0, 3.0) == 12.5
+    @test mayer(ocp)(x̂, ŷ, 3.0) == 3
+    @test criterion(ocp) === :min
+    @test kind(ocp, :u_box) === :control
+    @test kind(ocp, :start) === kind(ocp, :eq2) === :boundary
+    @test constraint_bounds(ocp, :eq2) == ([0, 1], [0, 1])
+    @test con(ocp, :eq2, x̂, ŷ, 3.0) == ŷ
+    @test con(ocp, :start, x̂, ŷ, 3.0) == [1]
+    @test con(ocp, :path_1, 0.0, x̂, 5.0, 3.0) == [29]
+    @test constraint_bounds(ocp, :path_1) == ([-Inf], [4])
+    @test constraint_bounds(ocp, :state_1) == ([1], [Inf])
+    @test component_indices(constraint_block(ocp, :state)) == [2]
+    # no allocation, inferred, any number type
+    r = zeros(2)
+    f! = dynamics(ocp)
+    alloc_path(f!, r, 0.0, x̂, 5.0, 3.0)
+    @test alloc_path(f!, r, 0.0, x̂, 5.0, 3.0) == 0
+    @test (@inferred lagrange(ocp)(0.0f0, Float32[1, 2], 5.0f0, 3.0f0)) isa Float64   # 0.5
+    @test (@inferred mayer(ocp)(big.(x̂), big.(ŷ), big(3.0))) isa BigFloat
+    # extension arguments are accepted and ignored
+    @test lagrange(ocp)(0.0, x̂, 5.0, 3.0, :p) == 12.5
+    @test occursin("u(t) ^ 2", sprint(show, lagrange(ocp)))
+end
+
+@testset "dynamics: at once, by component, by rows" begin
+    models = [
+        (@def begin
+            t ∈ [0, 1], time
+            x ∈ R³, state
+            u ∈ R, control
+            ẋ(t) == [x₂(t), x3(t), u(t)]
+            ∫(u(t)^2) → min
+        end),
+        (@def begin
+            t ∈ [0, 1], time
+            x = (a, b, c) ∈ R^3, state
+            u ∈ R, control
+            ∂(a)(t) == b(t)
+            ḃ(t) == c(t)
+            derivative(x₃)(t) == u(t)
+            ∫(u(t)^2) → min
+        end),
+        (@def begin
+            t ∈ [0, 1], time
+            x ∈ R³, state
+            u ∈ R, control
+            ∂(x[1:2:3])(t) == [x₂(t), u(t)]
+            ẋ[2](t) == x[end](t)
+            ∫(u(t)^2) → min
+        end),
+        (@def begin
+            t ∈ [0, 1], time
+            x ∈ R³, state
+            u ∈ R, control
+            ∂(x[[3, 1]])(t) == [u(t), x₂(t)]
+            ẋ₂(t) == x₃(t)
+            ∫(u(t)^2) → min
+        end),
+        (@def begin
+            t ∈ [0, 1], time
+            x ∈ R³, state
+            u ∈ R, control
+            ∂(x[1:2])(t) == x[2:3](t)
+            ∂(x[3:end])(t) == [u(t)]
+            ∫(u(t)^2) → min
+        end),
+    ]
+    for ocp in models
+        @test dyn(ocp, 0.0, [1.0, 2.0, 3.0], 4.0, nothing) == [2, 3, 4]
+        r, x = zeros(3), [1.0, 2.0, 3.0]
+        alloc_path(dynamics(ocp), r, 0.0, x, 4.0, nothing)
+        @test alloc_path(dynamics(ocp), r, 0.0, x, 4.0, nothing) == 0
+    end
+end
+
+@testset "dimension 1, no control" begin
+    ocp = @def begin
+        s ∈ [0, 1], time
+        y ∈ R, state
+        ẏ(s) == -y(s) + s
+        y(0) == 1
+        y₁(s) ≤ 2
+        y(1)^2 → max
+    end
+    @test !has_control(ocp) && is_nonautonomous(ocp)
+    @test time_name(ocp) == "s"
+    @test dyn(ocp, 3.0, 2.0, nothing, nothing) == [1]
+    @test mayer(ocp)(1.0, 3.0, nothing) == 9
+    @test criterion(ocp) === :max
+    @test kind(ocp, :state_1) === :state
+end
+
+@testset "names" begin
+    # a component hides the automatic name; x42 is a name of the user
+    x42 = 10.0
+    n = 12
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R^n, state
+        ẋ(t) == x42 * x(t)
+        x₁₂(1) + x11(1) + x42 → min
+    end
+    @test dyn(ocp, 0.0, ones(12), nothing, nothing) == fill(10, 12)
+    @test mayer(ocp)(ones(12), collect(1.0:12), nothing) == 33
+    # local names hide those of the problem; `$` gives the value of the user
+    u = 7.0
+    t = 5.0
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [sum(x[i](t) * u for i in 1:2, u in 1:2), $u * u(t) + $t]
+        sum(abs2, x(1)) + let u = 2
+            u^2
+        end → min
+        maximum(map(u -> u^2, x(t))) ≤ 3
+    end
+    @test is_autonomous(ocp)
+    @test dyn(ocp, 0.0, x̂, 2.0, nothing) == [9, 19]
+    @test mayer(ocp)(x̂, ŷ, nothing) == 29
+    @test con(ocp, :path_1, 0.0, x̂, 2.0, nothing) == [4]
+end
+
+@testset "forms of Julia in formulas" begin
+    f(x; a=1) = a * x
+    a, i, t0, s = 3.0, 1, 0, (b=5.0,)
+    ocp = @def begin
+        v ∈ R², variable
+        r ∈ [0, v[end]], time
+        x ∈ R², state
+        w = r
+        ẋ(w) == [f(x₁(r); a), f(x₂(r); (; a=v₁)...)]
+        x($t0) == [0, 0]
+        x[$i](r) ≤ 1, box
+        ((y, p=v₁; q=x₂(r)) -> p * y + q)(x₁(r)) ≤ 1, c1
+        (; a, s.b).b + x₁(r) ≤ 1, c2
+        (x[1]^2 + x[end])(r) ≤ 1, c3
+        x₁(v[2]) + x₁(v[i + 1]) → min
+    end
+    @test dyn(ocp, 0.0, x̂, nothing, ŷ) == [3, 6]
+    @test kind(ocp, :box) === :state
+    @test con(ocp, :c1, 0.0, x̂, nothing, ŷ) == [5]
+    @test con(ocp, :c2, 0.0, x̂, nothing, ŷ) == [6]
+    @test con(ocp, :c3, 0.0, x̂, nothing, ŷ) == [3]
+    @test mayer(ocp)(x̂, ŷ, ŷ) == 6
+    # every local name below is also a name of the problem: `u`, `q`, `p`
+    g(z) = z -> 2z
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x = (q, p) ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [p(t), u(t)]
+        q(1) → min
+        sum(u * p(t) for u in 1:3 if u > 1) ≤ 1, filtered
+        sum(u * q for u in 1:2 for q in 1:u) + u(t) ≤ 1, nested
+        sum([u + q for (u, q) in zip(1:2, 3:4)]) + u(t) ≤ 1, pairs
+        sum(Float64[u for u in 1:2]) + u(t) ≤ 1, typed
+        map(((u, q)::Tuple, p...) -> u + q, [(1, 2)])[1] + u(t) ≤ 1, pattern
+        (u(t) + 1)::Float64 ≤ 1, asserted
+        (
+            begin
+                u = q(t)
+                (p, q) = (u, 2)
+                u + p + q
+            end
+        ) ≤ 1, assigned
+        (
+            let u, q = 4
+                u = 3
+                u * q
+            end
+        ) + u(t) ≤ 1, declared
+        (u(t) > 0 && p(t) > 0 ? p(t) : -1) ≤ 1, conditional
+        (g(1) ∘ abs)(q(t)) ≤ 1, composed
+        (:a === :a) * u(t) ≤ 1, quoted
+        (
+            begin
+                ∫(u(t))
+            end
+        ) + x₂(0) → min, replace
+    end
+    for (l, v) in (
+        :filtered => 10,
+        :nested => 12,
+        :pairs => 15,
+        :typed => 8,
+        :pattern => 8,
+        :asserted => 6,
+        :assigned => 4,
+        :declared => 17,
+        :conditional => 2,
+        :composed => 2,
+        :quoted => 5,
+    )
+        @test con(ocp, l, 0.0, x̂, 5.0, nothing) == [v]
+    end
+    @test mayer(ocp)(x̂, ŷ, nothing) == 2
+    # the same block for any dimension, 1 included
+    function chain(n)
+        return @def begin
+            t ∈ [0, 1], time
+            x ∈ R^n, state
+            v ∈ R^n, variable
+            ẋ(t) == -x[1:n](t) + v[1:n]
+            x[1:n](0) == ones(n), start
+            x[end](t)^2 ≤ 1
+            x[[true; falses(n - 1)]](1) == 0, mask
+            x[1](1) + v[n] → min
+        end
+    end
+    for n in 1:2
+        z = n == 1 ? 2.0 : [2.0, 2.0]
+        ocp = chain(n)
+        @test dyn(ocp, 0.0, z, nothing, 3z) == fill(4, n)
+        @test con(ocp, :start, z, z, z) == fill(2, n)
+        @test con(ocp, :mask, z, z, z) == [2]
+        @test mayer(ocp)(z, z, z) == 4
+    end
+end
+
+@testset "scope of the user" begin
+    # names and functions local to a function; a later change of a value is seen, `$` not
+    function problem(a)
+        g(x, u) = a * x + u
+        return @def begin
+            t ∈ [0, a], time
+            x ∈ R, state
+            u ∈ R, control
+            ẋ(t) == g(x(t), u(t))
+            x(a) → min
+        end
+    end
+    @test dyn(problem(2.0), 0.0, 3.0, 1.0, nothing) == [7]
+    @test final_time(problem(3)) == 3
+    # times by value
+    t0, T = 0, 2.0
+    ocp = @def begin
+        t ∈ [t0, T], time
+        x ∈ R, state
+        ẋ(t) == x(t)
+        x(0) == 1
+        x(2) + x(T) + x(t0 + 2) → min
+    end
+    @test mayer(ocp)(1.0, 5.0, nothing) == 15
+    # a module that only imports the macro
+    m = Module()
+    Core.eval(m, :(using OptimalControlModels: @def))
+    Core.eval(m, :(Any = 1; Symbol = 2))
+    ocp = Core.eval(m, :(@def begin
+        t ∈ [0, 1], time
+        x = (a, b) ∈ R², state
+        ẋ(t) == [b(t), a(t)]
+        a(1) → min
+    end))
+    @test ocp isa Model
+end
+
+@testset "aliases and macros" begin
+    ocp = @def begin
+        x = (q, p) ∈ R², state
+        t ∈ [0, 1], time
+        u ∈ R, control
+        k = 2
+        e = k * q(t) + u(t)
+        w = x₂
+        ẇ(t) == e
+        ∂(q)(t) == @. w(t) + 1
+        w(0) == 0
+        sum(e for i in 1:2) ≤ 1, c
+        ∫(e^2) → min
+    end
+    @test dyn(ocp, 0.0, x̂, 5.0, nothing) == [3, 7]
+    @test lagrange(ocp)(0.0, x̂, 5.0, nothing) == 49
+    @test con(ocp, :c, 0.0, x̂, 5.0, nothing) == [14]
+    @test con(ocp, :boundary_1, x̂, ŷ, nothing) == [2]
+    # in any order, and from each other; a value of the user with the name is not read
+    c = 7
+    ocp = @def begin
+        ẋ(t) == [a, b]
+        a = c + x₁(t)
+        b = a + c
+        c = 3
+        t ∈ [0, 1], time
+        x ∈ R², state
+        x₁(1) → min
+    end
+    @test dyn(ocp, 0.0, x̂, nothing, nothing) == [4, 7]
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        a = b + 1
+        b = a
+        ẋ(t) == [a, b]
+    end
+    @test all(contains("defined from itself"), reasons(e))
+    # a local name never takes the place of a name of an alias
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x = (q, p) ∈ R², state
+        a = q(t)
+        ẋ(t) == [p(t), sum(a for q in 1:2)]
+        q(1) → min
+    end
+    @test occursin("local name", only(reasons(e)))
+end
+
+@testset "cost" begin
+    f(e) = e
+    ocp = @def begin
+        v = (tf, λ) ∈ R², variable
+        t ∈ [0, tf], time
+        x ∈ R, state
+        u ∈ R, control
+        ẋ(t) == u(t)
+        (tf - 1) + x(tf) - (λ * ∫(u(t)^2) / 2 - ∫(t * x(t))) + 1 → min
+    end
+    @test !is_autonomous(ocp)
+    @test mayer(ocp)(1.0, 2.0, [5.0, 6.0]) == 7
+    @test lagrange(ocp)(3.0, 2.0, 4.0, [5.0, 6.0]) == -6 * 16 / 2 + 3 * 2
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        ẋ(t) == x(t)
+        -integral(x(t)) => max
+    end
+    @test !has_mayer_cost(ocp) && lagrange(ocp)(0.0, 2.0, nothing, nothing) == -2
+end
+
+@testset "constraints: kinds" begin
+    lo = [0, 1]
+    ocp = @def begin
+        v = (a, b) ∈ R², variable
+        t ∈ [0, 1], time
+        x ∈ R³, state
+        u ∈ R², control
+        ẋ(t) == [u₁(t), u₂(t), a]
+        x₁(1) → min
+        x[[3, 1]](t) ≥ lo, b1
+        lo ≤ u(t) ≤ [2, 3], b2
+        a ≤ 1, b3
+        v[2:2] ≥ [1], b4
+        a + b ≤ 1, n1
+        x[1:2](0) - x[2:3](1) == lo, n2
+        u(t) + lo ≥ [0, 0], n3
+        [x₁(t), a] ≤ [1, 2], n4
+        2 ≥ x₁(0)^2 ≥ 1, n5
+        x₁(t) * t ≤ 1, n6
+    end
+    ks = [
+        :b1 => :state,
+        :b2 => :control,
+        :b3 => :variable,
+        :b4 => :variable,
+        :n1 => :boundary,
+        :n2 => :boundary,
+        :n3 => :path,
+        :n4 => :path,
+        :n5 => :boundary,
+        :n6 => :path,
+    ]
+    @test constraint_labels(ocp) == first.(ks)
+    @test all(kind(ocp, l) === k for (l, k) in ks)
+    @test constraint_range(ocp) == [3, 1]
+    @test con(ocp, :b1, 0.0, [7.0, 8, 9], x̂, ŷ) == [9, 7]
+    @test constraint_bounds(ocp, :n5) == ([1], [2])
+    @test con(ocp, :n2, [1.0, 2, 3], [4.0, 5, 6], x̂) == [-4, -4]
+    @test con(ocp, :n4, 0.0, [9.0, 2, 3], x̂, ŷ) == [9, 3]
+    @test is_nonautonomous(ocp)
+end
+
+# a valid beginning, so that one statement at a time is wrong
+macro wrong(e)
+    b = quote
+        v = (tf, λ) ∈ R², variable
+        t ∈ [0, tf], time
+        x = (q, p) ∈ R², state
+        u ∈ R, control
+        $e
+    end
+    return esc(:(TestAbstract.@thrown OptimalControlModels.@def $b))
+end
+
+@testset "errors" begin
+    cases = [
+        "without a time" => @wrong(ẋ(t) == [p, u(t)]),
+        "evaluated at the time `t` only" => @wrong(u(0) == 1),
+        "at the initial time or at the final time" => @wrong(q(0.5) == 1),
+        "at the initial time or at the final time" => @wrong(q(tf / 2) == 1),
+        "at the initial time or at the final time" => @wrong(sum(q(s) for s in 0:1) == 1),
+        "outside the components" => @wrong(x[3](0) == 0),
+        "selects no component" => @wrong(x[2:1](0) == 0),
+        "a mask of length 1" => @wrong(x[[true]](0) == 0),
+        "`y` is not the state" => @wrong(ẏ(t) == x(t)),
+        "several expressions" => @wrong(begin
+            q(0)
+            +∫(u(t))
+        end → min),
+        "not a set of components" => @wrong(x[1.5](0) == 0),
+        "the derivative is that of the state" => @wrong(∂(q + p)(t) == 0),
+        "`f(a)` is not understood as a local name" => @wrong((
+            let f(a) = a
+                f(1)
+            end
+        ) ≤ 1),
+        "a function cannot be defined" => @wrong((f(a) = a; f(q(t))) ≤ 1),
+        "not a bound of the time" => @wrong((t ∈ [0, 2tf], time, replace)),
+        "not a label nor the name" => @wrong(("a", remove)),
+        "both sides" => @wrong(q(t) ≤ u(t)),
+        "no name of the problem" => @wrong(1 ≤ 2),
+        "mixes" => @wrong(q(0) + q(t) ≤ 1),
+        "mixes" => @wrong(q(0) + t ≤ 1),
+        "time only" => @wrong(t ≤ 1),
+        "length 2" => @wrong(x(0) == 0),
+        "length 2" => @wrong(x(t) ≤ 0),
+        "length 3" => @wrong(ẋ(t) == [1, 2, 3]),
+        "length 2" => @wrong(∂(q)(t) == x(t)),
+        "initial or final" => @wrong(ẋ(t) == x(0)),
+        "cannot have a label" => @wrong((ẋ(t) == x(t), dyn)),
+        "cannot have a label" => @wrong((∂(x)(t) == x(t), dyn)),
+        "cannot have a label" => @wrong((q(0) → min, cost)),
+        "not the derivative" => @wrong(∂(u)(t) == 1),
+        "not the derivative" => @wrong(∂(x)(0) == x(0)),
+        "left-hand side" => @wrong(∂(q)(t) ≤ 1),
+        "defines an alias" => @wrong(ẋ(t) = x(t)),
+        "does not depend on the time" => @wrong(λ(t) ≤ 1),
+        "outside an integral" => @wrong(q(t) → min),
+        "outside an integral" => @wrong(t + ∫(q(t)) → min),
+        "initial or final" => @wrong(∫(q(0)) → min),
+        "not constant" => @wrong(q(tf) * ∫(u(t)) → min),
+        "not constant" => @wrong(t * ∫(u(t)) → min),
+        "not a scalar" => @wrong([1, 2] → min),
+        "product of integrals" => @wrong(∫(u(t)) * ∫(u(t)) → min),
+        "inside an integral" => @wrong(∫(∫(u(t))) → min),
+        "only be a term of the cost" => @wrong(∫(u(t)) ≤ 1),
+        "only be a term of the cost" => @wrong(sqrt(∫(u(t))) → min),
+        "`min` or `max`" => @wrong(q(0) → inf),
+        "not a constraint" => @wrong(q(t) < 1),
+        "do not go together" => @wrong(0 ≤ q(t) ≥ 1),
+        "depends on the problem" => @wrong(λ ≤ q(t) ≤ 1),
+        "cannot be evaluated: UndefVarError" => @wrong(q(t) ≤ not_defined),
+        "not understood" => @wrong(q(t)),
+        "not a label" => @wrong((q(t) ≤ 1, "a")),
+        "too many words" => @wrong((q(t) ≤ 1, a, b)),
+        "given by its label" => @wrong((q(t) ≤ 1, replace)),
+        "parameters" => @wrong((m ∈ R, parameter)),
+        "unknown role" => @wrong((m ∈ R, stat)),
+        "role is missing" => @wrong(m ∈ R),
+        "an assignment is not a value" => @wrong(q(t) + (a = 1) ≤ 1),
+        "form of Julia" => @wrong((
+            while true
+            end
+        ) ≤ 1),
+    ]
+    for (part, e) in cases
+        @test e isa ParsingError
+        e isa ParsingError || continue
+        @test length(e.issues) == 1
+        @test occursin(part, e.issues[1].reason)
+        @test occursin("test_abstract.jl", e.issues[1].context)
+    end
+end
+
+@testset "replace and remove in a block" begin
+    pre = PreModel()
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=0; nothing), ub=1, label=:c)
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=0; nothing), ub=1, label=:d)
+    stmts = @statements begin
+        c, remove
+        t ∈ [0, 1], time
+        x ∈ R, state
+        x(0) == 2, d, replace
+    end
+    Abstract.apply!(pre, stmts)
+    @test constraint_labels(pre) == [:d] && constraint(pre, :d).lb == [2]
+    Abstract.apply!(pre, @statements((x(t) ≤ 3, d, replace)))       # another kind
+    @test OptimalControlModels.declaration_kind(constraint(pre, :d)) isa
+        OptimalControlModels.StateBox
+    Abstract.apply!(pre, @statements begin
+        u ∈ R, control
+        w ∈ R, variable
+    end)
+    Abstract.apply!(pre, @statements((u, remove)))
+    Abstract.apply!(pre, @statements((w, remove)))
+    @test isnothing(control(pre)) && isnothing(variable(pre))
+    @test thrown(() -> Abstract.apply!(pre, @statements((x, remove)))) isa ParsingError
+    control!(pre, 1, "d")
+    @test thrown(() -> Abstract.apply!(pre, @statements((d, remove)))) isa ParsingError
+end
+
+@testset "errors in declarations" begin
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ Rⁿ, state
+        ẋ(t) == x(t)        # not reported: x is not known
+        a = 1
+        a = 2
+    end
+    @test length(e.issues) == 2
+    @test occursin("Rⁿ", e.issues[1].reason) &&
+        occursin("already defined", e.issues[2].reason)
+    e = @thrown @def begin
+        t ∈ [0, s], time
+        x = (a, b, c) ∈ R², state
+        u = (z,) ∈ R, control
+        v ∈ 3, variable
+    end
+    @test length(e.issues) ≥ 3
+    # one exception of a setter keeps its type
+    e = @thrown @def begin
+        t ∈ [1, 0], time
+        x ∈ R, state
+        ẋ(t) == x(t)
+    end
+    @test e isa IncorrectArgument && occursin("t ∈ [1, 0], time", e.context)
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        x(t) ≤ 1, c
+        x(t) ≥ 0, c
+        ẋ(t) == x(t)
+        x(1) → min
+    end
+    @test e isa PreconditionError && occursin("test_abstract.jl", e.context)
+    # nothing for the cost or the dynamics: `build` says it
+    e = @thrown @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+    end
+    @test e isa InconsistentModel
+    @test occursin("1. ", sprint(showerror, @wrong(u(0) == 1)))
+end
+
+@testset "wrong length at run time" begin
+    z = zeros(3)
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == z
+        x₁(1) → min
+    end
+    e = @thrown dyn(ocp, 0.0, x̂, nothing, nothing)
+    @test e isa DimensionMismatch && occursin("ẋ(t) == z", e.msg)
+end
+
+# The problems of TestKit, written as blocks: same getters, same values of the functions.
+function abstract_problems()
+    Cd, β, Tmax, b = 310.0, 500.0, 3.5, 2.0
+    r0, v0, m0, mf, vmax = 1.0, 0.0, 1.0, 0.6, 0.1
+    return (
+        double_integrator_energy=@def(
+            begin
+                t ∈ [0, 1], time
+                x = (q, v) ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [v(t), u(t)]
+                ∫(u(t)^2) / 2 → min
+                [q(0), v(0), q(1), v(1)] == [-1, 0, 0, 0], endpoints
+            end
+        ),
+        double_integrator_time=@def(
+            begin
+                tf ∈ R, variable
+                t ∈ [0, tf], time
+                x ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t)]
+                tf → min
+                [x(0); x(tf)] == [-1, 0, 0, 0]
+                -1 ≤ u(t) ≤ 1
+                tf ≥ 0.05
+            end
+        ),
+        goddard=@def(
+            begin
+                tf ∈ R, variable
+                t ∈ [0, tf], time
+                x = (r, v, m) ∈ R³, state
+                u ∈ R, control
+                D = Cd * v(t)^2 * exp(-β * (r(t) - 1))
+                ẋ(t) ==
+                [v(t), -D / m(t) - 1 / r(t)^2 + Tmax * u(t) / m(t), -b * Tmax * u(t)]
+                r(tf) → max
+                [r(0), v(0), m(0), m(tf)] == [r0, v0, m0, mf], endpoints
+                r(t) ≥ r0, r_min
+                0 ≤ v(t) ≤ vmax, v_box
+                mf ≤ m(t) ≤ m0, m_box
+                0 ≤ u(t) ≤ 1, u_box
+                tf ≥ 0.01, tf_min
+            end
+        ),
+        free_times=@def(
+            begin
+                w = (t0, tf) ∈ R², variable
+                s ∈ [t0, tf], time
+                y ∈ R, state
+                c ∈ R, control
+                ẏ(s) == c(s)
+                tf - t0 + ∫(y(s)^2) → min
+                [y(t0), y(tf)] == [0, 1]
+                0.1 ≤ tf ≤ 10
+            end
+        ),
+        control_free=@def(
+            begin
+                a ∈ R, variable
+                t ∈ [0, 1], time
+                x ∈ R, state
+                ẋ(t) == a * x(t)
+                (x(1) - 2)^2 → min
+                x(0) == 1
+                -5 ≤ a ≤ 5
+            end
+        ),
+        variable_only=@def(
+            begin
+                p ∈ R², variable
+                t ∈ [0, 2], time
+                x ∈ R², state
+                ẋ(t) == [p₁ * x₂(t), -p₂ * x₁(t)]
+                sum(abs2, x(2)) + sum(abs2, p) → min
+                x(0) == [1, 0]
+            end
+        ),
+        partial_dynamics=@def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R³, state
+                u ∈ R², control
+                ∂(x₃)(t) == u₂(t)
+                ∂(x[1:2])(t) == [x₂(t), u₁(t)]
+                ∫(sum(abs2, u(t))) → min
+                [x(0); x(1)] == [0, 0, 0, 1, 0, 1]
+            end
+        ),
+        nonautonomous=@def(
+            begin
+                t ∈ [1, 3], time
+                x ∈ R, state
+                u ∈ R, control
+                ẋ(t) == t * u(t)
+                ∫(t * u(t)^2) → min
+                -1 ≤ x(t) - t ≤ 1
+            end
+        ),
+    )
+end
+
+@testset "TestKit problem $k" for (k, ocp) in pairs(abstract_problems())
+    tp = TestKit.problem(k)
+    ref = build(tp.pre)
+    expected = Base.structdiff(tp.expected, NamedTuple{(:has_abstract_definition,)})
+    @test isempty(TestKit.check_getters(ocp, expected))
+    @test isempty(TestKit.check_conventions(ocp))
+    @test is_autonomous(ocp) == is_autonomous(ref)
+    @test constraint_labels(ocp) == constraint_labels(ref)
+    path_args = TestKit.sample_arguments(OptimalControlModels.PathShape(), ref)
+    end_args = TestKit.sample_arguments(OptimalControlModels.EndpointShape(), ref)
+    @test dyn(ocp, path_args...) ≈ dyn(ref, path_args...)
+    has_mayer_cost(ref) && @test mayer(ocp)(end_args...) ≈ mayer(ref)(end_args...)
+    has_lagrange_cost(ref) &&
+        @test lagrange(ocp)(path_args...) ≈ lagrange(ref)(path_args...)
+    for l in constraint_labels(ref)
+        args = kind(ref, l) in (:boundary, :variable) ? end_args : path_args
+        @test con(ocp, l, args...) ≈ con(ref, l, args...)
+        @test constraint_bounds(ocp, l) == constraint_bounds(ref, l)
+    end
+end
+
+@testset "single statements and blocks" begin
+    st(e) = Syntax.parse_block(e)
+    @test length(st(:(a == 1))) == 1
+    @test length(st(quote
+        a == 1
+        begin
+            b == 1
+            c == 1
+        end
+    end)) == 3
+    @test Syntax.undotted(:ẋ) === :x && Syntax.undotted(:ẋ₁) === :x₁
+    @test isnothing(Syntax.undotted(:x))
+    @test Syntax.superscript_dimension(Symbol("R²¹")) == 21
+    @test isnothing(Syntax.superscript_dimension(Symbol("Rⁿ")))
+end
+
+end # module
