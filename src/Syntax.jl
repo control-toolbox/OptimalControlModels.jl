@@ -86,6 +86,9 @@ end
 @inline indexable(x) = x
 @inline indexable(x::Number) = ScalarVector(x)
 
+"`x[idx...]`, a view when it is a slice."
+Base.@propagate_inbounds slice(x, idx...) = Base.maybeview(x, idx...)
+
 # ---------------------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------------------
@@ -163,6 +166,7 @@ A statement of a block. `role` is one of
     for a one-sided form, `parts = (smaller, larger)`);
   - `:objective` (`name` is `:min` or `:max`, `parts = (mayer, lagrange, factors...)`);
   - `:remove` (`name`);
+  - `:alias` (`name`), already replaced in the others: only its name matters;
   - `:invalid` (`parts = (reason, suggestion)`).
 
 $(TYPEDFIELDS)
@@ -231,6 +235,7 @@ function _tidy(s)
     return replace(
         s,
         "var\"end\"" => "end",
+        "var\"begin\"" => "begin",
         r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
         " ^ " => "^",
@@ -690,6 +695,29 @@ function _choice(c::Capture, k, outside, inside)
     return Expr(:if, :($(_ref(:isexternal))($(c.S)[$k])), outside, inside)
 end
 _indexable(x) = :($(_ref(:indexable))($x))
+
+# The indexing of `x`, already walked. A slice of a value of the problem is a view; what
+# belongs to the user is indexed as in Julia, with a copy.
+function _index(c::Capture, x, idx)
+    is_choice = x isa Expr && x.head === :if && _is_value(x.args[end])
+    is_choice || return _is_value(x) ? _slice(x, idx) : Expr(:ref, x, idx...)
+    return Expr(:if, x.args[1], Expr(:ref, x.args[2], idx...), _slice(x.args[3], idx))
+end
+_is_value(x) = false
+function _is_value(x::Expr)
+    x.head === :call && return x.args[1] == _ref(:value)
+    return x.head === :let && _is_slice(x.args[2])
+end
+_is_slice(x) = x isa Expr && x.head === :call && x.args[1] == _ref(:slice)
+function _slice(x, idx)
+    y, n = gensym(:y), gensym(:n)
+    closed = map(i -> _close_end(i, n), idx)
+    return Expr(
+        :let,
+        Expr(:block, :($y = $(_indexable(x))), :($n = $(GlobalRef(Base, :lastindex))($y))),
+        Expr(:call, _ref(:slice), y, closed...),
+    )
+end
 _value(c::Capture, k) = :($(_ref(:value))($(c.S)[$k], $(c.z)))
 
 # `at` is the argument of the enclosing group `(e)(at)`, or `nothing`
@@ -726,7 +754,7 @@ function walk(c::Capture, e::Expr, bound, at)
                 f isa Symbol && return _choice(c, k, call(f, a), inside)
                 idx = map(a -> visit(a, bound), f.args[2:end])
                 outside = call(Expr(:ref, base, idx...), a)
-                return _choice(c, k, outside, Expr(:ref, _indexable(inside), idx...))
+                return _choice(c, k, outside, _slice(inside, idx))
             end
             _site!(c, base, :other, nothing, bound)
             f isa Symbol && return descend(visit, e, bound)
@@ -741,16 +769,10 @@ function walk(c::Capture, e::Expr, bound, at)
             outside = call(f, _argument!(visit, c, k, a, bound))
             return _choice(c, k, outside, inside)
         end
-    elseif _base(e) isa Symbol && !(_base(e) in bound)
-        # `v[i]`, or `x[i]` in a group
-        a = _base(e)
-        k = if isnothing(at)
-            _site!(c, a, :bare, nothing, bound)
-        else
-            _site!(c, a, :member, at, bound)
-        end
-        x = _choice(c, k, a, _indexable(_value(c, k)))
-        return Expr(:ref, x, (visit(i, bound) for i in e.args[2:end])...)
+    elseif e.head === :ref
+        # `v[i]`, `x(t)[i]`, or `x[i]` in a group
+        x = visit(e.args[1], bound)
+        return _index(c, x, Any[visit(i, bound) for i in e.args[2:end]])
     elseif e.head === :$
         _fail("`$(text(e))`: an interpolation is not understood here")
     end
@@ -789,8 +811,7 @@ function capture(e, functions, show=identity; interpolated=Set{Symbol}(), value:
     if e isa Number
         f = Constant(e)
     elseif value
-        views = Expr(:macrocall, GlobalRef(Base, Symbol("@views")), nothing, body)
-        f = _slot!(functions, :(($(c.S), $(c.z)) -> $views))
+        f = _slot!(functions, :(($(c.S), $(c.z)) -> $body))
     end
     sites = map(c.sites) do s
         return Site(s.name, s.kind, show(s.arg), s.thunk, s.index, s.members, s.inner)
@@ -857,6 +878,23 @@ function _prepare(r::Reader, e)
 end
 
 _show_interpolated(r::Reader, e) = e
+function _show_interpolated(r::Reader, s::String)
+    for (g, x) in r.interpolated
+        shown = text(Expr(:$, x))
+        # not the beginning of a longer generated name
+        s = replace(s, "var\"$g\"" => shown, Regex("\\Q$g\\E(?!\\d)") => shown)
+    end
+    return s
+end
+
+# labels, names and criteria are words of the block, not values
+function _no_interpolation(r::Reader, what, words...)
+    for w in words, (g, _) in r.interpolated
+        w === g &&
+            _fail("$what cannot be the interpolation `$w`"; suggestion="write a name")
+    end
+    return nothing
+end
 function _show_interpolated(r::Reader, e::Symbol)
     k = findfirst(p -> first(p) === e, r.interpolated)
     return isnothing(k) ? e : Expr(:$, last(r.interpolated[k]))
@@ -906,7 +944,7 @@ function statement_code(e, mod::Module, line::LineNumberNode)
             f()
         catch err
             err isa SyntaxFailure || rethrow()
-            push!(stmts, _invalid(s, l, err))
+            push!(stmts, _invalid(r, s, l, err))
             nothing
         end
     end
@@ -922,7 +960,10 @@ function statement_code(e, mod::Module, line::LineNumberNode)
     end
     written = copy(r.aliases)
     for (a, s, l) in aliases
-        attempt(() -> (r.aliases[a] = _expand_alias(written, a, Symbol[])), s, l)
+        attempt(s, l) do
+            r.aliases[a] = _expand_alias(written, a, Symbol[])
+            return push!(stmts, _alias_statement(a, _strip(s), l))
+        end
     end
     for (x, s, l) in others
         attempt(() -> push!(stmts, _statement(r, x, s, l)), s, l)
@@ -961,9 +1002,13 @@ function _flatten!(out, e, line)
     return line
 end
 
-function _invalid(s, l, err)
+function _alias_statement(a, e, l)
+    return Statement(:alias, a, Symbol[], Any[], nothing, nothing, false, e, e, l)
+end
+
+function _invalid(r::Reader, s, l, err)
     e = _strip(s)
-    parts = Any[err.reason, err.suggestion]
+    parts = Any[_show_interpolated(r, m) for m in (err.reason, err.suggestion)]
     return Statement(:invalid, :_, Symbol[], parts, nothing, nothing, false, e, e, l)
 end
 
@@ -1002,6 +1047,7 @@ function _alias!(r::Reader, e)
         )
     end
     a isa Symbol || _fail("`$(text(a))` is not the name of an alias")
+    _no_interpolation(r, "an alias", a)
     haskey(r.aliases, a) && _fail(
         "the alias `$a` is already defined";
         suggestion="rename the second one, or remove the first one",
@@ -1037,6 +1083,7 @@ function _draft(r::Reader, e)
         return _declaration(r, a, t.args[1], t.args[2:end]; given=true), expanded
     end
     stmt, marks = e isa Expr && e.head === :tuple ? (e.args[1], e.args[2:end]) : (e, Any[])
+    _no_interpolation(r, "a label or a role", marks...)
     if _iscall(stmt, (:∈, :in)) && length(stmt.args) == 3
         isempty(marks) && _fail(
             "the role is missing";
@@ -1047,6 +1094,7 @@ function _draft(r::Reader, e)
     end
     if length(marks) == 1 && marks[1] === :remove
         n = _label(stmt)
+        _no_interpolation(r, "what is removed", n)
         isnothing(n) && _fail(
             "`$(text(stmt))` is not a label nor the name of an argument";
             suggestion="write `label, remove`",
@@ -1054,6 +1102,12 @@ function _draft(r::Reader, e)
         return Draft(:remove; name=n), e
     end
     label, replace = _marks(marks)
+    stmt isa Symbol &&
+        haskey(r.aliases, stmt) &&
+        _fail(
+            "`$stmt` is an alias, not a statement";
+            suggestion="write the statement itself: an alias stands for a part of a formula",
+        )
     x = substitute(stmt, r.aliases)
     y = _expanded_derivative(r, stmt, x)
     expanded = isempty(marks) ? y : Expr(:tuple, y, marks...)
@@ -1113,6 +1167,8 @@ end
 
 function _declaration(r::Reader, name, membership, marks; given)
     role = marks[1]
+    _no_interpolation(r, "a role", marks...)
+    _no_interpolation(r, "the name of an argument", name)
     replace = length(marks) == 2 && marks[2] === :replace
     length(marks) == 1 ||
         replace ||
@@ -1145,6 +1201,7 @@ function _declaration(r::Reader, name, membership, marks; given)
         list = c isa Expr && c.head in (:tuple, :vect) ? c.args : Any[c]
         all(a -> a isa Symbol, list) ||
             _fail("the components `$(text(c))` are not a list of names")
+        _no_interpolation(r, "the name of a component", list...)
         comps = Symbol[list...]
         n == 1 && _fail(
             "a $role of dimension 1 has no other name than its own";
@@ -1178,6 +1235,7 @@ end
 # --- cost ------------------------------------------------------------------------------
 
 function _objective(r::Reader, x, criterion, replace)
+    _no_interpolation(r, "the criterion", criterion)
     criterion in (:min, :max) ||
         _fail("the cost goes to `min` or `max`, not `$(text(criterion))`")
     mayer, lagrange, factors = split_cost(x.args[2])

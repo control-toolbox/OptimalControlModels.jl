@@ -203,6 +203,7 @@ The 315 assertions that do not pass:
 | `@def ocp begin … end` | An assignment hidden in a macro. | `ocp = @def begin … end` |
 | `@def … true`, `log=true` | The display of the model shows what was understood. | `ocp` |
 | `PRAGMA(…)` | A block declares a problem. | Code outside the block |
+| An alias with a name of the problem: `tf = 2` when `tf` is the variable | It hides the name everywhere, and is most likely a slip for `tf == 2`. | `tf == 2`, or another name for the alias |
 
 ### Errors
 

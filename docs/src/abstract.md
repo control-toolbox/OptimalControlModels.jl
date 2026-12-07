@@ -50,7 +50,9 @@ The order of the statements is free.
    gives the label `:eqk`. `replace` and `remove` are reserved.
 5. **Aliases.** An alias is replaced by its expression everywhere in the block. It is
    local to the block, and defined once, anywhere in it. It may stand for a component
-   (`w = x₂`, then `w(t)`, `ẇ(t)`) or for a formula (`e = x₁ + u`, then `e(t)`).
+   (`w = x₂`, then `w(t)`, `ẇ(t)`) or for a formula, with its times (`D = drag(x₁(t))`,
+   then `D`) or without (`e = x₁ + u`, then `e(t)`). It cannot have a name of the problem:
+   `tf = 2` is an error when `tf` is the variable, and an equation is written `tf == 2`.
 
 ## Names
 
@@ -67,7 +69,7 @@ to its dimension, unless they name something else in the problem.
 
 The values of the user are read when the functions of the model are called, as in any
 function. `$a` is the value of `a` when the block is run, even when `a` is also a name of
-the problem:
+the problem. It is a value: it cannot be a label, a name or a role.
 
 ```@example abstract
 u = 2.0
@@ -90,7 +92,8 @@ lagrange(ocp)(0.0, 0.0, 3.0, nothing)
    `x(t0)` and `x(0)` are the initial state. A free time is recognised by its name.
 3. The control is evaluated at the time only: `u(t)`.
 4. `(e)(t)` is the formula `e` with its names evaluated at `t`: `(x₁^2 + u)(t)` is
-   `x₁(t)^2 + u(t)`.
+   `x₁(t)^2 + u(t)`. Parentheses after a formula are thus never a product: write
+   `x₁(t) * (1 - x₁(t))`, since `x₁(t)(1 - x₁(t))` is an error.
 5. The problem is autonomous when no formula contains the time elsewhere than in `x(t)` and
    `u(t)`.
 
@@ -186,6 +189,9 @@ A vector literal `[a, b]` is evaluated without allocation. Any other expression 
 a number or a vector of the right length; otherwise, the function throws a
 `DimensionMismatch` with the statement. As everywhere in OCM, an argument of dimension 1
 is a scalar.
+
+A slice of the state, of the control or of the variable, as `x[1:2](t)` or `x(t)[1:2]`, is a
+view: a formula must not modify it. The arrays of the user are indexed as in Julia.
 
 A formula can use calls, operators, broadcasts, indexing, comprehensions, conditions,
 anonymous functions, `let`, `begin` blocks with assignments, and macros. Other forms of
