@@ -159,8 +159,13 @@ MayerTerm, LagrangeTerm, ObjectiveFunction, find_term, has_term,
 terms
 @compat public is_declared, declared_names, argument
 @compat public AbstractDefinition,
-EmptyDefinition, ExpressionDefinition, StatementDefinition, StatementRecord, statements,
-current_definition
+EmptyDefinition,
+ExpressionDefinition,
+StatementDefinition,
+StatementRecord,
+statements,
+current_definition,
+inferred_time_dependence
 @compat public Constraints,
 Models, Editing, Syntax, Resolution, Definitions, Abstract, Display,
 TestKit

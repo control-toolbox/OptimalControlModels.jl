@@ -13,7 +13,7 @@ using ..Constraints
 using ..Models
 using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable
-import ..PreModels: current_definition
+import ..PreModels: current_definition, inferred_time_dependence
 import ..Models: expression
 
 export StatementRecord, StatementDefinition
@@ -67,6 +67,7 @@ end
 
 _copy(e) = e
 _copy(e::Expr) = copy(e)
+_copy(d::AbstractConstraintDeclaration) = copy(d)
 function Base.copy(r::StatementRecord)
     formulas = Dict{Symbol,Any}(k => _copy(e) for (k, e) in r.formulas)
     return StatementRecord(
@@ -76,8 +77,8 @@ function Base.copy(r::StatementRecord)
         r.line,
         formulas,
         r.timed,
-        r.made,
-        r.names,
+        _copy(r.made),
+        copy(r.names),
         r.times,
     )
 end
@@ -175,6 +176,8 @@ $(TYPEDSIGNATURES)
 Record that the statement `s` declared `item`, with its formulas and what they use.
 """
 function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::NameTable)
+    made = current_item(pre, item)
+    isnothing(made) && return nothing       # replaced in the same block by another item
     symbols = Set{Symbol}()
     foreach(p -> _symbols!(symbols, p), s.parts)
     _symbols!(symbols, s.derivative)
@@ -187,7 +190,7 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
         s.line,
         Dict{Symbol,Any}(formulas),
         :time in uses,
-        current_item(pre, item),
+        made,
         names,
         times,
     )
@@ -248,8 +251,14 @@ end
 "Whether a formula recorded for a function of the pre-model depends on the time explicitly."
 function depends_on_time(pre::PreModel)
     return any(_records(pre.definition)) do r
-        return r.timed && r.made == current_item(pre, r.item)
+        c = current_item(pre, r.item)
+        return r.timed && !isnothing(c) && r.made == c
     end
+end
+
+function inferred_time_dependence(d::StatementDefinition, pre::PreModel)
+    depends_on_time(pre) && return NonAutonomous()
+    return all_formulas_known(pre) ? Autonomous() : nothing
 end
 
 # ---------------------------------------------------------------------------------------

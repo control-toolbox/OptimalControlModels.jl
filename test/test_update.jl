@@ -3,7 +3,8 @@ module TestUpdate
 
 using Test
 using OptimalControlModels
-using OptimalControlModels: statements, StatementDefinition, EmptyDefinition, map_functions
+using OptimalControlModels:
+    statements, StatementDefinition, EmptyDefinition, is_declared, map_functions
 
 plain(x) = sprint(show, MIME"text/plain"(), x)
 items(x) = map(r -> r.item, statements(x))
@@ -55,6 +56,16 @@ end
     # nothing mutable is shared
     r.expanded.args[1] = :boom
     @test statements(ocp)[8].expanded == :(v(t)^2 + u(t)^2 ≤ 4)
+    r = statements(ocp)[5]
+    r.made.ub[1] = 9
+    empty!(r.names)
+    @test length(statements(PreModel(ocp))) == 10
+    # `definition!` follows the getter
+    pre = PreModel()
+    @update! pre x ∈ R², state
+    state!(pre, 3, "y"; replace=true)
+    @test !is_declared(pre, :definition)
+    @test isnothing(definition!(pre, :(a; b)))
     # reopened and built again: the same model
     @test build(PreModel(ocp)) == ocp
     @test hash(build(PreModel(ocp))) == hash(ocp)
@@ -227,6 +238,54 @@ end
     @test !is_autonomous(build(pre))
 end
 
+@testset "time dependence: inferred, not stored" begin
+    pre = PreModel()
+    @update! pre begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ∫(u(t)^2) → min
+    end
+    @test time_dependence(pre) == Autonomous() && !is_declared(pre, :time_dependence)
+    dynamics!(pre, (r, t, x, u, v) -> (r.=t; nothing))
+    @test isnothing(time_dependence(pre))
+    @test_throws InconsistentModel build(pre)
+    time_dependence!(pre; autonomous=false)
+    @test !is_autonomous(build(pre))
+    # a statement with the time, replaced in the same block
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ∂(x₁)(t) == t
+        ẋ(t) == [x₂(t), u(t)], replace
+        ∫(u(t)^2) → min
+    end
+    @test is_autonomous(ocp) && (:dynamics,) in items(ocp)
+end
+
+@testset "expression: aliases" begin
+    ocp = @def begin
+        T1 = 2
+        m = 2
+        t ∈ [0, T1], time
+        x = (a, b) ∈ R^m, state
+        u ∈ R, control
+        w = x₂
+        ∂(a)(t) == w(t)
+        ẇ(t) == u(t)
+        x(0) == [0, 0]
+        0 ≤ (a(t) > 0 ? b(t) : u(t)) ≤ 1, d
+        ∫(u(t)^2) → min
+    end
+    e = expression(ocp)
+    @test :(∂(x₂)(t) == u(t)) in e.args
+    again = Core.eval(@__MODULE__, :(@def $e))
+    @test plain(again) == plain(ocp) && definition(again) == definition(ocp)
+    # on one line
+    @test occursin(":d  0.0 ≤ (a(t) > 0 ? b(t) : u(t)) ≤ 1.0", plain(ocp))
+end
+
 @testset "both styles" begin
     pre = PreModel()
     time!(pre; t0=0, tf=1, time_name=:s)
@@ -236,6 +295,10 @@ end
         a(1) → max
     end
     constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, ub=0)
+    # the function given by hand may depend on the time
+    @test isnothing(time_dependence(pre))
+    @test_throws InconsistentModel build(pre)
+    time_dependence!(pre; autonomous=true)
     ocp = build(pre)
     @test items(ocp) == [(:dynamics,), (:objective,)]
     s = plain(ocp)
@@ -246,6 +309,9 @@ end
     definition!(pre, :(a; b); replace=true)
     @update! pre a(s) ≤ 1
     @test items(pre) == [(:constraint, :state_1)]
+    definition!(pre, :(a; b); replace=true)
+    @update! pre state_1, remove
+    @test definition(pre) isa EmptyDefinition
 end
 
 @testset "errors" begin

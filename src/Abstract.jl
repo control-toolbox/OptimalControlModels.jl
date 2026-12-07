@@ -16,7 +16,7 @@ using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
 using ..Resolution: _fail
-using ..Definitions: record!, all_formulas_known, depends_on_time
+using ..Definitions: StatementDefinition, record!, all_formulas_known
 
 export @def, @update, @update!
 
@@ -106,7 +106,7 @@ end
 function define(stmts::Vector{Statement})
     pre = apply!(PreModel(), stmts)
     # without any formula, `build` reports what is missing, not the time dependence
-    is_declared(pre, :time_dependence) || time_dependence!(pre; autonomous=true)
+    isnothing(time_dependence(pre)) && time_dependence!(pre; autonomous=true)
     return build(pre)
 end
 
@@ -219,6 +219,10 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
     end
     isempty(failures) || _throw(failures)
+    # a definition given with `definition!` no longer holds
+    if !isempty(stmts) && !(pre.definition isa StatementDefinition)
+        pre.definition = EmptyDefinition()
+    end
     # recorded once the block is applied: the names have their final meaning
     tab = NameTable(pre)
     for (s, d) in declared
@@ -234,12 +238,13 @@ function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
     return nothing
 end
 
-# When every function of the problem comes from a statement, the time dependence is known.
-# Otherwise, a statement with the time makes the problem non-autonomous, and nothing here
-# makes it autonomous.
+# When every function of the problem comes from a statement, the time dependence is inferred
+# when it is read, so that it does not outlive a function replaced by a setter. Otherwise, a
+# statement with the time makes the problem non-autonomous, and nothing here makes it
+# autonomous.
 function _time_dependence!(pre::PreModel, timed::Bool)
     if all_formulas_known(pre)
-        time_dependence!(pre; autonomous=(!depends_on_time(pre)), replace=true)
+        pre.time_dependence = nothing
     elseif timed
         time_dependence!(pre; autonomous=false, replace=true)
     end
