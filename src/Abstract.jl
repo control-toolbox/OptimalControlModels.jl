@@ -217,6 +217,13 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
             )
         end
     end
+    if !isnothing(d) &&
+        d.dotted &&
+        !haskey(tab.names, d.target.sites[1].name) &&
+        _is_now(tab, d)
+        x = d.target.sites[1].name
+        _fail("`$x` is not the state, nor one of its components")
+    end
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
     e, b = _sides(
         left, right, "$(text(left.captured.expr)) - ($(text(right.captured.expr))) == 0"
@@ -224,6 +231,8 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
     v = constant(b, "the value")
     return _constraint!(pre, s, tab, e, v, v)
 end
+
+_is_now(tab, d::Derivative) = get(tab.names, d.target.sites[1].arg, (:none, 0))[1] === :time
 
 function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
     isnothing(s.label) ||

@@ -181,6 +181,51 @@ end
     @test con(ocp, :path_1, 0.0, x̂, 2.0, nothing) == [4]
 end
 
+@testset "forms of Julia in formulas" begin
+    f(x; a=1) = a * x
+    a, i, t0, s = 3.0, 1, 0, (b=5.0,)
+    ocp = @def begin
+        v ∈ R², variable
+        r ∈ [0, v[end]], time
+        x ∈ R², state
+        w = r
+        ẋ(w) == [f(x₁(r); a), f(x₂(r); (; a=v₁)...)]
+        x($t0) == [0, 0]
+        x[$i](r) ≤ 1, box
+        ((y, p=v₁; q=x₂(r)) -> p * y + q)(x₁(r)) ≤ 1, c1
+        (; a, s.b).b + x₁(r) ≤ 1, c2
+        (x[1]^2 + x[end])(r) ≤ 1, c3
+        x₁(v[2]) + x₁(v[i + 1]) → min
+    end
+    @test dyn(ocp, 0.0, x̂, nothing, ŷ) == [3, 6]
+    @test kind(ocp, :box) === :state
+    @test con(ocp, :c1, 0.0, x̂, nothing, ŷ) == [5]
+    @test con(ocp, :c2, 0.0, x̂, nothing, ŷ) == [6]
+    @test con(ocp, :c3, 0.0, x̂, nothing, ŷ) == [3]
+    @test mayer(ocp)(x̂, ŷ, ŷ) == 6
+    # the same block for any dimension, 1 included
+    function chain(n)
+        return @def begin
+            t ∈ [0, 1], time
+            x ∈ R^n, state
+            v ∈ R^n, variable
+            ẋ(t) == -x[1:n](t) + v[1:n]
+            x[1:n](0) == ones(n), start
+            x[end](t)^2 ≤ 1
+            x[[true; falses(n - 1)]](1) == 0, mask
+            x[1](1) + v[n] → min
+        end
+    end
+    for n in 1:2
+        z = n == 1 ? 2.0 : [2.0, 2.0]
+        ocp = chain(n)
+        @test dyn(ocp, 0.0, z, nothing, 3z) == fill(4, n)
+        @test con(ocp, :start, z, z, z) == fill(2, n)
+        @test con(ocp, :mask, z, z, z) == [2]
+        @test mayer(ocp)(z, z, z) == 4
+    end
+end
+
 @testset "scope of the user" begin
     # names and functions local to a function; a later change of a value is seen, `$` not
     function problem(a)
@@ -350,6 +395,14 @@ end
         "at the initial time or at the final time" => @wrong(q(0.5) == 1),
         "at the initial time or at the final time" => @wrong(q(tf / 2) == 1),
         "at the initial time or at the final time" => @wrong(sum(q(s) for s in 0:1) == 1),
+        "outside the components" => @wrong(x[3](0) == 0),
+        "selects no component" => @wrong(x[2:1](0) == 0),
+        "a mask of length 1" => @wrong(x[[true]](0) == 0),
+        "`y` is not the state" => @wrong(ẏ(t) == x(t)),
+        "several expressions" => @wrong(begin
+            q(0)
+            +∫(u(t))
+        end → min),
         "both sides" => @wrong(q(t) ≤ u(t)),
         "no name of the problem" => @wrong(1 ≤ 2),
         "mixes" => @wrong(q(0) + q(t) ≤ 1),

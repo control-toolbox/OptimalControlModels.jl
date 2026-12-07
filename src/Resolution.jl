@@ -200,7 +200,7 @@ function _instant(tab, c::Captured, s::Site)
     a = s.arg
     a isa Symbol && get(tab.names, a, (:none, 0))[1] === :time && return :now
     p0, pf = tab.times
-    i = _variable_index(tab, a)
+    i = _variable_index(tab, c, s)
     if !isnothing(i)
         is_free(p0) && time_index(p0) == i && return :initial
         is_free(pf) && time_index(pf) == i && return :final
@@ -221,7 +221,8 @@ function _same_time(p, t)
 end
 
 # `tf`, `v₂` or `v[2]`: the component of the variable, or `nothing`
-function _variable_index(tab, a)
+function _variable_index(tab, c::Captured, s::Site)
+    a = s.arg
     if a isa Symbol
         what, i = get(tab.names, a, (:none, 0))
         what === :variable || return nothing
@@ -232,8 +233,10 @@ function _variable_index(tab, a)
         else
             nothing
         end
-    elseif a isa Expr && a.head === :ref && length(a.args) == 2 && a.args[2] isa Integer
-        get(tab.names, a.args[1], (:none, 0)) == (:variable, 0) && return Int(a.args[2])
+    elseif s.index > 0 && get(tab.names, a.args[1], (:none, 0)) == (:variable, 0)
+        isempty(_names_of_problem(tab, a.args[2])) || return nothing
+        i = _call(c.thunks[s.index], a.args[2], tab.dims[:variable])
+        return i isa Integer ? Int(i) : nothing
     end
     return nothing
 end
@@ -309,9 +312,20 @@ function reference(tab::NameTable, r::Resolved)
         rg isa Colon && return Reference(what, nothing, n)
         rg isa Union{Integer,AbstractVector{<:Integer}} ||
             _fail("`$(text(base.args[2]))` is not a set of components")
-        return Reference(what, rg, n)
+        return Reference(what, _checked_rows(rg, n, base), n)
     end
     return Reference(what, i == 0 ? nothing : i, n)
+end
+
+function _checked_rows(rg, n, e)
+    if rg isa AbstractVector{Bool}
+        length(rg) == n ||
+            _fail("`$(text(e))`: a mask of length $(length(rg)) for $n components")
+        rg = findall(rg)
+    end
+    isempty(rg) && _fail("`$(text(e))` selects no component")
+    all(i -> 1 ≤ i ≤ n, rg) || _fail("`$(text(e))` is outside the components 1:$n")
+    return rg
 end
 
 _use(::StateNow) = (:state,)
