@@ -200,7 +200,7 @@ The open issues on the syntax, on 2026-12-07. The others are about ExaModels, di
 | 400: scalar bound on a vector | An error: one bound for each component, `x(t) ≤ [1, 1]`. For a formula, such as `x(1) - x(0) ≤ 0`, the length is known only when the function is called, and the error comes then, with the statement. |
 | 401: bound that depends on the problem | Settled: `1 ≤ x₂(t)` is accepted, and `x₁(t) ≤ u(t)` is an error, which gives the form to write, `x₁(t) - u(t) ≤ 0`. |
 | 402, 403: `R²¹`, `x₁₂` with a symbolic dimension | Accepted. |
-| 1, 29, 30, 181, 385: interior points, loss regions, bounds in the declarations, declarations in one line, matrices, brackets | Not in OCM; later extensions, `PLAN-abstract.md` §9. |
+| 1, 29, 30, 181, 290, 385: interior points, several phases, loss regions, bounds in the declarations, declarations in one line, matrices, brackets | Not in OCM; later extensions, `PLAN-abstract.md` §9. The penalisation and the symbolic reduction of 290 transform a problem: they belong to other packages. |
 
 ### Accepted by OCM only
 

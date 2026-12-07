@@ -91,7 +91,10 @@ end
         @test kind(ocp, l) === K
         @test constraint_bounds(ocp, l) ==
             (l === :variable_box ? -b : fill(-Inf, length(b)), b)
-        @test sort(component_indices(constraint_block(ocp, K))) == sort(vcat(i))
+        # each bound on its component, also when the selection is not sorted
+        block = constraint_block(ocp, K)
+        @test Dict(zip(component_indices(block), upper_bounds(block))) ==
+            Dict(zip(vcat(i), b))
     end
     @test con(ocp, :path, T, X, U, V) ≈ [sum(X[i]) + 2sum(U[i]) + 3sum(V[i])]
     @test con(ocp, :boundary, X, XF, V) ≈ [sum(X[i]) - sum(XF[i]) + sum(V[i])]
@@ -143,10 +146,15 @@ end
     s = sprint(show, MIME("text/plain"), ocp)
     @test occursin("x[2:end](0)", s) && occursin("sum(x[begin:end](t))", s)
     @test !occursin("var\"", s)
+    for e in (
+        "x[[1, end]](t)", "x[idx[end]](0)", "x[2 * (k + 1):end](t)", "f(x[[1, end]](t))[1]"
+    )
+        @test OptimalControlModels.Syntax.text(Meta.parse(e)) == e
+    end
 end
 
 # formulas with functions of the user, matrices, and whole vectors
-const A, B = [0.0 1.0; -1.0 0.0], [0.0, 1.0]
+const A, B, Q = [0.0 1.0; -1.0 0.0], [0.0, 1.0], [2.0 1.0; 0.0 3.0]
 f(x, u) = sum(x) + sum(u)
 g(x) = x[1]^2 + x[2]^2
 h(u) = sum(abs2, u)
@@ -180,7 +188,7 @@ x̂, ŷ, û = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.5, -2.0]
             x ∈ R², state
             u ∈ R, control
             ẋ(t) == A * x(t) + u(t) * B
-            0.5∫(x(t)' * A * x(t) + u(t)' * 2 * u(t)) → min
+            0.5∫(x(t)' * Q * x(t) + u(t)' * 2 * u(t)) → min
         end),
         (@def begin
             t ∈ [0, 1], time
@@ -188,11 +196,11 @@ x̂, ŷ, û = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.5, -2.0]
             u ∈ R, control
             ∂(x₁)(t) == A[1, :]' * x(t) + u(t) * B[1]
             ∂(x₂)(t) == dot(A[2, :], x(t)) + u(t) * B[2]
-            0.5∫(2u(t)^2) → min
+            0.5∫(2x₁(t)^2 + x₁(t) * x₂(t) + 3x₂(t)^2 + 2u(t)^2) → min
         end),
     ]
         @test dyn(ocp, T, [1.0, 2.0], 3.0, nothing) == [2, 2]
-        @test lagrange(ocp)(T, [1.0, 2.0], 3.0, nothing) == 9
+        @test lagrange(ocp)(T, [1.0, 2.0], 3.0, nothing) == 17
     end
 end
 

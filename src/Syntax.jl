@@ -246,7 +246,7 @@ function _tidy(s)
     s = replace(s, "var\"end\"" => "end", "var\"begin\"" => "begin")
     return replace(
         s,
-        r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
+        r"\((\w+(\[(?:[^\[\]]|(?2))*\]))\)(?=\()" => s"\1",      # balanced brackets
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
         " ^ " => "^",
     )
