@@ -1,0 +1,336 @@
+"""
+Definition of a problem by the statements of blocks: one record per statement, which says
+what it declared, so that a record is known to be obsolete when the problem has changed.
+"""
+module Definitions
+
+using DocStringExtensions
+using ..Basics
+using ..Dynamics
+using ..Times
+using ..PreModels
+using ..Constraints
+using ..Models
+using ..Syntax: Statement, Captured, Derivative, statement_text, text
+using ..Resolution: NameTable, StatementFunction
+using ..Models: _callbacks, _dimensions, _known_time_dependence
+using ..Basics: obsolete_reason
+import ..PreModels: current_definition
+import ..Models: expression
+
+export StatementRecord, StatementDefinition
+export statements, has_complete_definition
+
+"""
+$(TYPEDEF)
+
+What a statement declared. `item` is `(:variable,)`, `(:time,)`, `(:state,)`,
+`(:control,)`, `(:dynamics,)`, `(:dynamics, rows)`, `(:objective,)` or
+`(:constraint, label)`.
+
+The fields `item`, `source`, `expanded`, `line` and `formulas` can be read. The others are
+internal: they tell whether the statement still holds.
+
+$(TYPEDFIELDS)
+"""
+struct StatementRecord
+    "the item declared"
+    item::Tuple
+    "the statement, as written"
+    source::Any
+    "the statement, aliases replaced"
+    expanded::Any
+    "where it is written"
+    line::LineNumberNode
+    "its formulas: `:f` (dynamics, constraint), `:mayer`, `:lagrange`"
+    formulas::Dict{Symbol,Any}
+    "what the item was in the problem, when declared"
+    made::Any
+    "meaning of the names of the statement, when declared"
+    names::Dict{Symbol,Any}
+    "initial and final times, when a formula uses them, and the names of the statement that are
+    also in the declaration of the time"
+    times::Any
+end
+
+function Base.show(io::IO, r::StatementRecord)
+    return print(io, "StatementRecord(", statement_text(r.source), ")")
+end
+
+"""
+$(TYPEDEF)
+
+Definition of a problem by statements; see `statements`.
+
+$(TYPEDFIELDS)
+"""
+struct StatementDefinition <: AbstractDefinition
+    "one record per statement"
+    records::Vector{StatementRecord}
+end
+
+_copy(e) = e
+_copy(e::Expr) = copy(e)
+_copy(d::AbstractConstraintDeclaration) = copy(d)
+function Base.copy(r::StatementRecord)
+    formulas = Dict{Symbol,Any}(k => _copy(e) for (k, e) in r.formulas)
+    return StatementRecord(
+        r.item,
+        _copy(r.source),
+        _copy(r.expanded),
+        r.line,
+        formulas,
+        _copy(r.made),
+        copy(r.names),
+        r.times,
+    )
+end
+Base.copy(d::StatementDefinition) = StatementDefinition(map(copy, d.records))
+
+# the items themselves are compared by the models
+_key(r::StatementRecord) = (r.item, r.expanded)
+function Base.:(==)(a::StatementDefinition, b::StatementDefinition)
+    return map(_key, a.records) == map(_key, b.records)
+end
+function Base.hash(d::StatementDefinition, h::UInt)
+    return hash(map(_key, d.records), hash(:StatementDefinition, h))
+end
+
+# ---------------------------------------------------------------------------------------
+# Live and obsolete records
+# ---------------------------------------------------------------------------------------
+
+"What the item is in the pre-model, or `nothing`."
+current_item(pre::PreModel, item::Tuple) = _current(Val(item[1]), pre, item[2:end]...)
+
+_current(::Val{:state}, pre) = pre.state
+_current(::Val{:control}, pre) = pre.control
+_current(::Val{:variable}, pre) = pre.variable
+function _current(::Val{:time}, pre)
+    ta = pre.time
+    return isnothing(ta) ? nothing : (name(ta), _end_times(pre))
+end
+_current(::Val{:dynamics}, pre) = pre.dynamics isa FullDynamics ? pre.dynamics : nothing
+function _current(::Val{:dynamics}, pre, rows)
+    d = pre.dynamics
+    d isa PartialDynamics || return nothing
+    k = findfirst(p -> first(p) == rows, d.parts)
+    return isnothing(k) ? nothing : last(d.parts[k])
+end
+_current(::Val{:objective}, pre) = pre.objective
+_current(::Val{:constraint}, pre, label) = get(pre.constraints, label, nothing)
+
+function _end_times(pre::PreModel)
+    reg = pre.times
+    return isnothing(reg) ? nothing : (initial_point(reg), final_point(reg))
+end
+
+# The text of a statement is read with the names of the problem: they must mean what they
+# meant, and `x(0)` must still be the initial state.
+function _is_live(r::StatementRecord, pre::PreModel, tab::NameTable)
+    c = current_item(pre, r.item)
+    isnothing(c) && return false
+    (c === r.made || c == r.made) || return false
+    isnothing(r.times) || first(r.times) == _end_times(pre) || return false
+    r.item[1] in (:dynamics, :objective, :constraint) &&
+        _is_obsolete(c, pre) &&
+        return false
+    return all(get(tab.names, s, nothing) == m for (s, m) in r.names)
+end
+
+# a function whose arguments have changed (`build` refuses it); a piece of dynamics is one
+function _is_obsolete(@nospecialize(c), pre::PreModel)
+    dims = _dimensions(pre)
+    c isa StatementFunction && return !isnothing(obsolete_reason(c, dims))
+    return any(b -> !isnothing(obsolete_reason(b.f, dims; rows=b.rows)), _callbacks(c))
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The definition without its obsolete records: those whose item was removed or declared again
+by other means, or whose names have another meaning now.
+"""
+function current_definition(d::StatementDefinition, pre::PreModel)
+    tab = NameTable(pre)
+    rs = filter(r -> _is_live(r, pre, tab), d.records)
+    # `x(T)` can be read again only if `T` is still in the declaration of the time
+    if any(r -> r.item == (:time,), rs)
+        given = time_names(rs)
+        filter!(r -> isnothing(r.times) || issubset(last(r.times), given), rs)
+    end
+    isempty(rs) && return EmptyDefinition()
+    # the constraints in the order of the problem
+    ks = findall(r -> r.item[1] === :constraint, rs)
+    position = Dict(l => k for (k, l) in enumerate(constraint_labels(pre)))
+    rs[ks] = sort(rs[ks]; by=r -> position[r.item[2]])
+    return StatementDefinition(rs)
+end
+
+_records(d::AbstractDefinition) = StatementRecord[]
+_records(d::StatementDefinition) = d.records
+
+"""
+    statements(ocp)
+    statements(pre)
+
+The statements that define the problem, as `StatementRecord`s: those of the blocks from
+which it was written that still hold. Empty for a problem written with the functional API.
+"""
+statements(x::Union{Model,PreModel}) = _records(definition(x))
+
+"The names in the declaration of the time, as `T` in `t ∈ [0, T], time`."
+function time_names(rs::Vector{StatementRecord})
+    out = Set{Symbol}()
+    for r in rs
+        r.item == (:time,) && _time_names!(out, r.expanded)
+    end
+    return out
+end
+# the interpolated ones included: after `t ∈ [0, $T], time`, `x(T)` is clear
+_time_names!(out, e) = e isa Symbol && push!(out, e)
+_time_names!(out, e::Expr) = foreach(a -> _time_names!(out, a), e.args)
+
+"Symbols of an expression, except the interpolated ones."
+function _symbols!(out, e)
+    e isa Symbol && push!(out, e)
+    e isa Expr && e.head !== :$ && foreach(a -> _symbols!(out, a), e.args)
+    return out
+end
+_symbols!(out, c::Captured) = _symbols!(out, c.expr)
+_symbols!(out, d::Derivative) = _symbols!(out, d.target)
+
+"""
+$(TYPEDSIGNATURES)
+
+Record that the statement `s` declared `item`, with its formulas and what they use.
+"""
+function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::NameTable)
+    made = current_item(pre, item)
+    isnothing(made) && return nothing       # replaced in the same block by another item
+    symbols = Set{Symbol}()
+    foreach(p -> _symbols!(symbols, p), s.parts)
+    _symbols!(symbols, s.derivative)
+    names = Dict{Symbol,Any}(n => get(tab.names, n, nothing) for n in symbols)
+    times = if isdisjoint(uses, (:initial, :final))
+        nothing
+    else
+        (_end_times(pre), intersect(symbols, tab.given))
+    end
+    r = StatementRecord(
+        item,
+        s.source,
+        _without_replace(s.expanded),
+        s.line,
+        Dict{Symbol,Any}(formulas),
+        made,
+        names,
+        times,
+    )
+    old = _records(pre.definition)
+    rs = filter(x -> x.item != item, old)
+    definition!(pre, StatementDefinition(push!(rs, r)); replace=true)
+    return nothing
+end
+
+# `…, replace` says how the statement was applied, not what it declares
+_without_replace(e) = e
+function _without_replace(e::Expr)
+    e.head === :(=) && return Expr(:(=), e.args[1], _without_replace(e.args[2]))
+    (e.head === :tuple && e.args[end] === :replace) || return e
+    args = e.args[1:(end - 1)]
+    return length(args) == 1 ? args[1] : Expr(:tuple, args...)
+end
+
+# ---------------------------------------------------------------------------------------
+# Completeness
+# ---------------------------------------------------------------------------------------
+
+"""
+    has_complete_definition(ocp)
+    has_complete_definition(pre)
+
+Whether the statements define the whole problem: every argument, the time, the dynamics, the
+cost and every constraint come from a statement that still holds. The block
+`expression(ocp)`, given to `@def`, then defines the same problem. It is `false` as soon as a
+part was declared with the functional API.
+"""
+has_complete_definition(ocp::Model) = has_complete_definition(PreModel(ocp))
+function has_complete_definition(pre::PreModel)
+    # extensions, interior times, and a time dependence other than the one that the
+    # statements show, are not in them
+    isempty(pre.extensions) || return false
+    _known_time_dependence(pre) === (time_dependence(pre), true) || return false
+    reg = pre.times
+    isnothing(reg) || isempty(interior_points(reg)) || return false
+    items = Set{Any}(r.item for r in statements(pre))
+    return all(in(items), _items(pre))
+end
+
+# the items of a problem; those that no statement can declare are in no record
+function _items(pre::PreModel)
+    items = Any[(:time,), (:state,), (:objective,)]
+    isnothing(pre.control) || push!(items, (:control,))
+    isnothing(pre.variable) || push!(items, (:variable,))
+    d = pre.dynamics
+    if d isa PartialDynamics
+        append!(items, ((:dynamics, first(p)) for p in d.parts))
+    else
+        push!(items, (:dynamics,))
+    end
+    append!(items, ((:constraint, l) for l in keys(pre.constraints)))
+    return items
+end
+
+# ---------------------------------------------------------------------------------------
+# Formulas and expression
+# ---------------------------------------------------------------------------------------
+
+"""
+$(TYPEDSIGNATURES)
+
+The texts of the formulas of a definition, by item; `:mayer` and `:lagrange` for the cost.
+"""
+function formulas(d::AbstractDefinition)
+    out = Dict{Any,String}()
+    for r in _records(d), (k, e) in r.formulas
+        sum = k === :lagrange && e isa Expr && e.head === :call && e.args[1] in (:+, :-)
+        out[k === :f ? r.item : k] = sum ? "($(text(e)))" : text(e)
+    end
+    return out
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+A block made of the statements, aliases replaced: given to `@def` where the names of the
+user have the same values, it defines what the statements define: the whole problem when
+`has_complete_definition` holds, otherwise the part that comes from statements.
+"""
+function expression(d::StatementDefinition)
+    used = Set{Symbol}()
+    out = Any[]
+    for r in d.records
+        e = _copy(r.expanded)
+        if r.item[1] === :constraint
+            l = r.item[2]
+            e = _with_label(e, l, r.made, used)
+            push!(used, l)
+        end
+        push!(out, e)
+    end
+    return Expr(:block, out...)
+end
+
+# a label given by default is written when the block would give another one
+function _with_label(e, l, d, used)
+    e isa Expr && e.head === :tuple && return e
+    kind = kind_symbol(declaration_kind(d))
+    k = 1
+    while Symbol(kind, "_", k) in used
+        k += 1
+    end
+    return Symbol(kind, "_", k) === l ? e : Expr(:tuple, e, l)
+end
+
+end # module

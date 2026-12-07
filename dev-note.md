@@ -2,6 +2,56 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (abstract syntax, independent review and merge)
+
+- **Order of the merge changed by jb**: independent review (R2, by Fable, from a session of its own), decisions of jb on its findings, fixes, then merge of `abstract-syntax` into `main` and a new beta in ct-registry, without waiting for the registration of v0.1.0. It replaces the choice of `PLAN-abstract.md` §13, decision 6. The registration itself still waits for jb's explicit go.
+- **v0.1.0 includes the parser (jb)**: after the merge into `main`, `main` is merged into `release-v0.1.0` (#20).
+- **Blocks read as another problem** (R2, findings 1, 2, 5, 6): they are now errors, rather than guesses. Parentheses after a formula are its time, never a product: Julia reads `x(t)(1 - x(t))` as a call, and reading it as a product would give two meanings to `(e)(a)`. An alias cannot have a name of the problem, also in an update. An interpolation is a value, not a label or a name; labels computed at run time can be added later. Only the slices of the state, of the control and of the variable are views (rejected: copies everywhere, which allocate).
+- **Time dependence read from the functions** (R2, findings 4, 15). It was inferred from the records of a pre-model, and frozen by `build`: a function of the time added to a model of `@def` left it autonomous. A function made from a statement now says whether it reads the time. Consequence: `add_constraint(ocp, :path; f)` on a model of `@def`, with a function given by hand, asks for `time_dependence!` (through `rebuild`); a function of the endpoints does not. `map_functions` keeps the time dependence. A model also keeps what was declared, if anything, so that adding then removing a statement with the time gives back the same model (code review of #40).
+- **Arguments that change** (R2, finding 3). A function made from a statement holds the dimensions for which it was written; `build` refuses it when an argument that it reads was removed or has another dimension. Rejected: refusing every statement on an argument declared again, since a statement on components that remain is still right.
+- **Public names** (R2, findings 9, 12): the modules `Syntax`, `Resolution`, `Definitions` and `Abstract` are no longer public, nor is the hook `inferred_time_dependence`, removed. New: `has_complete_definition`.
+- **Errors** (R2, findings 7, 8, 16, 17, 18): every slip of the report gives an error of OCM with the statement, its line, and a suggestion that works when followed. An exception of a setter that is not of OCM becomes an issue of the block. Misuses of the macros (`@def ocp begin … end`) throw when the code is run, as the errors of the statements do.
+- **Undefined names** (R2, finding 13): a warning when the block is run, not an error, and only for a name used as a value or evaluated at a time (`x_2(t)`): the collection of OptimalControlProblems.jl often defines `dynamics(x, u)` after the block that uses it. Not done: warnings for `v1` defined by the user beside `v ∈ R²`, and for unused aliases, which are legitimate in most cases.
+- **Compilation** (R2, finding 14): a workload run at precompilation (`src/Workload.jl`), and setters that are not compiled again for each function. New dependency: PrecompileTools, light and standard; the alternative, a list of `precompile` calls by hand, missed most of what is compiled and has to follow every change. Precompiling the package takes about 40 s. Figures (Julia 1.13, seconds, before and after): first block of a session 5.5 and 0.5, its display 1.3 and 0.4, first update 0.4 and 0.2, a block with 50 nonlinear constraints 5.3 and 3.4. What remains is mostly the compilation of one function for each statement.
+- **Variables outside the block as times** (R2, finding 11; jb: an error). With `t = 1.0` outside the block and `s ∈ [0, 1], time`, `x₁(t) ≤ 1` was read as a constraint on the final state. A variable is now a time only if it is in the declaration of the time (`T` in `s ∈ [0, T], time`), or written `$t`. An alias `t = 1` inside the block is still accepted when the time has another name, and an error when it has the same. Rejected: accepting the block and displaying `x₁(tf) ≤ 1`.
+- **Documentation**: the three problems of the tutorial are now also written with `@def`, and the page on reading a model shows the statements that a model keeps.
+
+## 2026-12-07 (abstract syntax, phases 7 and 8)
+
+- **Replay of CTParser** (v0.9.7): 623 of the 647 assertions on the syntax pass; every other one has its reason in `legacy.md` §9. The scripts are in `test/ctparser`, run by hand.
+- **Collection of OptimalControlProblems.jl** (jb): the 22 problems are parsed without a change, and 19 of 19 scalar versions agree with the vector ones.
+- **Taken from the tests of CTParser**: better suggestions for a control at a fixed time, and for a bound that depends on the problem.
+- **Left for jb**: the independent review, then the merge of `abstract-syntax` into `main` after the registration of v0.1.0.
+
+## 2026-12-07 (abstract syntax, phases 5 and 6)
+
+- **Records are checked when read**, not when a setter is called: the setters know nothing of the statements. A record holds what it made, the meaning of its names and, when it uses them, the initial and final times. Rejected: the text carried by the function itself, which would still show `x(0)` after the initial time has changed, or `u(t)` after the control has been renamed.
+- **`expression(ocp)` can be given back to `@def`**: a label given by default is written out when the block would give another one.
+- **Removals are applied first** in a block, so that a label can be removed and used again, in any order.
+- **Time dependence** is inferred when it is read (`inferred_time_dependence`), not stored by the block: a stored value would still say "autonomous" after a setter has added a function that depends on the time (found by the review of #36).
+
+## 2026-12-07 (abstract syntax, phases 1 to 4)
+
+- **Phases 1 to 4 in one PR**: the specification page, `Syntax`, `Resolution` and `@def` only make sense, and can only be tested, together.
+- **The problems of OptimalControlProblems.jl** are part of the tests of the plan, and a connection with ModelingToolkit is planned as a later extension (jb). Result with `@def`: the 22 problems are parsed, and the 19 that have a scalarised version give the same values as it.
+- **Aliases in any order**, like the declarations. The plan asked for a definition before the use; an alias used before would silently have been read as a name of the user (found with the tests of CTParser). An alias whose names are hidden by a local name (`a = q(t)`, then `sum(a for q in …)`) is an error, for the same reason.
+- **Box constraints on any vector of components** (`rg=[3, 1]`), as for the dynamics: `x[[3, 1]](t) ≥ b` is a box.
+- **Code of a block**: the statements are data made at expansion; at run time, a block only makes one closure per formula, and a single one for all the small expressions (arguments, rows). Julia lowers a function in a time that grows with the square of its number of closures: 40 problems in one function took 13 s, now 6 s.
+- **Compilation time**, for a problem of 10 statements: 0.40 s, and 0.35 s with the functional API (0.57 s before: the generic `copy` of a nonlinear declaration was compiled for each function, and is now written out). First use in a session: 4.6 s (11.8 s without precompilation).
+- `Unicode`, a standard library, is a new dependency: it removes the dot of `ẋ`.
+
+## 2026-12-07 (dynamics on any set of rows)
+
+- **`dynamics!(pre, rg, f!)` accepts any set of distinct rows** (jb asked that the dynamics can be given on a subset of coordinates): `1:2:5`, `[1, 3]`, `[3, 1]`, the buffer being in the order of `rg`. Consecutive rows are still stored as a `UnitRange`, others as a vector, copied on the way in and out. Rejected: one piece per row, which would evaluate a function of several rows once for each.
+
+## 2026-12-07 (plan of the abstract syntax)
+
+- **Request (jb).** A full plan, without implementation, for a parser from the abstract syntax to the functional API, from a blank page, that replaces CTParser; interior points and parameters left out for now; assess macros, `eval` and the update of models. The plan is `PLAN-abstract.md`; its decisions are in §13.
+- **Decisions (jb, 2026-12-07).** Option (a) for 1 to 5; for 6, start now, in autonomous mode. The phases are merged into the branch `abstract-syntax`, not into `main`, so that v0.1.0 (#20) is released without the parser; that branch goes into `main` after the registration, on jb's go.
+- **Dynamics on any set of rows (jb asked for a subset of coordinates).** `dynamics!(pre, rg, f!)` accepts one row or consecutive rows only; it will accept any set of distinct rows, as will `∂(x[rg])(t) == e`.
+- **Scope (jb).** The generation of code for a modeller is not considered. `@init` belongs for now to the OptimalControl.jl hierarchy, to be discussed later. The parser is independent of the release of v0.1.0 (#20), which it does not touch. Removed from the first version of the plan: the functions meant for such generators (out-of-place values, dependencies).
+- **Finding: names can be resolved at run time without `eval`.** A prototype (not kept in the repository) gives the same speed as closures written by hand, without allocation, for about 20 ms of compilation per statement instead of 8 (Julia 1.10 and 1.13). The resolution must not be specialised on the statement: without this care, 190 ms.
+
 ## 2026-12-07 (changelog)
 
 - **`CHANGELOG.md` and `BREAKING.md`.** Required by the conventions of control-toolbox (`CHG1`), and filled by its release procedure. Asked to jb at 00:20; recommended option taken after 15 minutes without an answer. Rejected: no such files in OCM, with an exception recorded here.

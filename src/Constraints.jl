@@ -260,6 +260,8 @@ struct NonlinearDeclaration{K<:AbstractNonlinearKind,F,T<:Real} <:
 end
 
 dimension(d::AbstractConstraintDeclaration) = length(d.lb)
+# not compiled again for each function
+dimension(@nospecialize(d::NonlinearDeclaration)) = length(getfield(d, :lb))
 
 map_functions(w, d::BoxDeclaration) = copy(d)
 function map_functions(w, d::NonlinearDeclaration)
@@ -287,6 +289,17 @@ function Base.:(==)(a::AbstractConstraintDeclaration, b::AbstractConstraintDecla
         isequal(getfield(a, i), getfield(b, i)) || return false
     end
     return true
+end
+
+# the same, not compiled again for each function
+function Base.:(==)(
+    @nospecialize(a::NonlinearDeclaration), @nospecialize(b::NonlinearDeclaration)
+)
+    fa, fb = getfield(a, :f), getfield(b, :f)
+    return isequal(getfield(a, :kind), getfield(b, :kind)) &&
+           (fa === fb || isequal(fa, fb)) &&
+           isequal(getfield(a, :lb), getfield(b, :lb)) &&
+           isequal(getfield(a, :ub), getfield(b, :ub))
 end
 
 function Base.hash(d::AbstractConstraintDeclaration, h::UInt)
@@ -317,6 +330,19 @@ function Base.copy(d::AbstractConstraintDeclaration)
         ),
     )
     return typeof(d)(fs...)
+end
+
+# the same for the built-in declarations, written out: the generic method is compiled
+# again for each function, which takes about 0.1 s
+function Base.copy(@nospecialize(d::NonlinearDeclaration))
+    l, u = copy(getfield(d, :lb)), copy(getfield(d, :ub))
+    return NonlinearDeclaration(getfield(d, :kind), getfield(d, :f), l, u)
+end
+
+"The keywords `kw`, with their types hidden: what takes them is compiled once."
+function untyped(@nospecialize(kw::NamedTuple))
+    ks = keys(kw)
+    return NamedTuple{ks,NTuple{length(ks),Any}}(Tuple(kw))
 end
 
 """
@@ -359,6 +385,13 @@ function _vector(b, what, context)
     )
 end
 
+# A label (or kind name) given as a symbol or a string; empty names are rejected.
+function _label(x::Union{Symbol,AbstractString}, what="label")
+    s = Symbol(x)
+    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
+    return s
+end
+
 """
     check_bounds(lb, ub, context)
 
@@ -367,13 +400,6 @@ infinite), numbers or vectors of the same length, no NaN, `lb ≤ ub`, no `lb = 
 `ub = -Inf`, at least one finite bound; returns two vectors of floats, of the type of the
 values (promoted). A helper for the `declare` method of a kind.
 """
-# A label (or kind name) given as a symbol or a string; empty names are rejected.
-function _label(x::Union{Symbol,AbstractString}, what="label")
-    s = Symbol(x)
-    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
-    return s
-end
-
 function check_bounds(lb, ub, context)
     isnothing(lb) &&
         isnothing(ub) &&
@@ -444,9 +470,12 @@ end
 
 function _range(rg, n, context)
     r = rg isa Integer ? (Int(rg):Int(rg)) : rg
-    r isa OrdinalRange{<:Integer} || throw(
-        IncorrectArgument("rg must be an integer or a range of integers"; context=context),
+    r isa AbstractVector{<:Integer} || throw(
+        IncorrectArgument(
+            "rg must be an integer, a range or a vector of integers"; context=context
+        ),
     )
+    r isa OrdinalRange || (r = collect(Int, r))     # not shared with the caller
     isempty(r) && throw(IncorrectArgument("empty range rg"; context=context))
     (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
         throw(IncorrectArgument("range $r is outside 1:$n"; context=context))
@@ -562,7 +591,14 @@ function constraint!(
     kw...,
 )
     s = _label(kind_name, "kind")
-    label = isnothing(label) ? nothing : _label(label)
+    _constraint!(pre, s, isnothing(label) ? nothing : _label(label), untyped(values(kw)))
+    return nothing
+end
+
+# returns the label
+function _constraint!(
+    pre::PreModel, s::Symbol, label::Union{Nothing,Symbol}, kw::NamedTuple
+)
     kind = constraint_kind(s)
     ctx = "constraint!(pre, :$s)"
     kind_symbol(kind) === s || throw(
@@ -582,9 +618,9 @@ function constraint!(
             context=ctx,
         ),
     )
-    pre.constraints[lab] = declare(kind, pre; kw...)
+    PreModels._store!(pre.constraints, lab, declare(kind, pre; kw...))
     isnothing(label) && push!(pre.default_labels, lab)
-    return nothing
+    return lab
 end
 
 # ---------------------------------------------------------------------------------------

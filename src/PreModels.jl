@@ -12,6 +12,7 @@ using ..Times
 using ..Dynamics
 using ..Objective
 
+export current_definition
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
 export time!,
     state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
@@ -129,7 +130,8 @@ symbol of an extension argument.
 """
 function is_declared(pre::PreModel, what::Symbol)
     what === :time && return !isnothing(pre.times)
-    what === :definition && return !(pre.definition isa EmptyDefinition)
+    what === :definition &&
+        return !(current_definition(pre.definition, pre) isa EmptyDefinition)
     what in (:state, :control, :variable, :dynamics, :objective, :time_dependence) &&
         return !isnothing(getfield(pre, what))
     return haskey(pre.extensions, what)
@@ -296,6 +298,15 @@ function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
     return nothing
 end
 
+"""
+    current_definition(d, pre)
+
+What the definition `d` still says of the pre-model `pre`: read by the getters, and stored
+by `build`. By default, `d` itself; a definition type that can tell which of its parts are
+obsolete adds a method.
+"""
+current_definition(d::AbstractDefinition, pre) = d
+
 # ---------------------------------------------------------------------------------------
 # Setters
 # ---------------------------------------------------------------------------------------
@@ -429,6 +440,20 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
     return nothing
 end
 
+# Declarations are copied (bounds vectors included) when a pre-model is copied, and when a
+# model is built or reopened, so that they share no mutable state (`copy` of a declaration
+# has a generic method, field by field).
+function _copy_declarations(ds::OrderedDict{Symbol,Any})
+    new = OrderedDict{Symbol,Any}()
+    for k in keys(ds)
+        _store!(new, k, copy(ds[k]))
+    end
+    return new
+end
+
+# the type of a declaration, one for each function, is hidden from the caller
+_store!(ds, k::Symbol, @nospecialize(d)) = (ds[k]=d; nothing)
+
 """
 $(TYPEDSIGNATURES)
 
@@ -447,7 +472,7 @@ function Base.copy(pre::PreModel)
         copy(pre.extensions),
         isnothing(d) ? nothing : copy(d),
         pre.objective,
-        OrderedDict{Symbol,Any}(k => copy(c) for (k, c) in pre.constraints),
+        _copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         pre.definition,
@@ -736,32 +761,36 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Declare the dynamics on the rows `rg` (a unit range, or an integer `i` for `i:i`):
-`f!(dx, t, x, u, v)` writes these rows into `dx`, of length `length(rg)`. The pieces must
-not overlap, and must cover `1:n` at build. Requires the state.
+Declare the dynamics on the rows `rg`: an integer `i` (for `i:i`), a range (`1:2`, `1:2:5`)
+or a vector of distinct rows (`[1, 3]`). `f!(dx, t, x, u, v)` writes these rows into `dx`,
+of length `length(rg)`, in the order of `rg`. The pieces must not overlap, and must cover
+`1:n` at build. Requires the state.
 """
 function dynamics!(
-    pre::PreModel, rg::Union{Integer,AbstractUnitRange{<:Integer}}, f!; replace::Bool=false
+    pre::PreModel, rg::Union{Integer,AbstractVector{<:Integer}}, f!; replace::Bool=false
 )
     setter = "dynamics!"
     _check_callback(f!, "the dynamics", setter)
     _require(pre, :state, setter, "the rows are checked against its dimension")
-    r = rg isa Integer ? (Int(rg):Int(rg)) : (Int(first(rg)):Int(last(rg)))
+    r = Dynamics._rows(rg)
     n = dimension(pre.state::StateArgument)
     isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
-    (first(r) ≥ 1 && last(r) ≤ n) ||
+    (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
         throw(IncorrectArgument("rows $r are outside 1:$n"; context=setter))
+    allunique(r) || throw(IncorrectArgument("rows $r repeat a row"; context=setter))
     pre.dynamics = _partial(pre.dynamics, replace, setter)
     parts = (pre.dynamics::PartialDynamics).parts
     if replace
         # with replace=true, pieces outside 1:n (left by a change of dimension) and pieces
         # overlapping r are dropped, so that a partial definition can always be repaired
         filter!(
-            p -> first(p) == r || (last(first(p)) ≤ n && isempty(intersect(first(p), r))),
+            p ->
+                issetequal(first(p), r) ||
+                (!isempty(first(p)) && maximum(first(p)) ≤ n && isdisjoint(first(p), r)),
             parts,
         )
     end
-    k = findfirst(p -> first(p) == r, parts)
+    k = findfirst(p -> issetequal(first(p), r), parts)
     if !isnothing(k)
         replace || throw(
             PreconditionError(
@@ -774,7 +803,7 @@ function dynamics!(
         return nothing
     end
     for (s, _) in parts
-        isempty(intersect(s, r)) || throw(
+        isdisjoint(s, r) || throw(
             IncorrectArgument(
                 "rows $r overlap rows $s, already declared";
                 suggestion="declare disjoint pieces",
@@ -863,7 +892,10 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Declare whether the problem is autonomous. Required before `build`, with no default.
+Declare whether the problem is autonomous. Required before `build`, with no default, unless
+every function that has the time among its arguments comes from a statement of the abstract
+syntax: it is then inferred. A statement that contains the time makes the problem
+non-autonomous, whatever is declared.
 """
 function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
     _check_once(pre, :time_dependence, replace, "time_dependence!")

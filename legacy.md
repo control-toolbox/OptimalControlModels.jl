@@ -1,6 +1,6 @@
 **Differences with CTModels.jl**
 
-This file lists what differs between OptimalControlModels.jl (OCM) and the part of CTModels.jl (v0.21.4) that describes problems, and why. It is meant for the packages that move from CTModels to OCM, CTParser.jl first. Solutions, initial guesses, plots and serialisation are outside OCM, and are not listed.
+This file lists what differs between OptimalControlModels.jl (OCM) and the part of CTModels.jl (v0.21.4) that describes problems, and why. It is meant for the packages that move from CTModels to OCM. The abstract syntax is compared with CTParser.jl in §9. Solutions, initial guesses, plots and serialisation are outside OCM, and are not listed.
 
 The rule: OCM does what is clean and safe for OCM. A feature of CTModels is kept when it is useful in itself, never for compatibility alone. Every difference is listed here with its reason, and tested in `test/ctmodels/differences.jl` when it can be. `test/ctmodels/names.jl` gives the place in OCM of each name exported by CTModels.
 
@@ -131,7 +131,7 @@ The text of the messages, of the warnings and of the display also differs.
 
 ## 8. New, or better, in OCM
 
-1. **A model can be edited.** `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` give a new model. In CTModels, the problem is written again.
+1. **A model can be edited.** `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` give a new model. `@update` and `@update!` do the same with statements of the abstract syntax. In CTModels, the problem is written again.
 2. **All the errors at once.** `validate` lists the inconsistencies of a pre-model without building it, and `build` reports all of them, each with a suggestion; CTModels stops at the first one.
 3. **More mistakes are found**: misplaced keywords, constraints without effect, equal indices of free times, infinite times, wrong lengths of the variable (§3, §4).
 4. **The order of the setters is free**, and a declaration can be replaced.
@@ -144,3 +144,67 @@ The text of the messages, of the warnings and of the display also differs.
 11. **A package that reads models can refuse what it does not handle**: `check_supported` lists the members of a model outside its scope, extensions included.
 12. **All the callbacks can be transformed at once**, with `map_functions`.
 13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
+14. **The definition follows the problem.** A problem written with `@def` keeps its statements, and drops those that an edit has made obsolete; `expression(ocp)` gives a block made of them, which defines the same problem when no part comes from the functional API (`has_complete_definition(ocp)`), and the display shows the formulas. In CTModels, the definition is the block as written, whatever happens next.
+15. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.
+
+## 9. Abstract syntax: differences with CTParser.jl
+
+The macro `@def` of OCM reads the syntax of CTParser.jl (v0.9.7), and was written from a blank page. It only calls the setters, and uses no `eval`. Initial guesses (`@init`) and the generation of ExaModels code are not in OCM.
+
+### What was checked
+
+1. **Replay.** Three test files of CTParser run on OCM (`test/ctparser`): those on the functional backend, and the part of `test_control_zero.jl` without `@init` nor ExaModels.
+
+   | File | Assertions | Pass on OCM |
+   | --- | ---: | ---: |
+   | `test_onepass_fun.jl`: the syntax | 647 | **623** |
+   | `test_onepass_fun_bis.jl`: mostly internals and messages | 376 | 87 |
+   | `test_control_zero.jl`, in part | 15 | 13 |
+
+   `test_hygiene.jl` mixes `@def` with `@init` and ExaModels in the same modules: its assertions on `@def` are written again in `test/test_abstract.jl`.
+
+2. **Collection.** The 22 problems of OptimalControlProblems.jl written with `@def` are all parsed, without a change. Their 41 versions are evaluated, and the 19 problems that have two versions give the same values in both.
+
+The 315 assertions that do not pass:
+
+| Assertions | What they check | Why they do not pass |
+| ---: | --- | --- |
+| 184 | Internal functions and types of CTParser (`p_dynamics!`, `ParsingInfo`, `__throw`, …) | The internals differ. |
+| 68 | The text of messages | OCM has its own; the suggestions of CTParser that were better were adopted. |
+| 14 | Names of the generated functions | In OCM, the function shows its statement. |
+| 10 | The trace of the parser (`log=true`, or a last argument `true`) | The display of the model shows what was understood. |
+| 9 | `1 ≤ x₂(t)` is rejected | Accepted (below). |
+| 7 | Choice of the backends | There is one translation, to the setters. |
+| 6 | An alias that mixes `y₁(0)` or `y₁(t)` with an untimed `y₄`, then evaluated at another time | Rejected when the problem is defined; with CTParser, the function fails when it is called. |
+| 5 | Values and allocations, read from a tuple of functions | OCM has constraint blocks (§2); the same properties are tested in `test/test_abstract.jl`. |
+| 3 | `1 + 2 + ∫(…)` and `∫(…) / 2` are rejected | Accepted (below). |
+| 2 | `aa(s)` with `aa = y₁(s)` fails when called | Accepted: the alias is already evaluated at `s`. |
+| 2 | A vector literal of the wrong length fails when called | Rejected when the problem is defined. |
+| 2 | Dynamics with missing rows: `PreconditionError` | `InconsistentModel` (§7). |
+| 2 | The control declared after the dynamics is rejected | The order is free. |
+| 1 | `PRAGMA(…)` | Not kept: a block declares a problem, and runs nothing. |
+
+### Accepted by OCM only
+
+1. **Any order**, for the declarations and for the aliases.
+2. **`1 ≤ x₂(t)`**, read as `x₂(t) ≥ 1`: there is no other meaning.
+3. **A cost with any number of terms**, without added parentheses, with several integrals, and with a constant factor or divisor on each.
+4. **`ẋ₁(t) == …`, `q̇(t) == …`** for a component, and dynamics on any set of components, `∂(x[[1, 3]])(t) == …`.
+5. **`x₁₂` with a symbolic dimension, and `R²¹`**: the names of the components are those of the model, without a limit.
+6. **Fixed times by value**: after `t ∈ [t0, 1], time` with `t0 = 0`, both `x(t0)` and `x(0)` are the initial state. A variable that is not in the declaration of the time is not a time, even when it has the right value. CTParser compares the text.
+7. **Local names**: those of a comprehension, of an anonymous function or of a `let` hide the names of the problem, as in Julia.
+8. **`$a`** for a value of the user whose name is one of the problem.
+9. **Updates**: `@update`, `@update!` and the marks `replace` and `remove` (§8).
+
+### Accepted by CTParser only
+
+| Form | Reason | Instead |
+| --- | --- | --- |
+| `@def ocp begin … end` | An assignment hidden in a macro. | `ocp = @def begin … end` |
+| `@def … true`, `log=true` | The display of the model shows what was understood. | `ocp` |
+| `PRAGMA(…)` | A block declares a problem. | Code outside the block |
+| An alias with a name of the problem: `tf = 2` when `tf` is the variable | It hides the name everywhere, and is most likely a slip for `tf == 2`. | `tf == 2`, or another name for the alias |
+
+### Errors
+
+All the errors of a block are reported at once, in a `ParsingError`, with the file and the line of each statement; CTParser stops at the first one. They are thrown when the block is run, not when the macro is expanded, since the names of the problem are known then. More mistakes are found when the problem is defined: components out of range, literals of the wrong length, a state at a time that is not an end point.

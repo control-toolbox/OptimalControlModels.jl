@@ -60,13 +60,16 @@ keeps the other bound, unless that bound is infinite (a one-sided constraint), i
 case it follows the new dimension.
 """
 function update_constraint!(pre::PreModel, label::Symbol; kw...)
+    return _update_constraint!(pre, label, Constraints.untyped(values(kw)))
+end
+function _update_constraint!(pre::PreModel, label::Symbol, kw::NamedTuple)
     context = "update_constraint!(pre, :$label)"
     _check_label(pre, label, context)
     d = pre.constraints[label]
     kind = declaration_kind(d)
     Constraints._check_keywords(kind, keys(kw), context; label=false)
     old = declaration_keywords(d)
-    new_kw = merge(old, values(kw))
+    new_kw = merge(Constraints.untyped(old), kw)
     # a one-sided bound left out follows the new dimension
     for (b, other) in ((:lb, :ub), (:ub, :lb))
         if haskey(kw, other) && !haskey(kw, b) && haskey(old, b) && all(isinf, old[b])
@@ -74,12 +77,12 @@ function update_constraint!(pre::PreModel, label::Symbol; kw...)
         end
     end
     new = try
-        declare(kind, pre; new_kw...)
+        declare(kind, pre; Constraints.untyped(new_kw)...)
     catch e
         e isa IncorrectArgument || rethrow()
         throw(IncorrectArgument(e.reason; suggestion=e.suggestion, context=context))
     end
-    pre.constraints[label] = new   # same key: position kept
+    PreModels._store!(pre.constraints, label, new)   # same key: position kept
     return nothing
 end
 
@@ -137,7 +140,8 @@ $(TYPEDSIGNATURES)
 
 Replace each callback `f` of the pre-model (dynamics, objective terms, constraint
 declarations) by `w(f)`, with `map_functions` on each of them. The arguments, the time
-points and the abstract definition are kept. If a callback family has no method, the
+points and the abstract definition are kept. So is the time dependence, which is then
+declared if the new callbacks do not show it. If a callback family has no method, the
 `IncorrectArgument` is thrown before any change: reset the definition with `definition!`
 when the new callbacks no longer match it.
 """
@@ -149,7 +153,10 @@ function map_functions!(w, pre::PreModel)
     new_c = typeof(pre.constraints)(
         label => map_functions(w, c) for (label, c) in pre.constraints
     )
+    td = time_dependence(pre)       # before: a new callback may say nothing of it
     pre.dynamics, pre.objective, pre.constraints = new_d, new_o, new_c
+    # nothing to declare when the new callbacks say it too
+    time_dependence(pre) === td || (pre.time_dependence = td)
     return nothing
 end
 

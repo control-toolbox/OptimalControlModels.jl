@@ -2,7 +2,9 @@
 
 This page is for the other half of the audience: code that receives a `Model` and reads
 it, a transcription for a solver for instance. Everything is read with getters; the
-fields of a model, of a pre-model and of a block are internal.
+fields of a model, of a pre-model and of a block are internal. A model written with the
+[abstract syntax](abstract.md) is read in the same way: its functions follow the same
+conventions.
 
 ## A problem to read
 
@@ -103,6 +105,33 @@ of dimension 0, so that every model is read the same way:
 
 ```@example read
 dim_path_constraints_nl(ocp), dimension(path_constraints_nl(ocp))
+```
+
+## The statements
+
+A model written with the abstract syntax also keeps its statements. They are there for
+people and for tools that show a problem; the functions and the blocks above are what a
+consumer computes with.
+
+```@example read
+ocp2 = @def begin
+    t ∈ [0, 1], time
+    x ∈ R, state
+    u ∈ R, control
+    x(0) == 1, start
+    ẋ(t) == -x(t) + u(t)
+    ∫(x(t)^2 + u(t)^2) → min
+end
+expression(ocp2)
+```
+
+`has_abstract_definition(ocp)` tells whether a model has a definition, and
+`OptimalControlModels.statements(ocp)` returns one record per statement (see
+[Definition](abstract.md#Definition)). `expression` returns `nothing` for a model written
+with the functional API:
+
+```@example read
+has_abstract_definition(ocp2), has_abstract_definition(ocp), expression(ocp)
 ```
 
 ## Before trusting a model
