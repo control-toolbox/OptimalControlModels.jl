@@ -243,6 +243,8 @@ end
         (u(t) > 0 && p(t) > 0 ? p(t) : -1) ≤ 1, conditional
         (g(1) ∘ abs)(q(t)) ≤ 1, composed
         (:a === :a) * u(t) ≤ 1, quoted
+        length(Vector{Float64}(undef, 2)) + u(t) ≤ 1, parametric
+        (:(u + q) isa Expr) * u(t) ≤ 1, expression
         (
             begin
                 ∫(u(t))
@@ -261,6 +263,8 @@ end
         :conditional => 2,
         :composed => 2,
         :quoted => 5,
+        :parametric => 7,
+        :expression => 5,
     )
         @test con(ocp, l, 0.0, x̂, 5.0, nothing) == [v]
     end
@@ -457,6 +461,9 @@ end
         "at the initial time or at the final time" => @wrong(q(0.5) == 1),
         "at the initial time or at the final time" => @wrong(q(tf / 2) == 1),
         "at the initial time or at the final time" => @wrong(sum(q(s) for s in 0:1) == 1),
+        # a component of the variable that is not a time, and the whole variable
+        "at the initial time or at the final time" => @wrong(q(λ) == 1),
+        "at the initial time or at the final time" => @wrong(q(v) == 1),
         "outside the components" => @wrong(x[3](0) == 0),
         "selects no component" => @wrong(x[2:1](0) == 0),
         "a mask of length 1" => @wrong(x[[true]](0) == 0),
@@ -555,6 +562,48 @@ end
     @test thrown(() -> Abstract.apply!(pre, @statements((x, remove)))) isa ParsingError
     control!(pre, 1, "d")
     @test thrown(() -> Abstract.apply!(pre, @statements((d, remove)))) isa ParsingError
+end
+
+@testset "suggestions" begin
+    # the time is not declared yet
+    pre = PreModel()
+    state!(pre, 1)
+    e = thrown(() -> Abstract.apply!(pre, @statements(x == 1)))
+    @test startswith(e.issues[1].suggestion, "write `x(t)`")
+    for (e, s) in (
+        @wrong(q(t) ≤ u(t)) => "write `q(t) - u(t) ≤ 0`",
+        @wrong(q(t) == u(t) + 1) => "write `q(t) - (u(t) + 1) == 0`",
+        @wrong(0 ≤ q(0) ≤ tf) => "write two constraints, one of them `q(0) - tf ≤ 0`",
+        @wrong(tf ≤ q(0) ≤ 1) => "write two constraints, one of them `tf - q(0) ≤ 0`",
+        @wrong(u(0) ≤ 1) => "write `u(t)`",
+        @wrong(u[1](0) ≤ 1) => "evaluate it at `t`",
+        @wrong(q(0) == q(tf) .+ 1) => "write `q(0) - (q(tf) .+ 1) == 0`",
+        @wrong(q(0) == 2 * q(tf)) => "write `q(0) - 2 * q(tf) == 0`",
+        @wrong(x(0) == x(tf)) => "write `x(0) - x(tf) == zeros(2)`",
+        @wrong(x(0) == x(tf) .+ 1) => "write `x(0) - (x(tf) .+ 1) == zeros(2)`",
+        @wrong(0 ≤ u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
+        @wrong(u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
+    )
+        @test e isa ParsingError && e.issues[1].suggestion == s
+    end
+end
+
+# the names of the package are not looked up where the macro is used
+module Hidden
+    using OptimalControlModels: @def, @update
+    const OptimalControlModels, Syntax, Abstract, Base, build = 1, 2, 3, 4, 5
+    const ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        ẋ(t) == -x(t)
+        x(1)^2 → min
+    end
+    const new = @update ocp x(0) == 1
+end
+
+@testset "hygiene" begin
+    @test Hidden.ocp isa Model && Hidden.new isa Model
+    @test dyn(Hidden.ocp, 0.0, 2.0, nothing, nothing) == [-2]
 end
 
 @testset "errors in declarations" begin

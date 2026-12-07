@@ -188,8 +188,8 @@ a number or a vector of the right length; otherwise, the function throws a
 is a scalar.
 
 A formula can use calls, operators, broadcasts, indexing, comprehensions, conditions,
-anonymous functions, `let` and macros. Other forms of Julia (loops, assignments, …) go to
-a function defined outside the block.
+anonymous functions, `let`, `begin` blocks with assignments, and macros. Other forms of
+Julia (loops, function definitions, …) go to a function defined outside the block.
 
 ## Errors
 

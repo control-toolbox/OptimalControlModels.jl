@@ -347,9 +347,7 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
         _fail("`$x` is not the state, nor one of its components")
     end
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
-    e, b = _sides(
-        left, right, "$(text(left.captured.expr)) - ($(text(right.captured.expr))) == 0"
-    )
+    e, b = _sides(tab, left, right, "==")
     v = constant(b, "the value")
     return _constraint!(pre, s, tab, e, v, v)
 end
@@ -428,21 +426,58 @@ end
 
 # --- constraints -----------------------------------------------------------------------
 
+# the constraint `a - b op 0` to write instead of `a op b`
+function _difference(tab::NameTable, a::Resolved, b::Resolved, op)
+    uses = union(a.uses, b.uses)
+    isdisjoint(uses, (:initial, :final)) ||
+        isdisjoint(uses, (:time, :state, :control)) ||
+        return nothing
+    y = b.captured.expr
+    # no parentheses only when nothing in `b` can bind less than the minus sign
+    simple =
+        !(y isa Expr) ||
+        y.head === :ref ||
+        (y.head === :call && (y.args[1] in (:*, :/, :^) || !Base.isoperator(y.args[1])))
+    s = text(y)
+    ns = filter(!isnothing, [_shown_length(a, tab), _shown_length(b, tab)])
+    n = isempty(ns) ? 1 : maximum(ns)
+    zero = n == 1 ? "0" : "zeros($n)"
+    return string(text(a.captured.expr), " - ", simple ? s : "($s)", " $op ", zero)
+end
+
 # the side with the problem, and the constant one
-function _sides(a, b, rewritten)
-    is_of_problem(a) &&
-        is_of_problem(b) &&
-        _fail("both sides depend on the problem"; suggestion="write `$rewritten`")
+function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
+    if is_of_problem(a) && is_of_problem(b)
+        x = _difference(tab, a, b, op)
+        _fail(
+            "both sides depend on the problem";
+            suggestion=isnothing(x) ? _MIXED : "write `$x`",
+        )
+    end
     is_of_problem(a) && return a, b
     is_of_problem(b) && return b, a
     return _fail("no name of the problem in this constraint")
 end
+const _MIXED = "a constraint cannot relate the current time to the initial or final time"
 
 function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::NameTable)
     rs = map(c -> resolve(tab, c), s.parts)
     if length(rs) == 3
         lower, e, upper = rs
         is_of_problem(e) || _fail("no name of the problem in `$(text(e.captured.expr))`")
+        for (b, side) in ((lower, "lower"), (upper, "upper"))
+            is_of_problem(b) || continue
+            x, y = side == "lower" ? (b, e) : (e, b)
+            d = _difference(tab, x, y, "≤")
+            _fail(
+                "the $side bound `$(text(b.captured.expr))` depends on the problem";
+                suggestion=if isnothing(d)
+                    _MIXED
+                else
+                    "write two constraints, one of them `$d`"
+                end,
+            )
+        end
         return _constraint!(
             pre,
             s,
@@ -453,7 +488,7 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
         )
     end
     a, b = rs
-    e, c = _sides(a, b, "$(text(a.captured.expr)) - ($(text(b.captured.expr))) ≤ 0")
+    e, c = _sides(tab, a, b, "≤")
     v = constant(c, "the bound")
     return if e === a
         _constraint!(pre, s, tab, e, nothing, v)

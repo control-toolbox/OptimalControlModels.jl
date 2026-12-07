@@ -2,7 +2,8 @@
 
 This page goes through each setter on three problems: the double integrator in minimum
 time (free final time), a problem without control, and a problem with partial
-dynamics. The rules of each setter are in the [specification](spec.md#Setters).
+dynamics. The rules of each setter are in the [specification](spec.md#Setters). The last
+problem, the Goddard rocket, is written with the [abstract syntax](abstract.md).
 
 ## Minimum time: free final time
 
@@ -99,6 +100,53 @@ lower_bounds(blk), row_labels(blk)
 ```@example tour
 dynamics_parts(ocp)
 ```
+
+## The Goddard rocket, with the abstract syntax
+
+The altitude ``r``, the speed ``v`` and the mass ``m`` of a rocket are controlled by its
+thrust ``u``, and the final altitude is maximised. The functions and the constants are
+ordinary Julia, defined outside the block, and aliases shorten the formulas.
+
+```@example tour
+Cd, β, Tmax, b, vmax, mf = 310, 500, 3.5, 2, 0.1, 0.6
+drag(r, v) = Cd * v^2 * exp(-β * (r - 1))
+
+goddard = @def begin
+    tf ∈ R, variable
+    t ∈ [0, tf], time
+    x = (r, v, m) ∈ R³, state
+    u ∈ R, control
+
+    D = drag(r(t), v(t))
+    T = Tmax * u(t)
+
+    x(0) == [1, 0, 1], initial
+    m(tf) == mf, final_mass
+    0 ≤ u(t) ≤ 1, thrust
+    0 ≤ v(t) ≤ vmax, speed
+    r(t) ≥ 1
+    tf ≥ 0, duration
+
+    ∂(r)(t) == v(t)
+    ∂(v)(t) == (T - D) / m(t) - 1 / r(t)^2
+    ∂(m)(t) == -b * T
+
+    r(tf) → max
+end
+```
+
+The kind of each constraint is found from its formula. A variant of the problem is an
+update, here a final time constrained to 0.2 and no limit on the speed:
+
+```@example tour
+@update goddard begin
+    speed, remove
+    tf == 0.2, duration, replace
+end
+```
+
+The two styles can be mixed: `PreModel(goddard)` is an ordinary pre-model, for the setters
+as for `@update!`.
 
 ## Checking before building
 

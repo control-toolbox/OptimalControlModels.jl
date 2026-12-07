@@ -177,12 +177,23 @@ function _at(tab, c::Captured, s::Site, what)
         where === :final && return :final, StateFinal
     end
     written = "`$(s.name)($(text(s.arg)))`"
-    what === :control &&
-        _fail("$written: the control is evaluated at the time `$(_time_name(tab))` only")
+    what === :control && _fail(
+        "$written: the control is evaluated at the time `$(_time_name(tab))` only";
+        suggestion=if _is_indexed(c.expr, s.name)
+            "evaluate it at `$(_time_name(tab))`"
+        else
+            "write `$(s.name)($(_time_name(tab)))`"
+        end,
+    )
     return _fail(
         "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
         suggestion="interior points are not part of the abstract syntax",
     )
+end
+
+_is_indexed(e, name) = false
+function _is_indexed(e::Expr, name)
+    return (e.head === :ref && e.args[1] === name) || any(a -> _is_indexed(a, name), e.args)
 end
 
 function _time_name(tab)
