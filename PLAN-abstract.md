@@ -231,9 +231,13 @@ One getter, `statements(ocp)` (public, not exported), returns the live records, 
 
 | Extension | Where it enters |
 | --- | --- |
-| interior points | the resolution of times (§4.3) looks at all the time points of the registry; a selector "state at point k"; a constraint kind, as in the developer guide |
+| interior points (CTParser issue 1) | the resolution of times (§4.3) looks at all the time points of the registry; a selector "state at point k"; a constraint kind, as in the developer guide |
 | parameters | a role `parameter` and a selector for the new argument |
-| declarations with bounds, `u ∈ [-1, 1], control` | syntax only: a declaration and a box |
+| declarations with bounds, `u ∈ [-1, 1], control`, `tf ∈ R₊, variable`, `x ∈ R × [0, 1], state` (CTParser issues 30, 385) | syntax only: a declaration and a box |
+| several declarations in one line, `(t, x, u) ∈ [0, 1] × R³ × R²` (CTParser issues 30, 385) | syntax only: the roles follow from the order |
+| states, controls and variables that are matrices or tensors, real or complex (CTParser issue 181) | first the functional API: the dimension of an argument becomes a size; then the sets of the declarations and the indices `X[i, j](t)` |
+| Lie and Poisson brackets in the formulas (CTParser issue 385) | to assess: today, a function or a macro of another package, called in the formula |
+| constraints with a meaning of their own, such as a loss region (CTParser issues 1, 29) | a word after the constraint, and a constraint kind, as in the developer guide |
 | connection of the functional API with ModelingToolkit (MTK) | a package extension, or a package of its own, so that OCM gets no dependency; to be planned later (jb, 2026-12-07). Directions to assess: an OCM model from an MTK system, and the converse |
 | new roles in general | the role word is dispatched on (`Val(:state)`), so an extension adds methods |
 

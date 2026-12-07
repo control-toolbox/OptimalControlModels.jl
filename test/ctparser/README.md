@@ -1,6 +1,6 @@
 **Checks of the abstract syntax against other packages**
 
-Run by hand, from the root of the repository; neither package is a dependency. The results are in `legacy.md`, §9.
+`coverage.jl` is part of the test suite. The two other scripts are run by hand, from the root of the repository; neither package is a dependency. The results are in `legacy.md`, §9.
 
 1. `replay.jl` runs test files of [CTParser.jl](https://github.com/control-toolbox/CTParser.jl) (v0.9.7, b62e7b6) on the `@def` of OCM. A statement that throws is printed, and the next ones still run.
 
