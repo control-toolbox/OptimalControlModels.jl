@@ -242,11 +242,11 @@ function _inline!(out, e::Expr)
 end
 
 function _tidy(s)
+    # first, since the next patterns contain indices: `(x[2:var"end"])(0)`
+    s = replace(s, "var\"end\"" => "end", "var\"begin\"" => "begin")
     return replace(
         s,
-        "var\"end\"" => "end",
-        "var\"begin\"" => "begin",
-        r"\((\w+\[[^\[\]()]*\])\)(?=\()" => s"\1",
+        r"\((\w+(\[(?:[^\[\]]|(?2))*\]))\)(?=\()" => s"\1",      # balanced brackets
         r"\((∂\([^()]*\))\)(?=\()" => s"\1",
         " ^ " => "^",
     )

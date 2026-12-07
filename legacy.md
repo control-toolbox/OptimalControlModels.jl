@@ -165,6 +165,8 @@ The macro `@def` of OCM reads the syntax of CTParser.jl (v0.9.7), and was writte
 
 2. **Collection.** The 22 problems of OptimalControlProblems.jl written with `@def` are all parsed, without a change. Their 41 versions are evaluated, and the 19 problems that have two versions give the same values in both.
 
+3. **Tests of the syntax**, at each run of the test suite (`test/ctparser/coverage.jl`): the components and ranges of CTParser pull request 251, in every place where they can be written; the formulas and problems of `test_onepass_exa.jl` and `test_dynamics_exa.jl`, for their syntax only, since nothing is discretised nor solved; one case for each issue on the syntax (below). The blocks of these files were also all read by OCM, by hand: the only valid one that is rejected uses `PRAGMA`.
+
 The 315 assertions that do not pass:
 
 | Assertions | What they check | Why they do not pass |
@@ -183,6 +185,22 @@ The 315 assertions that do not pass:
 | 2 | Dynamics with missing rows: `PreconditionError` | `InconsistentModel` (§7). |
 | 2 | The control declared after the dynamics is rejected | The order is free. |
 | 1 | `PRAGMA(…)` | Not kept: a block declares a problem, and runs nothing. |
+
+### Issues of CTParser
+
+The open issues on the syntax, on 2026-12-07. The others are about ExaModels, discretisation, GPU, initial guesses or the internals of CTParser.
+
+| Issue | In OCM |
+| --- | --- |
+| 22: `ẋ₁(t) == …`, `q̇(t) == …` | Accepted. |
+| 31: check of the factors of an integral | A factor that depends on the time or on the state is an error. |
+| 32: incremental definition | `@update`, `@update!`. |
+| 125, 138: definition in a function, world age | A block can be in a function, with its arguments; no `eval`. |
+| 260: components and ranges, `x[1:end]`, `x[1:n]`, `ẋ[1:3](t)` | Accepted everywhere. |
+| 400: scalar bound on a vector | An error: one bound for each component, `x(t) ≤ [1, 1]`. For a formula, such as `x(1) - x(0) ≤ 0`, the length is known only when the function is called, and the error comes then, with the statement. |
+| 401: bound that depends on the problem | Settled: `1 ≤ x₂(t)` is accepted, and `x₁(t) ≤ u(t)` is an error, which gives the form to write, `x₁(t) - u(t) ≤ 0`. |
+| 402, 403: `R²¹`, `x₁₂` with a symbolic dimension | Accepted. |
+| 1, 29, 30, 181, 290, 385: interior points, several phases, loss regions, bounds in the declarations, declarations in one line, matrices, brackets | Not in OCM; later extensions, `PLAN-abstract.md` §9. The penalisation and the symbolic reduction of 290 transform a problem: they belong to other packages. |
 
 ### Accepted by OCM only
 

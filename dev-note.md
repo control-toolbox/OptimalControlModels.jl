@@ -2,6 +2,16 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-07 (abstract syntax, coverage of CTParser)
+
+- **Question of jb**: what was previously done in CTParser, open issues included, must be covered. The replay of its functional tests was recorded; its other problems, its tests of ranges (pull request 251) and its issues were not. They are now in `test/ctparser/coverage.jl`, run with the test suite, and in `legacy.md` §9.
+- **Syntax only (jb)**: the problems of its ExaModels tests are read and evaluated; nothing depends on a modeller, a solver or a method.
+- **Scalar bound on a vector (jb)**: stays an error (CTParser issue 400). Rejected: applying it to each component.
+- **`x₁(t) ≤ u(t)` (jb)**: stays an error (CTParser issue 401).
+- **Extensions (jb)**: what the issues ask and OCM does not have is listed in `PLAN-abstract.md` §9.
+- **Found**: `x[2:end](0)` was displayed as `x[2:var"end"](0)`. Fixed.
+- **GPU (jb)**: outside OCM, which describes problems (CTParser issue 444).
+
 ## 2026-12-07 (abstract syntax, independent review and merge)
 
 - **Release of v0.1.0 in two pull requests (jb)**: after jb's go, #20 is merged with its texts only (README, documentation, notes), then a pull request `release/v0.1.0` changes `Project.toml`, `CHANGELOG.md` and `BREAKING.md`. The release gate of control-toolbox refuses any other file in a release pull request. Rejected: merging #20 as it is, without the gate.
