@@ -68,10 +68,30 @@ A name in an expression is, in this order:
 The components of an argument `x` also have the names `x₁` and `x1`, `x₂` and `x2`, …, up
 to its dimension, unless they name something else in the problem.
 
-The values of the user are read when the functions of the model are called, as in any
-function. `$a` is the value of `a` when the block is run, even when `a` is also a name of
-the problem. It is a value: it cannot be a label, a name or a role. `$integral(f, 0, 1)` calls
-a function of the user that has a name of the syntax.
+The values of the user are read at two moments. In a formula (dynamics, cost, constrained
+expression), they are read when the functions of the model are called, as in any function.
+Dimensions, bounds of the time, bounds of the constraints, rows, and the times at which the
+state is evaluated are read once, when the block is run:
+
+```@example abstract
+a = 1.0
+ocp = @def begin
+    t ∈ [0, 1], time
+    x ∈ R, state
+    ẋ(t) == a * x(t)
+    x(t) ≤ a, c
+    x(1) → min
+end
+a = 2.0
+dx = zeros(1)
+dynamics(ocp)(dx, 0.0, 1.0, nothing, nothing)
+dx, constraint_bounds(ocp, :c)      # the new value, and the old one
+```
+
+`$a` is the value of `a` when the block is run, even when `a` is also a name of
+the problem. It is a value: it cannot be a label, a name or a role. `∂`, `derivative`,
+`∫` and `integral` are words of the syntax: `$integral(f, 0, 1)` calls a function of the user
+with such a name.
 
 A name that is neither one of the problem nor defined when the block is run gives a warning
 when it is used as a value (`a`) or evaluated at a time: it is most often a misspelling, such
@@ -205,6 +225,11 @@ A vector literal `[a, b]` is evaluated without allocation. Any other expression 
 a number or a vector of the right length; otherwise, the function throws a
 `DimensionMismatch` with the statement. As everywhere in OCM, an argument of dimension 1
 is a scalar.
+
+In a script, a formula that reads a global variable is slow, as any function of Julia:
+declare it `const`, or write `$a`. In a function that both writes a problem and evaluates it
+many times, pass the model to another function, since its type is known only when the block is
+run.
 
 A slice of the state, of the control or of the variable, as `x[1:2](t)` or `x(t)[1:2]`, is a
 view: a formula must not modify it. The arrays of the user are indexed as in Julia.
