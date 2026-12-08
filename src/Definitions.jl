@@ -16,7 +16,7 @@ using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable, StatementFunction, meaning
 using ..Models: _callbacks, _dimensions, _known_time_dependence
 using ..Basics: obsolete_reason, unfit_reason
-import ..PreModels: current_definition
+import ..PreModels: current_definition, without_time
 import ..Models: expression
 
 export StatementRecord, StatementDefinition
@@ -183,6 +183,9 @@ _records(d::StatementDefinition) = d.records
 "The interior times that the statements declared by using them."
 statement_times(d::AbstractDefinition) = AbstractTimePoint[]
 statement_times(d::StatementDefinition) = d.times
+function without_time(d::StatementDefinition, nm::String)
+    return StatementDefinition(d.records, filter(p -> Times.name(p) != nm, d.times))
+end
 function record_times!(pre::PreModel, times)
     d = pre.definition
     d isa StatementDefinition && (pre.definition = StatementDefinition(d.records, times))

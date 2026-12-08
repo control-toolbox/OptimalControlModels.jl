@@ -244,7 +244,11 @@ function _no_sites(M)
         "local operators",
     )
 end
-Base.:/(::Union{Number,UniformScaling,LocalOperator}, ::LocalOperator) = _no_power(-1)
+function Base.:/(
+    ::Union{Number,AbstractVector,UniformScaling,LocalOperator}, ::LocalOperator
+)
+    return _no_power(-1)
+end
 
 Base.one(P::LocalOperator{C}) where {C} = _identity(P, one(C))
 

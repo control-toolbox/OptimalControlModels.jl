@@ -162,6 +162,7 @@ struct Context
     placed::Dict{Any,LocalOperator}         # operators already placed on their sites
     resolved::IdDict{Any,Resolved}
     undefined::Set{Symbol}
+    what::String                            # what is read, for the messages
 end
 
 # whether the node contains an operator that the algebra can reach
@@ -212,7 +213,7 @@ function _check_names(c::Context, n::Factor)
             suggestion=if called
                 "an alias and an operator are written without argument: `H`, and not `H(t)`"
             else
-                "write the Hamiltonian with `+`, `-`, `*`, `/`, `^`, `'` and `∑`"
+                "write the $(c.what) with `+`, `-`, `*`, `/`, `^`, `'` and `∑`"
             end,
         )
     end
@@ -633,7 +634,13 @@ names that it reads and that are not defined.
 function hamiltonian_terms_of(pre::PreModel, tab::NameTable, n::Node)
     dims = (tab.state::QuantumState).dims
     c = Context(
-        tab, dims, operator_sources(pre), Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}()
+        tab,
+        dims,
+        operator_sources(pre),
+        Dict{Any,LocalOperator}(),
+        IdDict(),
+        Set{Symbol}(),
+        "Hamiltonian",
     )
     parts, zeros = Part[], Part[]
     for s in _summands!(Summand[], c, n, (), true), m in s.monomials
@@ -763,7 +770,13 @@ function prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
     ops = filter(n -> _means(tab, n)[1] === :operator, names)
     if isempty(ops)
         isempty(names) && is_defined(x.expr) || return nothing
-        return Expectation(_call(x.value, x.expr))
+        F = Expectation(_call(x.value, x.expr))
+        # a matrix can also be for a part of the state, or for a constant
+        e = x.state
+        whole = e isa Expr && e.head === :call && e.args[1] === Symbol(name(a))
+        reason = whole ? operator_reason(F, a) : nothing
+        isnothing(reason) || _fail("`$(text(x.expr))`: $reason")
+        return F
     end
     e = text(x.expr)
     others = setdiff(names, ops)
@@ -783,7 +796,9 @@ end
 
 function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symbol)
     sources = only(p for p in tab.parts if p isa OperatorTable).sources
-    c = Context(tab, a.dims, sources, Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}())
+    c = Context(
+        tab, a.dims, sources, Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}(), "operator"
+    )
     if isnothing(x.node)
         x.expr === n && _fail(
             "the operator `$n` has no site";
@@ -798,7 +813,7 @@ function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symb
     return (m.scale * m.unit) * (m.operator::LocalOperator)
 end
 
-# a matrix can be for a part of the state, or for a constant: its size is checked by each call
+# the size of a matrix is checked by `prepare`
 function prepared_reason(F::Expectation, a::QuantumState)
     return F.operator isa LocalOperator ? operator_reason(F, a) : nothing
 end

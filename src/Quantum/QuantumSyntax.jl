@@ -582,6 +582,8 @@ The second argument of `expectation`, which can be written with the operators of
 $(TYPEDFIELDS)
 """
 struct OperatorArgument
+    "the first argument of the call"
+    state::Any
     "the argument"
     expr::Any
     "the function, as written"
@@ -595,13 +597,14 @@ struct OperatorArgument
 end
 function bind(a::OperatorArgument, fs, missing)
     f, v, n = (bind(x, fs, missing) for x in (a.f, a.value, a.node))
-    return OperatorArgument(a.expr, a.name, f, v, n)
+    return OperatorArgument(a.state, a.expr, a.name, f, v, n)
 end
 
-function read_argument(::Val{:expectation}, r::Reader, f, a)
+function read_argument(::Val{:expectation}, r::Reader, f, args)
+    a = args[end]
     node = _may_have_operator(a, Symbol[]) ? _node(r, a, Symbol[], true) : nothing
     value = _small!(r.functions, _julia_sums(a))
-    return OperatorArgument(_shown(r, a), f, _small!(r.functions, f), value, node)
+    return OperatorArgument(args[1], _shown(r, a), f, _small!(r.functions, f), value, node)
 end
 
 function read_dynamics(::Val{:*}, r::Reader, d::Derivative, right)

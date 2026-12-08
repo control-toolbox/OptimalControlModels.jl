@@ -55,7 +55,7 @@ import ..Abstract:
     described,
     endpoint_cost,
     equation!,
-    forget_times!,
+    used_times,
     integral_cost,
     missing_statement,
     nonlinear_constraint!,
@@ -145,7 +145,9 @@ function check_applied(
         (r.item[1] in (:dynamics, :objective, :constraint) && !(r.item in items)) ||
             continue
         current_item(pre, r.item) == r.made || continue
-        read = mapreduce(free_names, union, values(r.formulas); init=Set{Symbol}())
+        # the bounds too, but not the label
+        e = r.expanded
+        read = free_names(e isa Expr && e.head === :tuple ? e.args[1] : e)
         for (n, m) in r.names
             (n in read && m isa Tuple && m[1] isa Tuple && m[1][1] === :operator) ||
                 continue
@@ -170,18 +172,10 @@ function _rewritten(tab::NameTable, item)
     return "`$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t), replace`"
 end
 
-function forget_times!(
-    @nospecialize(a::QuantumState), pre::PreModel, made, replaced::Set{Symbol}
-)
-    reg = pre.times
-    isnothing(reg) && return nothing
-    used = Set{String}(
+function used_times(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set{Symbol})
+    return String[
         d.time for (l, d) in pre.constraints if d isa PointDeclaration && !(l in replaced)
-    )
-    for p in interior_points(reg)
-        p in made && !(name(p) in used) && remove_time_point!(pre, name(p))
-    end
-    return nothing
+    ]
 end
 
 # --- equations -------------------------------------------------------------------------

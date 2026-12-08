@@ -1070,7 +1070,13 @@ end
     # a matrix for a part of the state, or for a constant
     @test value(@pair(expectation(ψ(1)[1:2], M2) + v → min)) ≈ 8 / 15 + 2
     @test value(@pair(v * expectation(φ, M2) → min)) ≈ 2 * (0.36 - 0.64)
-    @test_throws IncorrectArgument value(@pair(2expectation(ψ(1), M2) → min))
+    # the size for the whole state is checked when the block is run
+    @test says(() -> @pair(2expectation(ψ(1), M2) → min), "the operator is 2 × 2")
+    @test says(() -> @pair(2expectation(ψ(t), M2) ≤ 1, v → min), "the operator is 2 × 2")
+    @test says(
+        () -> @pair(expectation(ψ(1), expectation(e, Z₁) * Z₁) → min),
+        "write the operator with",
+    )
     # compared by value
     make() = @pair((2expectation(ψ(1), Z₁) ≤ 0.5), (2expectation(ψ(1), Mz) → min))
     @test make() == make() && hash(mayer(make())) == hash(mayer(make()))
@@ -1158,6 +1164,65 @@ end
     r = zeros(2)
     constraint(q, :c).f(r, [0.6, 0.8], [0.0, 3.0])
     @test r ≈ [0.36, 3]
+end
+
+@testset "operators in the bounds" begin
+    e, M2 = [1, 0, 0, 0], [0 1; 1 0]
+    for q in (
+        @pair((abs2(ψ₂(1)) ≤ 2 + expectation(e, Y₁), c), (v → min)),
+        @pair((ψ₁(1) == 0.5expectation(e, Y₁), c), (v → min)),
+    )
+        @test says(
+            () -> @update(q, Y=(M2, operator, replace)),
+            "the constraint `c` is written with the operator `Y`",
+        )
+    end
+    # a label is not an operator
+    q = @pair((abs2(ψ₂(1)) ≤ 2, Y), (v → min))
+    @test @update(q, Y=(M2, operator, replace)) isa quModel
+end
+
+@testset "interior times: the order is that of the constraints" begin
+    q₀ = [1, 0]
+    points(q) = [OCM.name(p) for p in OCM.interior_points(times(q))]
+    values(q) = [OCM.time_value(p, nothing) for p in OCM.interior_points(times(q))]
+    q = @def begin
+        v ∈ R², variable
+        t ∈ [0, 1], time
+        ψ ∈ C², state
+        u ∈ R, control
+        Z = [1 0; 0 -1], operator
+        ψ(0) == q₀
+        ψ̇(t) == -im * u(t) * Z₁ * ψ(t)
+        abs2(ψ₂(v₁)) ≤ 0.5, c
+        abs2(ψ₂(v₂)) ≤ 0.5, d
+        v₁ → min
+    end
+    r = @update q begin
+        c, remove
+        abs2(ψ₂(v₁)) ≤ 0.4, g
+    end
+    @test points(r) == ["v₂", "v₁"] && OCM.has_complete_definition(r)
+    # replaced in another order
+    q = @update q begin
+        abs2(ψ₂(0.3)) ≤ 0.5, c, replace
+        abs2(ψ₂(0.6)) ≤ 0.5, d, replace
+    end
+    @test points(q) == ["t₁", "t₂"] && values(q) == [0.3, 0.6]
+    r = @update q begin
+        abs2(ψ₂(0.9)) ≤ 0.4, g
+        abs2(ψ₂(0.6)) ≤ 0.4, d, replace
+        abs2(ψ₂(0.3)) ≤ 0.4, c, replace
+    end
+    @test points(r) == ["t₁", "t₂", "t₃"] && values(r) == [0.3, 0.6, 0.9]
+    @test OCM.has_complete_definition(r)
+    # declared again with a setter: a time of the user
+    pre = PreModel(q)
+    remove_constraint!(pre, :c)
+    remove_time_point!(pre, "t₁")
+    time_point!(pre, "t₁"; t=0.3)
+    @update! pre (v₁ ≤ 3, w)
+    @test "t₁" in [OCM.name(p) for p in OCM.interior_points(pre.times)]
 end
 
 end # module

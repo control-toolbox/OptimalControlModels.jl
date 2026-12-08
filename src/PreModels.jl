@@ -37,6 +37,9 @@ abstract type AbstractDefinition end
 "No abstract definition."
 struct EmptyDefinition <: AbstractDefinition end
 
+"The definition, once a setter has declared or removed the interior time `name`."
+without_time(d::AbstractDefinition, name::String) = d
+
 """
 $(TYPEDEF)
 
@@ -480,6 +483,7 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
         ),
     )
     pre.times = Times._without_point(reg, s)
+    pre.definition = without_time(pre.definition, nm)
     return nothing
 end
 
@@ -762,6 +766,7 @@ function time_point!(
         FreeTime(nm, Int(ind))
     end
     pre.times = Times._with_point(reg, p)
+    pre.definition = without_time(pre.definition, nm)
     return nothing
 end
 

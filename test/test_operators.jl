@@ -215,6 +215,7 @@ end
         () -> P / ones(4, 4),
         () -> ones(4, 4) / P,
         () -> LinearAlgebra.I / P,
+        () -> [1, 0, 0, 0] / P,
         () -> basis_state([2, 2], (0.0, 1.0)),
         () -> Matrix(LocalOperator(fill(2, 40), 1, [1 0; 0 1])),
         () -> Matrix(LocalOperator(fill(2, 80), 1, [1 0; 0 1])),

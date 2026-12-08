@@ -283,7 +283,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     for role in ORDER
         # after the removals: a new interval is not checked against the times that will not be
         # used, and their names are free
-        role === :variable && forget_times!(pre.state, pre, made, replaced)
+        role === :variable && _forget_times!(pre, made, replaced)
         for s in stmts
             _order(s) === role || continue
             _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
@@ -295,10 +295,11 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     any(f -> _may_declare(f.statement), failures) && _throw(failures)
     given = _names_of_times(pre, stmts)
     tab = NameTable(pre, given)
-    for s in stmts
+    for s in _by_place(pre, stmts)
         (s.role in (:invalid, :alias) || !isnothing(_order(s))) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
     end
+    sort!(failures; by=f -> findfirst(s -> s === f.statement, stmts))
     isempty(failures) || _throw(failures)
     items = Tuple[d.item for (_, d) in declared]
     for s in stmts
@@ -306,10 +307,8 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     end
     isempty(failures) || _throw(failures)
     made = [made; filter(p -> !(p in known), _interior(pre))]
-    forget_times!(pre.state, pre, made, Set{Symbol}())
-    # a time removed, then declared again, keeps its place
-    reg = pre.times
-    isnothing(reg) || (pre.times = _ordered(reg, (Symbol(name(p)) for p in known)))
+    _forget_times!(pre, made, Set{Symbol}())
+    _order_times!(pre, known, made)
     # a definition given with `definition!` no longer holds
     if !isempty(stmts) && !(pre.definition isa StatementDefinition)
         pre.definition = EmptyDefinition()
@@ -339,13 +338,41 @@ function _interior(pre::PreModel)
 end
 
 """
-    forget_times!(state, pre, made, replaced)
+    used_times(state, pre, replaced)
 
-Remove the interior times, among those `made` by statements that use them, that no constraint uses
-now; the constraints `replaced` are not counted.
+The names of the interior times that the constraints use, in the order of the constraints; the
+constraints `replaced` are not counted.
 """
-function forget_times!(@nospecialize(state), pre::PreModel, made, replaced::Set{Symbol})
+used_times(@nospecialize(state), pre::PreModel, replaced::Set{Symbol}) = String[]
+
+# remove the times, among those `made` by statements, that no constraint uses now
+function _forget_times!(pre::PreModel, made, replaced::Set{Symbol})
+    used = used_times(pre.state, pre, replaced)
+    for p in _interior(pre)
+        p in made && !(name(p) in used) && remove_time_point!(pre, name(p))
+    end
     return nothing
+end
+
+# The times keep their places, also when they were removed and declared again; those made by
+# statements are in the order of the constraints, as if the problem were written in one block.
+function _order_times!(pre::PreModel, known, made)
+    reg = pre.times
+    isnothing(reg) && return nothing
+    reg = _ordered(reg, (Symbol(name(p)) for p in known))
+    names = Symbol[Symbol(name(p)) for p in interior_points(reg)]
+    places = findall(p -> p in made, collect(interior_points(reg)))
+    used = unique(Symbol.(used_times(pre.state, pre, Set{Symbol}())))
+    names[places] = filter(in(names[places]), used)
+    pre.times = _ordered(reg, names)
+    return nothing
+end
+
+# the constraints that are replaced first, in their order in the problem: the names given to new
+# interior times follow it
+function _by_place(pre::PreModel, stmts)
+    place = Dict(l => k for (k, l) in enumerate(keys(pre.constraints)))
+    return sort(stmts; by=s -> s.replace ? get(place, s.label, typemax(Int)) : typemax(Int))
 end
 
 # the names in the declaration of the time, in this block or in a previous one

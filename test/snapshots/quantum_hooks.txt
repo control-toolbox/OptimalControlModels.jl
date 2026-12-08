@@ -4,7 +4,6 @@ Abstract.check_constraint
 Abstract.described
 Abstract.endpoint_cost
 Abstract.equation!
-Abstract.forget_times!
 Abstract.integral_cost
 Abstract.missing_statement
 Abstract.nonlinear_constraint!
@@ -12,6 +11,7 @@ Abstract.order
 Abstract.removable
 Abstract.remove_name!
 Abstract.takes_time
+Abstract.used_times
 Arguments.implicit_names
 Arguments.is_complex
 Basics.map_callback
