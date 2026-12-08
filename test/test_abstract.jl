@@ -488,6 +488,12 @@ end
         "mixes" => @wrong(q(0) + t ≤ 1),
         "time only" => @wrong(t ≤ 1),
         "on the time and on the variable only" => @wrong(tf * t ≤ 1),
+        # not the suggestion to write `t - tf ≤ 0`, which is refused too
+        "`t ≤ tf` depends on the time and on the variable only" => @wrong(t ≤ tf),
+        "`t ≤ tf` depends on the time and on the variable only" => @wrong(0 ≤ t ≤ tf),
+        "`tf ≤ t` depends on the time and on the variable only" => @wrong(tf ≤ t ≤ 1),
+        "`t == tf` depends on the time and on the variable only" => @wrong(t == tf),
+        "`t ≤ 2t` depends on the time only" => @wrong(t ≤ 2t),
         "length 2" => @wrong(x(0) == 0),
         "length 2" => @wrong(x(t) ≤ 0),
         "length 3" => @wrong(ẋ(t) == [1, 2, 3]),

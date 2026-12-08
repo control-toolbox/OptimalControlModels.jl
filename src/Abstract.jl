@@ -582,6 +582,24 @@ function _difference(tab::NameTable, a::Resolved, b::Resolved, op)
     return string(text(a.captured.expr), " - ", simple ? s : "($s)", " $op ", zero)
 end
 
+# throws when `a op b` reads the time, and neither the state nor the control: no other way to
+# write it is a constraint
+function _check_timed(tab::NameTable, a::Resolved, b::Resolved, op)
+    uses = union(a.uses, b.uses)
+    :time in uses && isdisjoint(uses, (:state, :control, :initial, :final)) ||
+        return nothing
+    x, y = a.captured.expr, b.captured.expr
+    return _time_only(tab, "$(text(x)) $op $(text(y))", uses, Expr(:tuple, x, y))
+end
+
+function _time_only(tab::NameTable, txt, uses, e)
+    on = :variable in uses ? "the time and on the variable" : "the time"
+    return _fail(
+        "`$txt` depends on $on only, not on the state nor on the control";
+        suggestion=_hidden(tab, e),
+    )
+end
+
 # the side with the problem, and the constant one
 function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     if is_of_problem(a) && is_of_problem(b)
@@ -591,6 +609,7 @@ function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
                 suggestion="check the name `$n`",
             )
         end
+        _check_timed(tab, a, b, op)
         x = _difference(tab, a, b, op)
         _fail(
             "both sides depend on the problem";
@@ -611,6 +630,7 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
         for (b, side) in ((lower, "lower"), (upper, "upper"))
             is_of_problem(b) || continue
             x, y = side == "lower" ? (b, e) : (e, b)
+            _check_timed(tab, x, y, "≤")
             d = _difference(tab, x, y, "≤")
             _fail(
                 "the $side bound `$(text(b.captured.expr))` depends on the problem";
@@ -672,11 +692,7 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     elseif path
         :path, (; f=PathFunction(e, statement_text(s.source)), lb, ub)
     elseif _is_timed(e)
-        on = :variable in e.uses ? "the time and on the variable" : "the time"
-        _fail(
-            "`$(text(e.captured.expr))` depends on $on only, not on the state nor on the control";
-            suggestion=_hidden(tab, e.captured.expr),
-        )
+        _time_only(tab, text(e.captured.expr), e.uses, e.captured.expr)
     else
         :boundary, (; f=EndpointFunction(e, statement_text(s.source)), lb, ub)
     end
