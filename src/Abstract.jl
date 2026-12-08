@@ -717,15 +717,38 @@ function _difference(tab::NameTable, a::Resolved, b::Resolved, op)
     return string(text(a.captured.expr), " - ", simple ? s : "($s)", " $op ", zero)
 end
 
+# throws when `a op b` reads the time, and neither the state nor the control: no other way to
+# write it is a constraint, unless the state takes it (`takes_time`)
+function _check_timed(tab::NameTable, a::Resolved, b::Resolved, op)
+    uses = union(a.uses, b.uses)
+    :time in uses && isdisjoint(uses, (:state, :control, :initial, :final, :interior)) ||
+        return nothing
+    any(r -> takes_time(tab.state, r), (a, b)) && return nothing
+    x, y = a.captured.expr, b.captured.expr
+    return _time_only(tab, "$(text(x)) $op $(text(y))", uses, Expr(:tuple, x, y))
+end
+
+# a wrong name is often the state: it comes before what the constraint depends on
+function _check_defined(rs::Resolved...; before="")
+    for r in rs, n in r.undefined
+        _fail("$(before)`$n` is not defined"; suggestion="check the name `$n`")
+    end
+    return nothing
+end
+
+function _time_only(tab::NameTable, txt, uses, e)
+    on = :variable in uses ? "the time and on the variable" : "the time"
+    return _fail(
+        "`$txt` depends on $on only, not on the state nor on the control";
+        suggestion=_hidden(tab, e),
+    )
+end
+
 # the side with the problem, and the constant one
 function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     if is_of_problem(a) && is_of_problem(b)
-        for n in union(a.undefined, b.undefined)
-            _fail(
-                "both sides depend on the problem, and `$n` is not defined";
-                suggestion="check the name `$n`",
-            )
-        end
+        _check_defined(a, b; before="both sides depend on the problem, and ")
+        _check_timed(tab, a, b, op)
         x = _difference(tab, a, b, op)
         _fail(
             "both sides depend on the problem";
@@ -743,6 +766,15 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
     if length(rs) == 3
         lower, e, upper = rs
         is_of_problem(e) || _fail("no name of the problem in `$(text(e.captured.expr))`")
+        if is_of_problem(lower) || is_of_problem(upper)
+            _check_defined(lower, e, upper)
+            # two constraints are suggested below: both must be possible; the one whose bound is
+            # of the problem comes first
+            halves = ((lower, e), (e, upper))
+            for (a, b) in (is_of_problem(lower) ? halves : reverse(halves))
+                _check_timed(tab, a, b, "≤")
+            end
+        end
         for (b, side) in ((lower, "lower"), (upper, "upper"))
             is_of_problem(b) || continue
             x, y = side == "lower" ? (b, e) : (e, b)
@@ -808,11 +840,8 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     elseif path || !_is_timed(e) || takes_time(tab.state, e)
         nonlinear_constraint!(tab.state, pre, s, tab, e, lb, ub)
     else
-        on = :variable in e.uses ? "the time and on the variable" : "the time"
-        _fail(
-            "`$(text(e.captured.expr))` depends on $on only, not on the state nor on the control";
-            suggestion=_hidden(tab, e.captured.expr),
-        )
+        _check_defined(e)
+        _time_only(tab, text(e.captured.expr), e.uses, e.captured.expr)
     end
     label = _declare!(pre, s, kind, kw)
     return Declared((:constraint, label), [:f => _formula(e)], e.uses, e.undefined)

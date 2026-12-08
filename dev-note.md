@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-08 (constraints on the time and the variable)
+
+- **Suggestion for `t ≤ tf`** (found by the code review of #50; recommended option taken after 15 minutes without answer): OCM suggested `t - tf ≤ 0`, which it refuses too for a `Model`. `t ≤ tf`, `0 ≤ t ≤ tf` and `t == tf` now give the reason at once. They are still errors. For a quantum problem, `t - tf ≤ 0` is accepted, and the suggestion is kept.
+- **From the review of #51**: both halves of a double inequality are checked before two constraints are suggested, and an undefined name is reported first. The same corrections are in v0.1.0 (#51, into `release-v0.1.0`).
+
 ## 2026-12-08 (quantum models: the findings left, and the code review)
 
 jb asked to treat the findings of the independent review that had been left for later, before the merge.
