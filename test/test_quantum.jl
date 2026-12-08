@@ -168,6 +168,29 @@ end
     issues = [i.reason for i in check(build(pre))]
     @test issues[1] == "coefficient of the term :drive_x does not return a real number"
     @test length(issues) == 2 && occursin("the term :drive_y threw", issues[2])
+    # an argument used and not given; u[1] - u[2] is zero at the sample point
+    for (a, uses, k) in (
+        ((t, u, v) -> u[1] - u[2], (), :control),
+        ((t, u, v) -> u[1] + t, :control, :time),
+        ((t, u, v) -> (u[1] - u[2]) * (1 + t), :control, :time),
+        ((t, u, v) -> t < 2 ? 1.0 : -1.0, (), :time),
+        ((t, u, v) -> [1.0, 2.0][Int(2t)], (), :time),              # throws elsewhere
+        ((t, u, v) -> u[1], :control, nothing),
+        ((t, u, v) -> u[1], nothing, nothing),                      # by default, everything
+        ((t, u, v) -> 2.0, :control, nothing),
+        ((t, u, v) -> (u[1] + t) - t, :control, nothing),           # to rounding
+        ((t, u, v) -> u[1] == 0.5 ? 1.0 : error("undefined"), :control, nothing),
+    )
+        pre = two_spins()
+        update_hamiltonian_term!(pre, :drive_x; coefficient=a, uses)
+        issues = check(build(pre))
+        if isnothing(k)
+            @test isempty(issues)
+        else
+            @test only(issues).reason ==
+                "coefficient of the term :drive_x depends on :$k, which is not in its uses"
+        end
+    end
 end
 
 @testset "reading a pre-model" begin

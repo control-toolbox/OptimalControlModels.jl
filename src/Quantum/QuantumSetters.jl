@@ -582,8 +582,10 @@ Add the term ``a(t, u, v)\\,P`` to the Hamiltonian ``H`` of the Schrödinger equ
    the order `kron(site, site, …)`. The term is stored with its sites sorted.
 2. `a` is a real number, or a function `a(t, u, v)` with a real value.
 3. `uses` says what the function depends on: a symbol or a collection of symbols among
-   `:time`, `:control`, `:variable` and the keys of the extension arguments. By default, all
-   the arguments of the problem, the time only if the problem is not autonomous.
+   `:time`, `:control`, `:variable` and the keys of the extension arguments, or `()`. By
+   default, all the arguments of the problem, the time only if the problem is not autonomous.
+   This is always right; `uses` makes the description more precise, for `is_drift` and
+   `is_constant`. It must not omit an argument: `TestKit.check_conventions` looks for one.
 4. `label` is unique among the terms, by default `:term_k`. With `replace=true`, the new term
    takes the place of the one with this label, or of those that this label gave.
 
