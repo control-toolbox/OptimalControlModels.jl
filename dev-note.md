@@ -5,7 +5,7 @@ Everything discussed during development, dated, newest first: decisions that mak
 ## 2026-12-08 (release of v0.1.0 from its own branch)
 
 - **v0.1.0 without the quantum models (jb)**: they are in `main` (#49), not in v0.1.0. `release-v0.1.0` no longer follows `main`; the corrections from the review go there first, then into `main`.
-- **Release from `release-v0.1.0` (jb)**: after jb's go, a pull request `release/v0.1.0` into this branch changes `Project.toml`, `CHANGELOG.md` and `BREAKING.md`; the version is tagged and registered from its merge commit; then #20 is merged into `main`. It replaces the release from `main`, decided on 2026-12-07, which would contain the quantum models.
+- **Release from `release-v0.1.0` (jb)**: after jb's go, the version of this branch is set back to 0.1.0-DEV, then a pull request `release/v0.1.0` into it changes `Project.toml`, `CHANGELOG.md` and `BREAKING.md`; the version is tagged and registered from its merge commit; then #20 is merged into `main`. It replaces the release from `main`, decided on 2026-12-07, which would contain the quantum models.
 - **Message of `tf * t ≤ 1` (jb)**: it said that the expression depends on the time only, also when it contains the variable. Corrected here as in `main`.
 
 ## 2026-12-07 (abstract syntax, coverage of CTParser)
