@@ -184,8 +184,9 @@ function name_times!(@nospecialize(a::QuantumState), pre::PreModel, kept)
     reg = pre.times
     isnothing(reg) && return nothing
     tab, taken, names = NameTable(pre), copy(kept), Dict{String,String}()
-    for nm in setdiff(used_times(a, pre, Set{Symbol}()), kept, ("t0", "tf"))
-        p = only(p for p in interior_points(reg) if name(p) == nm)
+    for nm in setdiff(used_times(a, pre, Set{Symbol}()), kept)
+        haskey(reg.interior, Symbol(nm)) || continue        # `tf`, or not declared yet
+        p = reg.interior[Symbol(nm)]
         names[nm] = instant_name(pre, tab, is_free(p) ? time_index(p) : nothing, taken)
         push!(taken, names[nm])
     end

@@ -1280,6 +1280,12 @@ end
     pre = PreModel(q)
     time_point!(pre, "t₁"; t=0.4, replace=true)
     @test !OCM.has_complete_definition(build(pre))
+    # a constraint can come before its time
+    pre = PreModel(q)
+    constraint!(pre, :point; equals=0, rg=1, time="later", label=:g)
+    @update! pre (abs2(ψ₂(0.8)) ≤ 0.5, d, replace)
+    time_point!(pre, "later"; t=0.9)
+    @test constraint(build(pre), :g).time == "later" && at(pre) == ["t₁", "t₂"]
 end
 
 end # module
