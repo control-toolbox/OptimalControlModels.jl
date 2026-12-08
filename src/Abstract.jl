@@ -672,8 +672,9 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     elseif path
         :path, (; f=PathFunction(e, statement_text(s.source)), lb, ub)
     elseif _is_timed(e)
+        on = :variable in e.uses ? "the time and on the variable" : "the time"
         _fail(
-            "`$(text(e.captured.expr))` depends on the time only, not on the state nor on the control";
+            "`$(text(e.captured.expr))` depends on $on only, not on the state nor on the control";
             suggestion=_hidden(tab, e.captured.expr),
         )
     else
