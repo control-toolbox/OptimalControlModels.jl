@@ -7,6 +7,7 @@ Everything discussed during development, dated, newest first: decisions that mak
 - **v0.1.0 without the quantum models (jb)**: they are in `main` (#49), not in v0.1.0. `release-v0.1.0` no longer follows `main`; the corrections from the review go there first, then into `main`.
 - **Release from `release-v0.1.0` (jb)**: after jb's go, the version of this branch is set back to 0.1.0-DEV, then a pull request `release/v0.1.0` into it changes `Project.toml`, `CHANGELOG.md` and `BREAKING.md`; the version is tagged and registered from its merge commit; then #20 is merged into `main`. It replaces the release from `main`, decided on 2026-12-07, which would contain the quantum models.
 - **Message of `tf * t ≤ 1` (jb)**: it said that the expression depends on the time only, also when it contains the variable. Corrected here as in `main`.
+- **Suggestion for `t ≤ tf`** (found by the code review of #50; recommended option taken after 15 minutes without answer): OCM suggested `t - tf ≤ 0`, which it refuses too. `t ≤ tf`, `0 ≤ t ≤ tf` and `t == tf` now give the reason at once: they depend on the time and on the variable only. They are still errors. From the review of #51: both halves of a double inequality are checked before two constraints are suggested, and an undefined name is reported first (`y(t) ≤ 1` said that `y(t)` depends on the time only).
 
 ## 2026-12-07 (abstract syntax, coverage of CTParser)
 
