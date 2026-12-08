@@ -308,7 +308,8 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     made = [made; filter(p -> !(p in known), _interior(pre))]
     forget_times!(pre.state, pre, made, Set{Symbol}())
     # a time removed, then declared again, keeps its place
-    isempty(known) || (pre.times = _ordered(pre.times, (Symbol(name(p)) for p in known)))
+    reg = pre.times
+    isnothing(reg) || (pre.times = _ordered(reg, (Symbol(name(p)) for p in known)))
     # a definition given with `definition!` no longer holds
     if !isempty(stmts) && !(pre.definition isa StatementDefinition)
         pre.definition = EmptyDefinition()

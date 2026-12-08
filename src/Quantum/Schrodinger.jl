@@ -275,9 +275,6 @@ struct HamiltonianTerm{T<:AbstractFloat}
     "internal: the label given with a local operator, common to its terms; otherwise `label`"
     group::Symbol
 end
-function HamiltonianTerm(sites, matrix, coefficient, uses, label)
-    return HamiltonianTerm(sites, matrix, coefficient, uses, label, label)
-end
 
 """
 $(TYPEDSIGNATURES)

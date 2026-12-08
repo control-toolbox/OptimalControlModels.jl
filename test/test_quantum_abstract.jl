@@ -1109,4 +1109,55 @@ end
     @test [OCM.name(p) for p in OCM.interior_points(pre.times)] == ["mid", "t₁"]
 end
 
+struct OtherFunctional <: OCM.Quantum.AbstractFunctional end
+(::OtherFunctional)(q, ext...) = 0.0
+
+@testset "texts" begin
+    e = [1, 0, 0, 0]
+    q = @pair((∫(u(t)^2) → min))
+    @test sprint(show, OCM.statements(q)[1]) == "StatementRecord(v ∈ R, variable)"
+    @test sprint(show, hamiltonian_terms(q)[2].coefficient) == "Coefficient(u(t))"
+    @test sprint(show, OCM.objective(q)) == "ObjectiveFunction(minimise InputCostTerm)"
+    reasons(pre) = [i.reason for i in validate(pre)]
+    pre = PreModel(q)
+    control!(pre, 2; replace=true)
+    @test "`u(t)` was written for a control of dimension 1, which now has dimension 2" in
+        reasons(pre)
+    pre = PreModel(q)
+    remove_control!(pre)
+    @test "`u(t)` was written for a control of dimension 1, which now is removed" in
+        reasons(pre)
+    pre = PreModel(q)
+    objective!(pre, :min; mayer=OtherFunctional(), replace=true)
+    @test occursin("minimise OtherFunctional(ψ(tf))", sprint(show, MIME("text/plain"), pre))
+    pre = PreModel()
+    quantum_state!(pre, [2], :propagator)
+    @test_throws "no operator is declared" remove_operator!(pre, :W)
+    @test_throws "the Hamiltonian has no term" remove_hamiltonian_term!(pre, :W)
+    @test_throws "2 times the identity" constraint!(pre, :point; equals=2LinearAlgebra.I)
+    @test says(() -> @def(
+        begin
+            t ∈ C, time
+        end
+    ), "the time is real", "t ∈ [t0, tf], time")
+    @test says(
+        () -> @def(
+            begin
+                ψ ∈ Complex^2, state
+            end
+        ), "the set `Complex^2` is not understood"
+    )
+end
+
+@testset "opposite of a sum, vector of values" begin
+    q₀ = [1, 0]
+    X, _, Z = spin_matrices(2)
+    H = @terms [2] (-(Z₁ + u₁(t) * X₁))
+    @test full(H) ≈ -(Z + uᵗ[1] * X)
+    q = @qubit C² ([abs2(ψ₁(1.0)), v₂] ≤ [1, 2], c)
+    r = zeros(2)
+    constraint(q, :c).f(r, [0.6, 0.8], [0.0, 3.0])
+    @test r ≈ [0.36, 3]
+end
+
 end # module
