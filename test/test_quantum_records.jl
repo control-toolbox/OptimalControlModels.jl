@@ -131,10 +131,10 @@ end
     @test !occursin("initial ", plain(pre)) && !occursin("operators", plain(pre))
     control!(pre, 1)
     initial_state!(pre, [0, 1])
-    hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; label=:drive)
+    hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; uses=:control, label=:drive)
     s = plain(pre)
     @test occursin("\n  initial    ψ(t0) = basis vector 2 of 2\n", s)
-    @test occursin("\n      :drive  a(t, u(t)) on site 1", s)
+    @test occursin("\n      :drive  a(u(t)) on site 1", s)
     initial_state!(pre, [1, im] / sqrt(2); replace=true)
     @test occursin("\n  initial    ψ(t0) fixed\n", plain(pre))
     # what does not fit the state

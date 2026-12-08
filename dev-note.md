@@ -2,6 +2,11 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-08 (what a coefficient uses)
+
+- **`uses` is required when the coefficient of a term is a function**, in `hamiltonian_term!` and `update_hamiltonian_term!`. Without it, the function was taken to use everything: `is_drift` was then false for a term that does not use the control, without a word, and who reads the terms relies on it. `@def` is not concerned: it reads `uses` in the statement. This replaces the entry "What a function uses is kept as given". Rejected: a warning; a guess from a few values of the function, which proves nothing.
+- **`check_conventions` reports an argument that a coefficient depends on and that `uses` does not give.** Rejected: to do it in `build`, which calls no function of the user.
+
 ## 2026-12-08 (constraints on the time and the variable)
 
 - **Suggestion for `t ≤ tf`** (found by the code review of #50; recommended option taken after 15 minutes without answer): OCM suggested `t - tf ≤ 0`, which it refuses too for a `Model`. `t ≤ tf`, `0 ≤ t ≤ tf` and `t == tf` now give the reason at once. They are still errors. For a quantum problem, `t - tf ≤ 0` is accepted, and the suggestion is kept.

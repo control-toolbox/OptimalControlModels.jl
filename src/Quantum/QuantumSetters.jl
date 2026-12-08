@@ -478,9 +478,17 @@ function _coefficient(@nospecialize(a), setter)
     return a
 end
 
-# a number uses nothing; `nothing` for a function stands for everything
+# a number uses nothing; what a function uses cannot be read from it
 _uses(::Real, ::Nothing, setter) = Set{Symbol}()
-_uses(@nospecialize(a), ::Nothing, setter) = nothing
+function _uses(@nospecialize(a), ::Nothing, setter)
+    return throw(
+        IncorrectArgument(
+            "the coefficient is a function, and uses is not given";
+            suggestion="say what it depends on, for example uses=:control, or uses=(:time, :variable)",
+            context=setter,
+        ),
+    )
+end
 function _uses(@nospecialize(a), uses, setter)
     us = uses isa Symbol ? (uses,) : uses
     (us isa Union{Tuple,AbstractVector,AbstractSet} && all(u -> u isa Symbol, us)) || throw(
@@ -549,8 +557,7 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
             ),
         )
         push!(labels, li)
-        u = isnothing(us) ? nothing : copy(us)
-        push!(new, HamiltonianTerm(s, M, c, u, li, something(l, li)))
+        push!(new, HamiltonianTerm(s, M, c, copy(us), li, something(l, li)))
     end
     splice!(terms, first_index:(first_index - 1), new)
     pre.dynamics = SchrodingerDynamics(terms)
@@ -582,8 +589,9 @@ Add the term ``a(t, u, v)\\,P`` to the Hamiltonian ``H`` of the Schrödinger equ
    the order `kron(site, site, …)`. The term is stored with its sites sorted.
 2. `a` is a real number, or a function `a(t, u, v)` with a real value.
 3. `uses` says what the function depends on: a symbol or a collection of symbols among
-   `:time`, `:control`, `:variable` and the keys of the extension arguments. By default, all
-   the arguments of the problem, the time only if the problem is not autonomous.
+   `:time`, `:control`, `:variable` and the keys of the extension arguments. It is required
+   with a function, and `is_drift` and `is_constant` rely on it; a number uses nothing.
+   `TestKit.check_conventions` looks for an argument that is used and not given.
 4. `label` is unique among the terms, by default `:term_k`. With `replace=true`, the new term
    takes the place of the one with this label, or of those that this label gave.
 
@@ -711,8 +719,8 @@ end
     update_hamiltonian_term!(pre, label; matrix, coefficient, uses)
 
 Change the matrix, the coefficient or what it uses, in the term `label`. The sites are kept,
-and the matrix is given in their order, sorted. A new coefficient without `uses` is taken to
-use everything when it is a function, as in `hamiltonian_term!`.
+and the matrix is given in their order, sorted. A new coefficient that is a function is given
+with `uses`, as in `hamiltonian_term!`.
 """
 function update_hamiltonian_term!(
     pre::PreModel,

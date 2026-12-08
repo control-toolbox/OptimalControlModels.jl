@@ -268,8 +268,8 @@ struct HamiltonianTerm{T<:AbstractFloat}
     "a real number, or a function `a(t, u, v)`"
     coefficient::Any
     "what the coefficient depends on: `:time`, `:control`, `:variable`, keys of extension
-    arguments; `nothing` in a pre-model when it is not given, for everything"
-    uses::Union{Nothing,Set{Symbol}}
+    arguments"
+    uses::Set{Symbol}
     "label"
     label::Symbol
     "internal: the label given with a local operator, common to its terms; otherwise `label`"
@@ -281,25 +281,19 @@ $(TYPEDSIGNATURES)
 
 Whether the coefficient of the term does not use the control. It can use the time.
 """
-is_drift(term::HamiltonianTerm) = _without(term.uses, :control)
+is_drift(term::HamiltonianTerm) = !(:control in term.uses)
 
 """
 $(TYPEDSIGNATURES)
 
 Whether the coefficient of the term uses neither the control nor the time.
 """
-function is_constant(term::HamiltonianTerm)
-    return _without(term.uses, :control) && _without(term.uses, :time)
-end
-
-_without(::Nothing, what) = false       # not given: everything
-_without(uses::Set{Symbol}, what) = !(what in uses)
+is_constant(term::HamiltonianTerm) = isdisjoint(term.uses, (:control, :time))
 
 # the same term, with another coefficient; nothing mutable is shared
 function _with(t::HamiltonianTerm, coefficient)
-    uses = isnothing(t.uses) ? nothing : copy(t.uses)
     return HamiltonianTerm(
-        copy(t.sites), copy(t.matrix), coefficient, uses, t.label, t.group
+        copy(t.sites), copy(t.matrix), coefficient, copy(t.uses), t.label, t.group
     )
 end
 
@@ -443,7 +437,7 @@ function terms_issues(
                 ),
             )
         end
-        for k in sort!(collect(something(t.uses, Symbol[])))
+        for k in sort!(collect(t.uses))
             reason = if k === :time
                 if autonomous
                     "the time, and the problem is declared autonomous"
@@ -472,18 +466,18 @@ function terms_issues(
     return issues
 end
 
-"The terms of a model: what they use is resolved, and their matrices have one type."
-function resolved_terms(d::SchrodingerDynamics, everything::Set{Symbol})
+"The terms of a model: a copy, whose matrices have one type."
+function resolved_terms(d::SchrodingerDynamics)
     T = mapreduce(t -> real(eltype(t.matrix)), promote_type, d.terms)
-    return _resolved(T, d, everything)
+    return _resolved(T, d)
 end
-function _resolved(::Type{T}, d, everything) where {T}
+function _resolved(::Type{T}, d) where {T}
     return HamiltonianTerm{T}[
         HamiltonianTerm{T}(
             copy(t.sites),
             Matrix{Complex{T}}(t.matrix),
             t.coefficient,
-            copy(something(t.uses, everything)),
+            copy(t.uses),
             t.label,
             t.group,
         ) for t in d.terms

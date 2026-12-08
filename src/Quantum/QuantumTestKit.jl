@@ -221,14 +221,42 @@ end
 
 # the functions of the problem are the coefficients
 function check_dynamics!(issues, qu::quModel, (t, q, args...))
+    names = (:time, :control, :variable, keys(extension_arguments(qu))...)
     for term in hamiltonian_terms(qu)
         a = term.coefficient
         a isa Real && continue
         what = "coefficient of the term :$(term.label)"
-        _try(issues, what, () -> a(t, args...) isa Real || _not_real(issues, what))
+        _try(issues, what, () -> a(t, args...) isa Real || _not_real(issues, what)) &&
+            _check_uses(issues, what, term, names, (t, args...))
     end
     return nothing
 end
+
+# An argument that `uses` does not give is changed: the value must stay the same.
+function _check_uses(issues, what, term, names, point)
+    a = term.coefficient
+    value = a(point...)
+    for (i, k) in enumerate(names)
+        (k in term.uses || isnothing(point[i])) && continue
+        other = ntuple(j -> j == i ? _other(point[j]) : point[j], length(point))
+        same = try
+            isequal(a(other...), value)
+        catch
+            true        # not defined there: nothing is known
+        end
+        same || push!(
+            issues,
+            Issue(
+                "$what depends on :$k, which is not in its uses";
+                suggestion="add :$k to uses",
+                context="check_conventions",
+            ),
+        )
+    end
+    return nothing
+end
+_other(x::Real) = x / 2 + 0.1
+_other(x::AbstractVector) = [x[i] / 2 + 0.1 / i for i in eachindex(x)]     # distinct entries
 function _not_real(issues, what)
     reason = "$what does not return a real number"
     return push!(issues, Issue(reason; context="check_conventions"))

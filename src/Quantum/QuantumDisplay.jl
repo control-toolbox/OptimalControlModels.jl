@@ -178,7 +178,6 @@ function _coefficient_text(h::HamiltonianTerm, nm::DisplayNames)
     a = h.coefficient
     a isa Real && return _fmt(a)
     a isa Coefficient && haskey(nm.formulas, (:dynamics,)) && return string(a.text)
-    isnothing(h.uses) && return "a($(shape_arguments(InputShape(), nm)))"
     # what it uses only
     t = argument_name(nm, :time)
     base = (:time, :control, :variable)
