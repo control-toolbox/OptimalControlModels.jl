@@ -89,6 +89,6 @@ jobs:
           version: '1.10'
       - uses: julia-actions/julia-downgrade-compat@v1
         with:
-          skip: Logging, Unicode, Test, Aqua   # standard libraries; Aqua 0.8.0 fails on 1.10.14
+          skip: LinearAlgebra, Logging, Random, Unicode, Test, Aqua   # standard libraries; Aqua 0.8.0 fails on 1.10.14
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
