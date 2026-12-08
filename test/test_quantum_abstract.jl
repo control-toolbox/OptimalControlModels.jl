@@ -1022,6 +1022,9 @@ end
     OCM.block_function(constraint_block(q, :input))(r, 2.0, [0.0, 0.0], [1.0, 3.0])
     @test r == [6.0] && !is_autonomous(q)
     @test says(() -> @qubit(C², t ≤ 1), "depends on the time only")
+    # here the suggestion can be followed
+    @test says(() -> @qubit(C², t ≤ v₂), "both sides", "write `t - v₂ ≤ 0`")
+    @test constraint_labels(@qubit C² (t - v₂ ≤ 0, c)) == [:c]
 end
 
 @testset "interior times that are no longer used" begin
