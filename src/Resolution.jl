@@ -659,6 +659,13 @@ abstract type StatementFunction{W} end
 
 statement_of(::StatementFunction{W}) where {W} = W
 
+# the same function, with equal prepared values
+function Base.:(==)(a::F, b::F) where {F<:StatementFunction}
+    return a === b || (a.f === b.f && a.dims == b.dims && a.s == b.s)
+end
+Base.:(==)(a::StatementFunction, b::StatementFunction) = false
+Base.hash(a::StatementFunction, h::UInt) = hash(a.s, hash(a.dims, hash(a.f, h)))
+
 # defines the type `T` of the functions of one shape
 macro statement_function(T, doc)
     doc *= " Made from a statement; extension arguments are accepted and ignored."

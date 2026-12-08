@@ -526,6 +526,7 @@ end
     pre = transfer()
     constraint!(pre, :point; equals=0, rg=1, label=:c)
     d!(r, q, v) = (r[1]=abs2(q[1]); nothing)
+    @test_throws "equals is given with" update_constraint!(pre, :c; ub=0.5)
     update_constraint!(pre, :c; f=d!, ub=0.5)
     c = constraint(pre, :c)
     @test c.f === d! && c.ub == [0.5] && isnothing(c.equals)

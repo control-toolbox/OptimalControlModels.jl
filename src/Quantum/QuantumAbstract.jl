@@ -27,6 +27,7 @@ using ..Syntax:
     StateInitial,
     StateInterior,
     StateNow,
+    free_names,
     statement_text,
     text,
     undotted
@@ -144,8 +145,10 @@ function check_applied(
         (r.item[1] in (:dynamics, :objective, :constraint) && !(r.item in items)) ||
             continue
         current_item(pre, r.item) == r.made || continue
+        read = mapreduce(free_names, union, values(r.formulas); init=Set{Symbol}())
         for (n, m) in r.names
-            (m isa Tuple && m[1] isa Tuple && m[1][1] === :operator) || continue
+            (n in read && m isa Tuple && m[1] isa Tuple && m[1][1] === :operator) ||
+                continue
             base = m[1][2] == 0 ? n : Symbol(_numbered(string(n))[1])
             (base in changed && meaning(tab, n) != m) || continue
             what, again = _written_with(Val(r.item[1]), tab, r.item)
@@ -167,20 +170,16 @@ function _rewritten(tab::NameTable, item)
     return "`$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t), replace`"
 end
 
-# the times named by `instant_name`
-function forget_times!(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set{Symbol})
+function forget_times!(
+    @nospecialize(a::QuantumState), pre::PreModel, made, replaced::Set{Symbol}
+)
     reg = pre.times
     isnothing(reg) && return nothing
-    made = Set{String}(
-        r.made.time for r in _records(pre.definition) if r.made isa PointDeclaration
-    )
     used = Set{String}(
         d.time for (l, d) in pre.constraints if d isa PointDeclaration && !(l in replaced)
     )
     for p in interior_points(reg)
-        nm = name(p)
-        is_given = is_fixed(p) && !occursin(r"^t[₀-₉]+$", nm)
-        (nm in made && !(nm in used) && !is_given) && remove_time_point!(pre, nm)
+        p in made && !(name(p) in used) && remove_time_point!(pre, name(p))
     end
     return nothing
 end
@@ -414,8 +413,14 @@ function _functional(tab::NameTable, r::Resolved, instants...)
     sel = r.selectors[c.site]
     ref = _whole_state(sel)
     ref in instants || return nothing
-    k = findfirst(s -> s isa Prepared, r.selectors)
-    isnothing(k) || return r.selectors[k].value
+    if c.name === :expectation
+        # its own argument: the one of another `expectation` can be inside
+        k = findfirst(s -> s.kind === :prepared, r.captured.sites)
+        isnothing(k) ||
+            r.captured.sites[k].arg != c.expr.args[1] ||
+            !(r.selectors[k] isa Prepared) ||
+            return r.selectors[k].value
+    end
     isempty(_names_of_problem(tab, c.expr)) || return nothing
     f, args, kws = _call(c.value, r.captured.expr)
     own, F = FUNCTIONALS[c.name]

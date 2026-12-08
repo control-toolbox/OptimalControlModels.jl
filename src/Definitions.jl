@@ -68,6 +68,8 @@ $(TYPEDFIELDS)
 struct StatementDefinition <: AbstractDefinition
     "one record per statement"
     records::Vector{StatementRecord}
+    "the interior times that the statements declared by using them"
+    times::Vector{AbstractTimePoint}
 end
 
 _copy(e) = e
@@ -86,7 +88,9 @@ function Base.copy(r::StatementRecord)
         r.times,
     )
 end
-Base.copy(d::StatementDefinition) = StatementDefinition(map(copy, d.records))
+function Base.copy(d::StatementDefinition)
+    return StatementDefinition(map(copy, d.records), copy(d.times))
+end
 
 # the items themselves are compared by the models
 _key(r::StatementRecord) = (r.item, r.expanded)
@@ -170,11 +174,20 @@ function current_definition(d::StatementDefinition, pre::PreModel)
     ks = findall(r -> r.item[1] === :constraint, rs)
     position = Dict(l => k for (k, l) in enumerate(constraint_labels(pre)))
     rs[ks] = sort(rs[ks]; by=r -> position[r.item[2]])
-    return StatementDefinition(rs)
+    return StatementDefinition(rs, d.times)
 end
 
 _records(d::AbstractDefinition) = StatementRecord[]
 _records(d::StatementDefinition) = d.records
+
+"The interior times that the statements declared by using them."
+statement_times(d::AbstractDefinition) = AbstractTimePoint[]
+statement_times(d::StatementDefinition) = d.times
+function record_times!(pre::PreModel, times)
+    d = pre.definition
+    d isa StatementDefinition && (pre.definition = StatementDefinition(d.records, times))
+    return nothing
+end
 
 """
     statements(ocp)
@@ -235,7 +248,8 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
     )
     old = _records(pre.definition)
     rs = filter(x -> x.item != item, old)
-    definition!(pre, StatementDefinition(push!(rs, r)); replace=true)
+    times = statement_times(pre.definition)
+    definition!(pre, StatementDefinition(push!(rs, r), times); replace=true)
     return nothing
 end
 

@@ -766,10 +766,16 @@ function prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
         return Expectation(_call(x.value, x.expr))
     end
     e = text(x.expr)
-    for n in setdiff(names, ops)
+    others = setdiff(names, ops)
+    if !isempty(others)
+        # `u` rather than `t` in `u(t)`
+        n = argmin(n -> _means(tab, n)[1] === :time, others)
+        c = _means(tab, n)[1] === :variable ? n : :c
         _fail(
             "`$e`: the operator of `expectation` contains `$n`, which is not constant";
-            suggestion="write the factor before, as in `$n*expectation($(name(a))($(_time_name(tab))), $(first(ops)))`",
+            suggestion="write the factor" *
+                       (c === n ? "" : " `c`") *
+                       " before, as in `$c*expectation($(name(a))($(_time_name(tab))), $(first(ops)))`",
         )
     end
     return Expectation(_operator(tab, a, x, first(ops)))
@@ -792,7 +798,10 @@ function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symb
     return (m.scale * m.unit) * (m.operator::LocalOperator)
 end
 
-prepared_reason(F::Expectation, a::QuantumState) = operator_reason(F, a)
+# a matrix can be for a part of the state, or for a constant: its size is checked by each call
+function prepared_reason(F::Expectation, a::QuantumState)
+    return F.operator isa LocalOperator ? operator_reason(F, a) : nothing
+end
 
 "The value of a factor that must be constant, as the `-im` of the equation, or `nothing`."
 function factor_value(tab::NameTable, n::Factor)

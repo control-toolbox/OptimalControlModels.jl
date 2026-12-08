@@ -8,6 +8,7 @@ using DocStringExtensions
 using Unicode: Unicode
 using ..Basics
 using ..Arguments
+using ..Times: AbstractTimePoint, interior_points, _ordered
 using ..Dynamics
 using ..PreModels
 using ..Constraints
@@ -19,7 +20,14 @@ using ..Syntax: statement_text, text
 using ..Resolution
 using ..Resolution: _fail, _instant, _means, _time_name
 using ..Definitions:
-    StatementDefinition, record!, time_names, _symbols!, _time_names!, _records
+    StatementDefinition,
+    record!,
+    record_times!,
+    statement_times,
+    time_names,
+    _symbols!,
+    _time_names!,
+    _records
 
 export @def, @update, @update!
 
@@ -270,10 +278,12 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         s.role === :invalid && push!(failures, Failure(s, ResolutionFailure(s.parts...)))
     end
     failed = length(failures)
+    known, made = _interior(pre), statement_times(pre.definition)
     replaced = Set{Symbol}(s.label for s in stmts if s.replace && !isnothing(s.label))
     for role in ORDER
-        # a new interval is not checked against the times that will not be used
-        role === :variable && forget_times!(pre.state, pre, replaced)
+        # after the removals: a new interval is not checked against the times that will not be
+        # used, and their names are free
+        role === :variable && forget_times!(pre.state, pre, made, replaced)
         for s in stmts
             _order(s) === role || continue
             _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
@@ -295,7 +305,10 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         _attempt(() -> check_applied(pre.state, pre, s, tab, items), failures, s)
     end
     isempty(failures) || _throw(failures)
-    forget_times!(pre.state, pre, Set{Symbol}())
+    made = [made; filter(p -> !(p in known), _interior(pre))]
+    forget_times!(pre.state, pre, made, Set{Symbol}())
+    # a time removed, then declared again, keeps its place
+    isempty(known) || (pre.times = _ordered(pre.times, (Symbol(name(p)) for p in known)))
     # a definition given with `definition!` no longer holds
     if !isempty(stmts) && !(pre.definition isa StatementDefinition)
         pre.definition = EmptyDefinition()
@@ -305,6 +318,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     for (s, d) in declared
         record!(pre, s, d.item, d.formulas, d.uses, tab)
     end
+    record_times!(pre, filter(in(_interior(pre)), made))
     _warn_undefined(declared)
     return pre
 end
@@ -318,13 +332,20 @@ before they are recorded.
 """
 check_applied(@nospecialize(state), pre::PreModel, s::Statement, tab, items) = nothing
 
-"""
-    forget_times!(state, pre, replaced)
+function _interior(pre::PreModel)
+    reg = pre.times
+    return isnothing(reg) ? AbstractTimePoint[] : AbstractTimePoint[interior_points(reg)...]
+end
 
-Remove the interior times that a statement declared by using them, and that no constraint uses
+"""
+    forget_times!(state, pre, made, replaced)
+
+Remove the interior times, among those `made` by statements that use them, that no constraint uses
 now; the constraints `replaced` are not counted.
 """
-forget_times!(@nospecialize(state), pre::PreModel, replaced::Set{Symbol}) = nothing
+function forget_times!(@nospecialize(state), pre::PreModel, made, replaced::Set{Symbol})
+    return nothing
+end
 
 # the names in the declaration of the time, in this block or in a previous one
 function _names_of_times(pre::PreModel, stmts)

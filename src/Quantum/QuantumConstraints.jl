@@ -173,15 +173,10 @@ struct PointDeclaration{F,T<:Real,E<:Union{Nothing,Array{Complex{T}}}} <:
     equals::E
 end
 
-# with what an update gives, the keywords of the other form are dropped
+# a function replaces a target, and the reverse
 function updated_keywords(d::PointDeclaration, new)
-    old = declaration_keywords(d)
-    if isnothing(d.equals)
-        any(in((:equals, :rg)), new) && return (; time=d.time)
-    elseif any(in((:f, :lb, :ub, :codim_f)), new)
-        return (; time=d.time)
-    end
-    return old
+    (isnothing(d.equals) ? :equals : :f) in new && return (; time=d.time)
+    return declaration_keywords(d)
 end
 function declaration_keywords(d::PointDeclaration)
     isnothing(d.equals) && return (time=d.time, f=d.f, lb=d.lb, ub=d.ub)

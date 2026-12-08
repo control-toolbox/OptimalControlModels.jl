@@ -233,7 +233,7 @@ Base.:*(J::UniformScaling, P::LocalOperator) = J.λ * P
 Base.:/(P::LocalOperator, J::UniformScaling) = P / J.λ
 
 # a matrix does not say its sites
-for op in (:+, :-, :*)
+for op in (:+, :-, :*, :/)
     @eval Base.$op(::LocalOperator, M::AbstractMatrix) = _no_sites(M)
     @eval Base.$op(M::AbstractMatrix, ::LocalOperator) = _no_sites(M)
 end
@@ -244,7 +244,7 @@ function _no_sites(M)
         "local operators",
     )
 end
-Base.:/(::Union{Number,LocalOperator}, ::LocalOperator) = _no_power(-1)
+Base.:/(::Union{Number,UniformScaling,LocalOperator}, ::LocalOperator) = _no_power(-1)
 
 Base.one(P::LocalOperator{C}) where {C} = _identity(P, one(C))
 

@@ -44,6 +44,8 @@ struct Component{S<:Selector,I} <: Selector end
 struct Prepared{V} <: Selector
     value::V
 end
+Base.:(==)(a::Prepared, b::Prepared) = isequal(a.value, b.value)
+Base.hash(p::Prepared, h::UInt) = hash(p.value, hash(:Prepared, h))
 "A group `(e)(t)` whose names are read at the time `t`."
 struct Distributed <: Selector end
 

@@ -1058,4 +1058,55 @@ end
     @test hamiltonian_terms(@terms([2, 2], g * Z₁))[1].coefficient == 0
 end
 
+@testset "prepared operators: inside other calls, parts of the state, equality" begin
+    e, qf = [1, 0, 0, 0], [3, 1im, 2, 1] / sqrt(15)
+    M2, φ = [1 0; 0 -1], [0.6, 0.8]
+    Mz = kron(M2, [1 0; 0 1])
+    value(q) = mayer(q)(e, qf, 2.0)
+    q = @pair(transfer_infidelity(ψ(1), expectation(e, Mz) * e) → min)
+    @test mayer(q) isa TransferInfidelity && value(q) ≈ 1 - 9 / 15
+    q = @pair(expectation(ψ(1), expectation(e, Mz) * 2Mz) → min)
+    @test mayer(q) isa Expectation && value(q) ≈ 2real(qf' * Mz * qf)
+    # a matrix for a part of the state, or for a constant
+    @test value(@pair(expectation(ψ(1)[1:2], M2) + v → min)) ≈ 8 / 15 + 2
+    @test value(@pair(v * expectation(φ, M2) → min)) ≈ 2 * (0.36 - 0.64)
+    @test_throws IncorrectArgument value(@pair(2expectation(ψ(1), M2) → min))
+    # compared by value
+    make() = @pair((2expectation(ψ(1), Z₁) ≤ 0.5), (2expectation(ψ(1), Mz) → min))
+    @test make() == make() && hash(mayer(make())) == hash(mayer(make()))
+    changed(M) = @pair(2expectation(ψ(1), M) → min)
+    @test changed(Mz) != changed(2Mz)
+    # a local name that is also that of an operator
+    q = @pair((sum(Y * v for Y in 1:2) ≤ 1, c), (v → min))
+    @test @update(q, Y=(M2, operator, replace)) isa quModel
+    @test says(
+        () -> @pair(∫(expectation(ψ(t), u(t) * Z₁)) → min), "contains `u`", "factor `c`"
+    )
+end
+
+@testset "interior times: order, and those of the user" begin
+    e = [1, 0, 0, 0]
+    points(q) = [OCM.name(p) for p in OCM.interior_points(times(q))]
+    q = @pair((abs2(ψ₂(0.3)) ≤ 0.5, c), (abs2(ψ₂(0.6)) ≤ 0.5, d), (v → min))
+    r = @update q (abs2(ψ₂(0.3)) ≤ 0.4, c, replace)
+    @test points(r) == points(q) == ["t₁", "t₂"] && OCM.has_complete_definition(r)
+    r = @update q begin
+        t ∈ [0, 2], time, replace
+        abs2(ψ₂(0.3)) ≤ 0.4, c, replace
+    end
+    @test points(r) == ["t₁", "t₂"]
+    pre = PreModel(@pair(v → min))
+    time_point!(pre, "mid"; ind=1)
+    time_point!(pre, "t₁"; t=0.3)
+    @update! pre begin
+        abs2(ψ₂(v)) ≤ 0.5, c
+        abs2(ψ₂(0.3)) ≤ 0.5, d
+    end
+    @update! pre begin
+        c, remove
+        d, remove
+    end
+    @test [OCM.name(p) for p in OCM.interior_points(pre.times)] == ["mid", "t₁"]
+end
+
 end # module
