@@ -108,6 +108,9 @@ function sample_arguments(::InteriorShape, ocp::Model)
 end
 ```
 
+The test problems are `TestKit.problems()` and, for the quantum models,
+`Quantum.QuantumTestKit.problems()`. `TestKit.check_problem` checks both.
+
 ## Adding a cost term
 
 A cost term is a subtype of `OptimalControlModels.Objective.AbstractObjectiveTerm`. The

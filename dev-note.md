@@ -2,6 +2,103 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-08 (quantum models in `main`, and the versions)
+
+- **The quantum models go into `main` before v0.1.0 (jb)**, with a beta in ct-registry. v0.1.0, the first version in General, stays without them: it has the content of `release-v0.1.0` (#20), that is of `main` at 8bb5bea and the changes that its review asks for. Rejected: to wait for the registration of v0.1.0.
+- **`main` is no longer merged into `release-v0.1.0`.** A correction for v0.1.0 is made on that branch, then taken into `main`. The version is registered from a commit of that branch, not from `main`. This replaces the end of the entry on the release in two pull requests.
+- **Numbers** (`REL1` and `REL2` of ct-conventions): the beta is v0.0.4-beta, since each version must be above all those already released: a beta numbered 0.1.1 or 0.2.0 now would forbid 0.1.0 afterwards. After v0.1.0, the quantum models are a new feature without a breaking change, so they come in a 0.1.z, not in 0.2.0: 0.1.1, or 0.1.2 if a 0.1.1-beta comes before it. Only a breaking change would give 0.2.0.
+
+## 2026-12-07 (quantum models, independent review: decisions of jb)
+
+- **`n1` is an error when it is both an operator on a site and a value defined outside the block**; it was silently the operator. `n₁` and `n[1]` are always the operator, `$n1` the value. Rejected: no ASCII digits at all.
+- **An update that replaces or removes an operator of the Hamiltonian must write the equation again.** It kept the former terms without a word. With the setters, nothing changes: the terms hold their matrices, as documented. Rejected: to read the recorded equation again, since its aliases and the values of the user are no longer known.
+- **Names**: `TransferInfidelity` (was `StateTransfer`), as `transfer_infidelity`; `Expectation` and `expectation` (were `Population` and `population`), since any Hermitian matrix is accepted; `hamiltonian_coefficients` (was `coefficients`), as the other getters of the Hamiltonian. `ladder_matrix` is kept.
+- **A strict target whose norm cannot be reached is refused**: the columns of the state have norm 1, so that the norm is 1 on all the rows, and at most 1 on some of them. The functions `gate_infidelity` and `transfer_infidelity`, called on arrays, do not check it.
+- **`I` is accepted as a target** for a square state: strict target, and second argument of the two infidelities.
+- **A tuple of matrices is accepted for as many operators**, `(X, Y, Z) = (σx, σy, σz), operators`. This replaces the message on `spin_matrices(2)` of a previous entry.
+- **No sentence on solving methods** in the page and in the documentation of the types.
+- **The identity given as a matrix is equal to `I`** as the initial value of a model. This replaces the remark of the next entry.
+- **Names such as `x1` beside a state `x` are left** as they are, as in the core.
+
+## 2026-12-07 (quantum models, independent review: messages)
+
+An independent review of the quantum models found no error in the mathematics, and 25 points. This entry is about those that do not change what is accepted, except names of operators that could not be used.
+
+- **The suggestions of "not Hermitian" can be followed**: a complex constant goes with the operator, `u(t)*(im*a₁ + (im*a₁)')`, and a complex coefficient `c` with its conjugate is written `real(c)*(A + A') + imag(c)*im*(A - A')`. The message on a coefficient that is not real gives its formula.
+- **A real factor next to `-im`** (`-im/ħ * H * ψ(t)`, `im*ħ*ψ̇(t) == …`) has its own message. It is accepted only when its value is 1: the equation has one form, and the factor goes into the Hamiltonian.
+- **Operators cannot be named `im`, `I`, `∑`, `sum`**, nor have a name that is not an identifier.
+- **Left as they are**: the terms returned by `hamiltonian_terms` are those of the model, as its documentation says, since a copy at each call would cost; `I` and the matrix of the identity are different initial values, as the second has a number type.
+- **The functions of the core to which `Quantum` adds methods are listed by a test**, so that a new one is a visible change.
+
+## 2026-12-07 (quantum models, declaration of the operators)
+
+- **`operator` and `operators` are the same word** (jb asked whether the declaration was clear): the page now says it, and what stands before this word.
+- **Two messages give the form to write**: a tuple of matrices as the source of operators, as `spin_matrices(2)`, and a name with a site that is not defined, as `X₁` when `X` was not declared.
+
+## 2026-12-07 (quantum models, test problems, tutorial, precompilation)
+
+- **Blocks of quantum problems are precompiled** (`QuantumWorkload`): the first one of a session takes about 0.6 s instead of 6 s on Julia 1.10, and 40 summands 0.5 s instead of 1 s.
+- **The quantum test problems are in `Quantum.QuantumTestKit`**, with its own `problems` and `problem`: those of `TestKit` stay for a `Model`, so a consumer that does not know the quantum models is not given any. The checkers are the same.
+- **The test problems have solutions** (code review): a first gate had only terms that commute with `Z₂`, so its target could not be reached, and a first transfer in free time cost less and less as the time grew. The tests now check that the gate is controllable, and that the two other targets are reached.
+- **`check_getters` looks for the getters in the modules of the model** (`getter_modules`, internal).
+- **The tutorial is a page of its own**, whose blocks are run when the documentation is built.
+
+## 2026-12-07 (quantum models, records and display)
+
+- **The records needed no change**: `expression(q)`, read again by `@def`, defines the same problem, also after an update of the operators, the sites, the dynamics, the cost or the constraints. The order of the statements can change, as for a `Model`, since the declarations are applied first.
+- **The display has the layout of a `Model`**, with the initial value, the names of the operators (an update can use them) and the terms of the Hamiltonian: label, coefficient, sites. Above 12 terms, the first 11 are shown. The example of the page, which had another layout, is now the text displayed.
+- **The text of a coefficient** (code review) has the values of the indices of the sums (`u[3](t)` for `u[2a - 1](t)`), and is shown as long as the statement of the dynamics holds. Otherwise the display lists what the coefficient uses, `a(t, u(t))`, as for a function given by hand.
+
+## 2026-12-07 (quantum models, submodule)
+
+- **The quantum models are a submodule, `OptimalControlModels.Quantum`** (jb, 2026-12-07). It exports its names, and OCM no longer does: users add `using OptimalControlModels.Quantum`. Its files are in `src/Quantum/`.
+- **The core does not name the submodule** (a test checks it). It calls functions with a default for a real state, to which the submodule adds methods for its types: the state (`state_issues`, `freeze`, `equation!`, `nonlinear_constraint!`, …), the parts of a pre-model (`AbstractPart`), and `Val` of a word for the syntax (`read_space`, `read_role`, `read_call`, `read_dynamics`) and for the keywords of `objective!` (`cost_term`). Rejected: tests such as `is_quantum` in the core, as before.
+- **These functions are internal**, neither exported nor public, until a second submodule needs them.
+- **A `PreModel` holds its other declarations in one field, `parts`**, instead of one field for the operators and one for the initial state. An absent part has no entry.
+- **What stays in the core**: the interior times in a statement and the entries of an array, behind traits that are false for a real state.
+- **An unknown keyword of `objective!` is an `IncorrectArgument`**, and no longer a `MethodError`, since the keywords are now found by methods.
+
+## 2026-12-07 (quantum models, abstract syntax)
+
+- **How much of a Hamiltonian is captured** was decided by a measure, with a limit of 2 s for the first run of a block with 40 summands. One function for each node of the formula: 3.9 s (Julia 1.10) and 3.6 s (1.13); functions for the factors only: 1.3 s and 1.4 s. Hence only the factors are captured, and the algebra of the operators is done when the block is run, by compiled code (`Hamiltonians.jl`).
+- **As implemented**, 40 summands take 1.1 s (1.10) and 0.9 s (1.13) after a first quantum block, and a chain of 10 sites 0.4 s. A first version took 3.2 s: the setters were compiled again for each coefficient, and `u₁(t)` had a function of its own. A single component of the control or of the variable is now read without one (`Entry`), so the coefficients `u[k](t)` have one type. The first quantum block of a session takes 5 to 6 s, as no quantum block is precompiled yet.
+- **Constant summands on the same sites are added when one of them is not Hermitian** (`J*a₁'*a₂ + J*a₁*a₂'`). The other summands give one term each, in the order written.
+- **Real constants go into the coefficient, complex ones into the matrix**, so that coefficients are real.
+- **The kind of a constraint follows from what it reads**: the state at `t`, the control without the state, the variable only, the initial state, or one final or interior instant. An interior time is declared by the constraint when it does not exist.
+- **A value that is complex is an error when the function is evaluated**, with the statement in the message: `ψ(T)'*P*ψ(T)` needs `real(…)`.
+- **A function of the user named as a functional wins** (`population`, for instance): a call is read as a functional only if its name is that of OCM.
+- **The parser tests are unchanged, except the testset of the reserved words**: `operator` and `operators` now have a meaning, and the message says that the problem has no quantum state. The replay of CTParser gives the same counts (623 of 647, and 87 of 376).
+- **A pre-model whose Hamiltonian has numbers only as coefficients is autonomous**, without a call to `time_dependence!`.
+- **The record of a Hamiltonian holds the operators with which it was made** (code review). After `n = …, operator, replace`, the terms keep the former matrix, so the statement of the dynamics no longer holds, until it is written again.
+- **Interior times and statements** (code review): a statement with an interior time no longer holds when the time interval is declared again, since `ψ(1)` may then be the final state. A definition with interior times is complete when its block gives the same times with the same names. Removing a constraint leaves its interior time, as in the functional API; the definition is then not complete.
+- **A site does not depend on the problem** (code review): `X[v₁]` is an error, as a name of the problem in the range of a sum, and not the value of the user with this name.
+
+## 2026-12-07 (quantum models, costs and constraints)
+
+- **Functionals are objects, equal by value** (`GateInfidelity`, `StateTransfer`, `Population`), whereas functions are compared by identity: two models that declare the same gate are equal. The terms of a cost now compare their functions with `isequal`, as the constraints did.
+- **`map_functions` leaves the functionals unchanged**: they are data of the problem (abstract type `AbstractFunctional`, in `Basics`).
+- **A functional as the function of a `:point` constraint is kept as given in the declaration**, `constraint(qu, label).f`, and made in place in the block and in `constraint_function`. A method `F(val, q, v)` was not possible: it has as many arguments as the Mayer cost `F(q0, qf, v)`. For the same reason, a functional is refused as the function of the other kinds, where it would write nothing.
+- **A functional is accepted as `lagrange`**, since the state is the second argument of an integrand as of a Mayer cost. Its size is checked by `build` there too.
+- **A population with a local operator never forms the full matrix**: it uses the product by rows of `dynamics(qu)`.
+- **Strict target**: the declaration keeps the complex target (`equals`) next to its real bounds, so that an edit and a consumer read it as it was given.
+- **`block_function(block, label)`** for the kind `:point` (jb): each label has its own instant, so there is no function of the whole block.
+- **`:input`, `:static` and `:point` can be declared before the state**, except a target, which needs the size of the state. `build` checks that the state is a quantum one.
+- **`remove_initial_state!`** (jb): a pre-model can go back to a real state. A part of a local operator that is zero to rounding is dropped, now also in the specification (jb).
+- **Not done yet**: the abstract syntax, the records and updates, and the final display.
+
+## 2026-12-07 (quantum models, functional API)
+
+- **Two types of models, one pre-model**: `build` returns a `quModel` when the state is declared with `quantum_state!`, a `Model` otherwise. The shared getters and editing functions take `AnyModel`, the union of both.
+- **A form of dynamics says which state it needs** (`is_quantum(d)`, `false` by default), so that `build` does not list the forms.
+- **`HamiltonianTerm` does not have the type of its coefficient as a parameter**: the terms of a model are a vector of one concrete type, and `hamiltonian_term(qu, label)` is inferred. Speed comes from `coefficients(qu)`, where the coefficients are grouped by type. Rejected: one type per term, with a tuple or a vector of abstract element type.
+- **What a function uses is kept as given**, and resolved in the model only: after an edit that adds or removes an argument, a function given without `uses` is resolved again. A new coefficient given to `update_hamiltonian_term!` without `uses` is taken to use everything, rather than what the old one used: too much is safe, too little is not.
+- **`replace` with the label `l`** replaces the term `l`, or all the terms `l_1`, `l_2`, … that a local operator gave with this label. A term remembers this label (code review: finding them by their names deleted terms declared apart).
+- **Parts that cancel up to rounding** in a local operator are dropped, as those that are zero, and the test of Hermitian parts is relative to the norm of the whole operator (code review: `0.1L + 0.2L - 0.3L` was refused).
+- **Values are real**: `constraint_function(qu, label)` returns real values although the state is complex, and a coefficient that returns a complex number is an error in `dynamics(qu)` too.
+- **The default initial value (the identity) is not stored**, and a model where it is declared is equal to one where it is not. `I` is kept as such, so that a propagator on 30 sites can be described.
+- **The default names of the entries of a vector are recognised, not listed** (`component_index`), since there can be many of them.
+- **Compilation** (Julia 1.13): about 20 ms per distinct function in `build`, and as much at the first call of `coefficients` and of `dynamics`. Functions of one type (a loop over the sites) count once: a chain with 120 coefficients of one type takes 0.04 s. No other storage is needed for now.
+
 ## 2026-12-07 (abstract syntax, coverage of CTParser)
 
 - **Question of jb**: what was previously done in CTParser, open issues included, must be covered. The replay of its functional tests was recorded; its other problems, its tests of ranges (pull request 251) and its issues were not. They are now in `test/ctparser/coverage.jl`, run with the test suite, and in `legacy.md` §9.

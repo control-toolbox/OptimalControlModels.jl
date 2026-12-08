@@ -146,6 +146,7 @@ The text of the messages, of the warnings and of the display also differs.
 13. **Nothing about solving**, and no dependency on the packages of control-toolbox: any package can read a model.
 14. **The definition follows the problem.** A problem written with `@def` keeps its statements, and drops those that an edit has made obsolete; `expression(ocp)` gives a block made of them, which defines the same problem when no part comes from the functional API (`has_complete_definition(ocp)`), and the display shows the formulas. In CTModels, the definition is the block as written, whatever happens next.
 15. **Dynamics and box constraints on any set of components**: `dynamics!(pre, [1, 3], f!)`, `constraint!(pre, :state; rg=[1, 3], …)`, in any order. CTModels accepts ranges only; a subset of coordinates has no reason to be regular.
+16. **Quantum models** (`docs/src/quantum.md`, submodule `OptimalControlModels.Quantum`), which CTModels does not have: a complex state on a product of sites (`quantum_state!`), a Hamiltonian given by its local terms, functionals of the state as costs, an integral cost without the state (`input`), and constraints of kinds `:input`, `:static` and `:point`. Reason: the structure of these problems is lost when they are written with a real state and one function. These parts need a quantum state, and change nothing for a `Model`.
 
 ## 9. Abstract syntax: differences with CTParser.jl
 
@@ -223,7 +224,7 @@ The open issues on the syntax, on 2026-12-07. The others are about ExaModels, di
 | `PRAGMA(…)` | A block declares a problem. | Code outside the block |
 | An alias with a name of the problem: `tf = 2` when `tf` is the variable | It hides the name everywhere, and is most likely a slip for `tf == 2`. | `tf == 2`, or another name for the alias |
 | `replace` or `remove` after the expression of an alias: `a = b, replace` | These words are the marks of an update, and an alias is local to its block. | `a = b`, or `a = (b, $replace)` |
-| `operator` or `operators` after the expression of an alias: `a = b, operator` | These words are reserved there for a later extension. | `a = (b, $operator)`, or another name |
+| `operator` or `operators` after the expression of an alias: `a = b, operator` | These words declare the operators of a quantum problem (`docs/src/quantum.md`). | `a = (b, $operator)`, or another name |
 
 ### Errors
 
