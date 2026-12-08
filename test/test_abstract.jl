@@ -503,6 +503,10 @@ end
         "`y` is not defined" => @wrong(0 ≤ y(t) ≤ 1),
         "`y` is not defined" => @wrong(y(t) ≤ tf),
         "`y` is not defined" => @wrong(0 ≤ y(t) ≤ tf),
+        "`y` is not defined" => @wrong(y(0) ≤ 1),
+        "`y` is not defined" => @wrong(0 ≤ y(0) ≤ tf),
+        "a bound depends on the problem, and `y` is not defined" =>
+            @wrong(0 ≤ q(t) + y(t) ≤ tf),
         "length 2" => @wrong(x(0) == 0),
         "length 2" => @wrong(x(t) ≤ 0),
         "length 3" => @wrong(ẋ(t) == [1, 2, 3]),
@@ -822,6 +826,8 @@ end
         @wrong(x(0) == x(tf)) => "write `x(0) - x(tf) == zeros(2)`",
         @wrong(x(0) == x(tf) .+ 1) => "write `x(0) - (x(tf) .+ 1) == zeros(2)`",
         @wrong(0 ≤ u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
+        @wrong(tf ≤ q(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
+        @wrong(q(0) ≤ q(t) ≤ tf) => "a constraint cannot relate the current time to the initial or final time",
         @wrong(u(t) ≤ q(0)) => "a constraint cannot relate the current time to the initial or final time",
     )
         @test e isa ParsingError && e.issues[1].suggestion == s

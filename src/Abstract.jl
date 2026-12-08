@@ -621,6 +621,7 @@ function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     end
     is_of_problem(a) && return a, b
     is_of_problem(b) && return b, a
+    _check_defined(a, b; before="no name of the problem in this constraint, and ")
     return _fail("no name of the problem in this constraint")
 end
 const _MIXED = "a constraint cannot relate the current time to the initial or final time"
@@ -629,12 +630,16 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
     rs = map(c -> resolve(tab, c), s.parts)
     if length(rs) == 3
         lower, e, upper = rs
-        is_of_problem(e) || _fail("no name of the problem in `$(text(e.captured.expr))`")
+        if !is_of_problem(e)
+            none = "no name of the problem in `$(text(e.captured.expr))`"
+            _check_defined(e; before="$none, and ")
+            _fail(none)
+        end
+        halves = ((lower, e), (e, upper))
         if is_of_problem(lower) || is_of_problem(upper)
-            _check_defined(lower, e, upper)
+            _check_defined(lower, e, upper; before="a bound depends on the problem, and ")
             # two constraints are suggested below: both must be possible; the one whose bound is
             # of the problem comes first
-            halves = ((lower, e), (e, upper))
             for (a, b) in (is_of_problem(lower) ? halves : reverse(halves))
                 _check_timed(tab, a, b, "≤")
             end
@@ -642,13 +647,13 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
         for (b, side) in ((lower, "lower"), (upper, "upper"))
             is_of_problem(b) || continue
             x, y = side == "lower" ? (b, e) : (e, b)
-            d = _difference(tab, x, y, "≤")
+            possible = all(h -> !isnothing(_difference(tab, h..., "≤")), halves)
             _fail(
                 "the $side bound `$(text(b.captured.expr))` depends on the problem";
-                suggestion=if isnothing(d)
-                    _MIXED
+                suggestion=if possible
+                    "write two constraints, one of them `$(_difference(tab, x, y, "≤"))`"
                 else
-                    "write two constraints, one of them `$d`"
+                    _MIXED
                 end,
             )
         end
