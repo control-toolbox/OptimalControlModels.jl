@@ -174,7 +174,11 @@ end
         ((t, u, v) -> u[1] + t, :control, :time),
         ((t, u, v) -> u[1], :control, nothing),
         ((t, u, v) -> 2.0, :control, nothing),
-        ((t, u, v) -> t == 0.5 ? 1.0 : error("undefined"), (), nothing),
+        ((t, u, v) -> (u[1] - u[2]) * (1 + t), :control, :time),
+        ((t, u, v) -> t < 2 ? 1.0 : -1.0, (), :time),
+        ((t, u, v) -> [1.0, 2.0][Int(2t)], (), :time),              # throws elsewhere
+        ((t, u, v) -> (u[1] + t) - t, :control, nothing),           # to rounding
+        ((t, u, v) -> u[1] == 0.5 ? 1.0 : error("undefined"), :control, nothing),
     )
         pre = two_spins()
         update_hamiltonian_term!(pre, :drive_x; coefficient=a, uses)

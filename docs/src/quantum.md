@@ -151,8 +151,9 @@ qu = build(pre)
 5. **Coefficients.** `a` is a real number or a function. `uses` is a symbol or a collection of
    symbols among `:time`, `:control`, `:variable` and the keys of the extension arguments. A
    number uses nothing. With a function, `uses` is required, since it cannot be read from the
-   function: `is_drift` and `is_constant` rely on it. `TestKit.check_conventions` changes the
-   other arguments, and reports those on which the function depends.
+   function: `is_drift` and `is_constant` rely on it. It is `()` for a function that is constant.
+   `TestKit.check_conventions` changes the other arguments, and reports those that change the
+   value at a few points. It can miss a dependence.
 6. **Labels of terms** are unique among the terms, and independent of those of the
    constraints. The default is `:term_k`, as for the constraints.
 7. **Terms of a local operator.** One term for each set of sites, all with the coefficient `a`.

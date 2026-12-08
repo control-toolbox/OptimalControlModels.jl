@@ -484,7 +484,7 @@ function _uses(@nospecialize(a), ::Nothing, setter)
     return throw(
         IncorrectArgument(
             "the coefficient is a function, and uses is not given";
-            suggestion="say what it depends on, for example uses=:control, or uses=(:time, :variable)",
+            suggestion="say what it depends on: for example uses=:control, uses=(:time, :variable), or uses=() if it is constant",
             context=setter,
         ),
     )
@@ -590,8 +590,8 @@ Add the term ``a(t, u, v)\\,P`` to the Hamiltonian ``H`` of the Schrödinger equ
 2. `a` is a real number, or a function `a(t, u, v)` with a real value.
 3. `uses` says what the function depends on: a symbol or a collection of symbols among
    `:time`, `:control`, `:variable` and the keys of the extension arguments. It is required
-   with a function, and `is_drift` and `is_constant` rely on it; a number uses nothing.
-   `TestKit.check_conventions` looks for an argument that is used and not given.
+   with a function (`uses=()` if it is constant), and `is_drift` and `is_constant` rely on it; a
+   number uses nothing. `TestKit.check_conventions` looks for an argument used and not given.
 4. `label` is unique among the terms, by default `:term_k`. With `replace=true`, the new term
    takes the place of the one with this label, or of those that this label gave.
 

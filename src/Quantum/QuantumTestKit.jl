@@ -227,24 +227,21 @@ function check_dynamics!(issues, qu::quModel, (t, q, args...))
         a isa Real && continue
         what = "coefficient of the term :$(term.label)"
         _try(issues, what, () -> a(t, args...) isa Real || _not_real(issues, what)) &&
-            _check_uses(issues, what, term, names, (t, args...))
+            _check_uses(issues, what, qu, term, names, (t, args...))
     end
     return nothing
 end
 
-# An argument that `uses` does not give is changed: the value must stay the same.
-function _check_uses(issues, what, term, names, point)
-    a = term.coefficient
-    value = a(point...)
+# The arguments that `uses` does not give are changed one by one: the value must stay the same.
+# From two points, since a factor such as u₁ - u₂ is zero at the first one.
+function _check_uses(issues, what, qu, term, names, point)
+    times = _times(qu)
+    values(i) = i == 1 ? times : map(s -> _spread(point[i], s), (0.35, 0.8, -0.6))
+    second = ntuple(i -> i == 1 ? point[1] : _spread(point[i], 0.7), length(point))
     for (i, k) in enumerate(names)
         (k in term.uses || isnothing(point[i])) && continue
-        other = ntuple(j -> j == i ? _other(point[j]) : point[j], length(point))
-        same = try
-            isequal(a(other...), value)
-        catch
-            true        # not defined there: nothing is known
-        end
-        same || push!(
+        any(p -> _depends(term.coefficient, p, i, values(i)), (point, second)) || continue
+        push!(
             issues,
             Issue(
                 "$what depends on :$k, which is not in its uses";
@@ -255,8 +252,36 @@ function _check_uses(issues, what, term, names, point)
     end
     return nothing
 end
-_other(x::Real) = x / 2 + 0.1
-_other(x::AbstractVector) = [x[i] / 2 + 0.1 / i for i in eachindex(x)]     # distinct entries
+
+function _depends(a, point, i, values)
+    ref = try
+        a(point...)
+    catch
+        return false        # not defined at this point: nothing is known
+    end
+    return any(values) do x
+        try
+            !_same(a(Base.setindex(point, x, i)...), ref)
+        catch
+            true            # defined or not according to this argument
+        end
+    end
+end
+_same(x, y) = isequal(x, y)
+_same(x::Number, y::Number) = isapprox(x, y; rtol=1e-10, atol=1e-12, nans=true)
+
+# distinct entries
+_spread(::Nothing, s) = nothing
+_spread(::Real, s) = s
+_spread(x::AbstractVector, s) = [s / i for i in eachindex(x)]
+
+# in the time interval when it is fixed
+function _times(qu)
+    fixed = has_fixed_initial_time(qu) && has_fixed_final_time(qu)
+    t0, tf = fixed ? (initial_time(qu), final_time(qu)) : (0.0, 1.0)
+    return ntuple(i -> t0 + (i - 0.6) / 8 * (tf - t0), 8)
+end
+
 function _not_real(issues, what)
     reason = "$what does not return a real number"
     return push!(issues, Issue(reason; context="check_conventions"))
