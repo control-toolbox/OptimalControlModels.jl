@@ -1250,4 +1250,36 @@ end
     @test says(() -> @pair((2expectation(ψ, M3))(1) → min), "the operator is 3 × 3")
 end
 
+@testset "interior times: names, and those moved with a setter" begin
+    q₀ = [1, 0]
+    q = @def begin
+        w = (tf, t0, s) ∈ R³, variable
+        t ∈ [0, 1], time
+        ψ ∈ C², state
+        u ∈ R, control
+        Z = [1 0; 0 -1], operator
+        ψ(0) == q₀
+        ψ̇(t) == -im * u(t) * Z₁ * ψ(t)
+        abs2(ψ₂(0.2)) ≤ 0.5, c
+        abs2(ψ₂(0.3)) ≤ 0.5, c, replace
+        abs2(ψ₂(0.6)) ≤ 0.5, d
+        s → min
+    end
+    at(q) = [constraint(q, l).time for l in (:c, :d)]
+    # no gap for the constraint that is replaced in the block
+    @test at(q) == ["t₁", "t₂"] && OCM.has_complete_definition(q)
+    # free times that cannot have the names of their components
+    r = @update q begin
+        abs2(ψ₂(tf)) ≤ 0.5, d, replace
+        abs2(ψ₂(0.9)) ≤ 0.5, c, replace
+    end
+    @test at(r) == ["t₁", "t₂"] && OCM.has_complete_definition(r)
+    p1, p2 = OCM.interior_points(times(r))
+    @test OCM.time_value(p1, nothing) == 0.9 && OCM.time_index(p2) == 1
+    # the statement still says 0.3
+    pre = PreModel(q)
+    time_point!(pre, "t₁"; t=0.4, replace=true)
+    @test !OCM.has_complete_definition(build(pre))
+end
+
 end # module

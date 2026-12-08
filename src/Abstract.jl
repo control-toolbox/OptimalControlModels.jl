@@ -8,7 +8,7 @@ using DocStringExtensions
 using Unicode: Unicode
 using ..Basics
 using ..Arguments
-using ..Times: interior_points, is_fixed, _ordered, _renamed
+using ..Times: interior_points, _ordered
 using ..Dynamics
 using ..PreModels
 using ..Constraints
@@ -303,6 +303,8 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         (s.role in (:invalid, :alias) || !isnothing(_order(s))) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
     end
+    # those of the same line in the order of the block
+    sort!(failures; by=f -> findfirst(s -> s === f.statement, stmts))
     isempty(failures) || _throw(failures)
     items = Tuple[d.item for (_, d) in declared]
     for s in stmts
@@ -311,7 +313,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     isempty(failures) || _throw(failures)
     made = union(made, setdiff(_interior_names(pre), known))
     _forget_times!(pre, made, Set{Symbol}())
-    _name_times!(pre, kept)
+    name_times!(pre.state, pre, kept)
     _order_times!(pre, known, made)
     # a definition given with `definition!` no longer holds
     if !isempty(stmts) && !(pre.definition isa StatementDefinition)
@@ -351,11 +353,12 @@ constraints `replaced` are not counted.
 used_times(@nospecialize(state), pre::PreModel, replaced::Set{Symbol}) = String[]
 
 """
-    rename_times!(state, pre, names)
+    name_times!(state, pre, kept)
 
-Change the names of the interior times in the constraints, `names` being a dictionary.
+Name the interior times that the block has declared, those that are not in `kept`, in the order of
+the constraints instead of that of the statements.
 """
-rename_times!(@nospecialize(state), pre::PreModel, names) = nothing
+name_times!(@nospecialize(state), pre::PreModel, kept) = nothing
 
 # remove the times, among those `made` by statements, that no constraint uses now
 function _forget_times!(pre::PreModel, made, replaced::Set{Symbol})
@@ -363,20 +366,6 @@ function _forget_times!(pre::PreModel, made, replaced::Set{Symbol})
         intersect(_interior_names(pre), made), used_times(pre.state, pre, replaced)
     )
     foreach(nm -> remove_time_point!(pre, nm), unused)
-    return nothing
-end
-
-# The fixed times that the block has declared have names `t₁`, `t₂`, … in the order of its
-# statements: give them in the order of the constraints.
-function _name_times!(pre::PreModel, kept)
-    reg = pre.times
-    isnothing(reg) && return nothing
-    new = String[name(p) for p in interior_points(reg) if is_fixed(p) && !(name(p) in kept)]
-    used = intersect(used_times(pre.state, pre, Set{Symbol}()), new)
-    used == new && return nothing
-    names = Dict(zip(used, new))
-    pre.times = _renamed(reg, names)
-    rename_times!(pre.state, pre, names)
     return nothing
 end
 

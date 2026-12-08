@@ -514,4 +514,20 @@ end
     @test items(r)[(end - 2):end] == [(:dynamics,), (:objective,), (:constraint, :c)]
 end
 
+@testset "errors of one line, in the order of the block" begin
+    e = thrown() do
+        @def begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            u ∈ R, control
+            ẋ(t) == u(t)
+            (x(0) + u(t) + x(1) ≤ 1, a)
+            (∫(u(t)) ≤ 1, b)
+            ∫(u(t)^2) → min
+        end
+    end
+    @test e isa ParsingError && length(e.issues) == 2
+    @test occursin("x(0) + u(t) + x(1)", sprint(show, e.issues[1]))
+end
+
 end # module

@@ -6,11 +6,11 @@ Abstract.endpoint_cost
 Abstract.equation!
 Abstract.integral_cost
 Abstract.missing_statement
+Abstract.name_times!
 Abstract.nonlinear_constraint!
 Abstract.order
 Abstract.removable
 Abstract.remove_name!
-Abstract.rename_times!
 Abstract.takes_time
 Abstract.used_times
 Arguments.implicit_names

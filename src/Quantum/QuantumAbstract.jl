@@ -11,6 +11,7 @@ using ..Basics
 using ..Arguments
 using ..Arguments: _subscript
 using ..Times
+using ..Times: _renamed
 using ..PreModels
 using ..PreModels: _check_once
 using ..Schrodinger
@@ -19,7 +20,7 @@ using ..Functionals
 using ..QuantumSetters
 using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..QuantumConstraints
-using ..QuantumConstraints: check_path_target
+using ..QuantumConstraints: check_path_target, with_time
 using ..Syntax
 using ..Syntax:
     Prepared,
@@ -37,7 +38,7 @@ using ..Resolution: _call, _fail, _names_of_problem, _same_time, _time_name
 using ..QuantumResolution
 using ..QuantumResolution: ComplexParts, _numbered
 using ..Hamiltonians
-using ..Definitions: _records, current_item, statements
+using ..Definitions: _records, current_item, statement_times, statements
 import ..Definitions: _current, _symbols!, gives_interior_times, is_written
 using ..Abstract:
     Declared,
@@ -57,11 +58,11 @@ import ..Abstract:
     equation!,
     integral_cost,
     missing_statement,
+    name_times!,
     nonlinear_constraint!,
     order,
     removable,
     remove_name!,
-    rename_times!,
     takes_time,
     used_times
 
@@ -179,10 +180,20 @@ function used_times(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set
     ]
 end
 
-function rename_times!(@nospecialize(a::QuantumState), pre::PreModel, names)
+function name_times!(@nospecialize(a::QuantumState), pre::PreModel, kept)
+    reg = pre.times
+    isnothing(reg) && return nothing
+    tab, taken, names = NameTable(pre), copy(kept), Dict{String,String}()
+    for nm in setdiff(used_times(a, pre, Set{Symbol}()), kept, ("t0", "tf"))
+        p = only(p for p in interior_points(reg) if name(p) == nm)
+        names[nm] = instant_name(pre, tab, is_free(p) ? time_index(p) : nothing, taken)
+        push!(taken, names[nm])
+    end
+    all(p -> p[1] == p[2], names) && return nothing
+    pre.times = _renamed(reg, names)
     for (l, d) in collect(pre.constraints)
         (d isa PointDeclaration && haskey(names, d.time)) || continue
-        pre.constraints[l] = QuantumConstraints.with_time(d, names[d.time])
+        pre.constraints[l] = with_time(d, names[d.time])
     end
     return nothing
 end
@@ -548,6 +559,8 @@ end
 # whether the block of the statements gives the same interior times, with the same names
 function gives_interior_times(::QuantumState, pre::PreModel)
     points = collect(Any, interior_points(pre.times::TimeRegistry))
+    # a time declared or moved with a setter is not that of the statement
+    all(p -> name(p) in statement_times(pre.definition), points) || return false
     tab, found = NameTable(pre), String[]
     live = Set{Any}(r.item for r in statements(pre))
     for (l, d) in pre.constraints
