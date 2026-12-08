@@ -36,8 +36,16 @@ struct StateInitial <: Selector end
 struct StateFinal <: Selector end
 "The variable."
 struct Variable <: Selector end
+"The state at an interior time."
+struct StateInterior <: Selector end
 "Component `I` of what the selector `S` reads."
 struct Component{S<:Selector,I} <: Selector end
+"An argument whose value is prepared when the block is run."
+struct Prepared{V} <: Selector
+    value::V
+end
+Base.:(==)(a::Prepared, b::Prepared) = isequal(a.value, b.value)
+Base.hash(p::Prepared, h::UInt) = hash(p.value, hash(:Prepared, h))
 "A group `(e)(t)` whose names are read at the time `t`."
 struct Distributed <: Selector end
 
@@ -59,6 +67,7 @@ end
 @inline isexternal(::External) = true
 @inline isexternal(::Selector) = false
 
+@inline value(p::Prepared, z) = p.value
 @inline value(::AtTime, z::PathPoint) = z.t
 @inline value(::StateNow, z::PathPoint) = z.x
 @inline value(::ControlNow, z::PathPoint) = z.u
@@ -104,11 +113,13 @@ struct Site
     "the name"
     name::Symbol
     "`:bare` (`v`), `:call` (`x(a)`, `x[i](a)`), `:group` (`(e)(a)`), `:member` (a name of
-    such an `e`) or `:other` (`x(a, b)`)"
+    such an `e`), `:other` (`x(a, b)`) or `:prepared` (the `a` of a call that `read_argument`
+    knows)"
     kind::Symbol
     "the argument `a`, as written"
     arg::Any
-    "position of the function that evaluates `a`, 0 when it uses local names"
+    "position of the function that evaluates `a`, 0 when it uses local names; for `:prepared`, of
+    what `read_argument` gives"
     thunk::Int
     "for `v[i]` as argument, position of the function `n -> i`, or 0"
     index::Int
@@ -118,12 +129,16 @@ struct Site
     inner::UnitRange{Int}
     "for `x[i](a)` and `v[i]`, the index `i` as written, or `nothing`"
     row::Any
-    "position of the function `n -> i` when `i` is made of numbers, 0 otherwise; -1 for
-    several indices"
+    "position of the function `n -> i` when `i` is made of numbers, 0 otherwise; with several
+    indices, `i` is their tuple"
     rowthunk::Int
+    "number of indices"
+    indices::Int
 end
 function Site(s::Site; arg=s.arg, members=s.members, inner=s.inner, row=s.row)
-    return Site(s.name, s.kind, arg, s.thunk, s.index, members, inner, row, s.rowthunk)
+    return Site(
+        s.name, s.kind, arg, s.thunk, s.index, members, inner, row, s.rowthunk, s.indices
+    )
 end
 
 """
@@ -144,8 +159,11 @@ struct Captured
     f::Any
     "whether the expression is a vector literal, whose value is then a tuple"
     literal::Bool
-    "for `x[rg](a)` and `v[rg]`, the function `n -> rg`, `n` being the value of `end`"
+    "for `x[rg](a)`, `x(a)[rg]` and `v[rg]`, the function `n -> rg`, `n` being the value of
+    `end`; with several indices, both are tuples"
     range::Any
+    "for a call, what `read_call` gives, or `nothing`"
+    call::Any
     "names of the block that are not defined where it is written"
     undefined::Set{Symbol}
 end
@@ -171,7 +189,8 @@ A statement of a block. `role` is one of
 
   - `:variable`, `:state`, `:control` (`name`, `components`, `parts = (dimension,)`);
   - `:time` (`name`, `parts = (a, b)`);
-  - `:equation` (`parts = (left, right)`, and `derivative` when the left may be one);
+  - `:equation` (`parts = (left, right)`, and `derivative` when the left may be one; then what
+    `read_dynamics` gives);
   - `:inequality` (`parts = (lower, middle, upper)`, with `nothing` for a missing bound;
     for a one-sided form, `parts = (smaller, larger)`);
   - `:objective` (`name` is `:min` or `:max`, `parts = (mayer, lagrange, factors...)`);
@@ -295,10 +314,10 @@ end
 const SETS = ('R', 'ℝ')
 const SUPERSCRIPTS = Dict(c => d for (d, c) in zip(0:9, "⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
-"The dimension written in `R²`, `R¹²`, or `nothing`."
-function superscript_dimension(s::Symbol)
+"The dimension written in `R²`, `R¹²` (or `C²`, with other `sets`), or `nothing`."
+function superscript_dimension(s::Symbol, sets=SETS)
     t = string(s)
-    (first(t) in SETS && length(t) > 1) || return nothing
+    (first(t) in sets && length(t) > 1) || return nothing
     n = 0
     for c in Iterators.drop(t, 1)
         haskey(SUPERSCRIPTS, c) || return nothing
@@ -320,7 +339,6 @@ const ROLES = (:variable, :state, :control, :time)
 const DERIVATIVES = (:∂, :derivative)
 const INTEGRALS = (:∫, :integral)
 const MARKS = (:replace, :remove)
-const ALIAS_MARKS = (:operator, :operators)   # reserved after an alias, for a later extension
 const LESS = (:≤, :<=)
 const GREATER = (:≥, :>=)
 
@@ -612,8 +630,9 @@ struct Functions
     small::Vector{Any}
     n::Symbol               # argument of `small`, the value of `end`
     names::Set{Symbol}      # of the sites: some are names of the user
+    known::Dict{Any,Any}    # what the methods of the hooks have already captured
 end
-Functions() = Functions(Any[], Any[], gensym(:n), Set{Symbol}())
+Functions() = Functions(Any[], Any[], gensym(:n), Set{Symbol}(), Dict{Any,Any}())
 
 function _small!(fs::Functions, e)
     e isa Number && return Constant(e)
@@ -627,7 +646,9 @@ function _small_code(fs::Functions)
     body = foldr(enumerate(fs.small); init=nothing) do (i, e), rest
         return Expr(:if, :($k === $i), e, rest)
     end
-    return :(($k, $(fs.n)) -> $body)
+    # compiled once, not for each type of `n`: it is called once for each expression
+    meta = Expr(:meta, :nospecialize, fs.n)
+    return :(($k, $(fs.n)) -> $(Expr(:block, meta, body)))
 end
 
 mutable struct Capture
@@ -638,10 +659,11 @@ mutable struct Capture
     positions::Dict{Any,Int}    # of the arguments already evaluated by a thunk
     interpolated::Set{Symbol}   # names of the interpolated values, seen by the thunks
     functions::Functions
+    reader::Any                 # the `Reader` of a formula, or `nothing`: see `read_argument`
 end
-function Capture(functions, interpolated=Set{Symbol}())
+function Capture(functions, interpolated=Set{Symbol}(), reader=nothing)
     S, z = gensym(:S), gensym(:z)
-    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions)
+    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions, reader)
 end
 
 "A function with a constant value: a number in a block is not worth a closure."
@@ -709,15 +731,15 @@ function _site!(c::Capture, name, kind, arg, bound, rows=())
         index = _thunk!(c, _close_end(arg.args[2], c.functions.n), bound)
     end
     row, rowthunk = nothing, 0
-    if length(rows) == 1
-        row = only(rows)
-        if _is_numeric(row)
-            rowthunk = _thunk!(c, _close_end(row, c.functions.n), Set{Symbol}())
+    if !isempty(rows)
+        row = length(rows) == 1 ? only(rows) : Expr(:tuple, rows...)
+        if all(_is_numeric, rows) || (length(rows) > 1 && all(_is_numeric_or_all, rows))
+            rowthunk = _thunk!(c, _close_rows(rows, c.functions.n), Set{Symbol}())
         end
-    elseif length(rows) > 1
-        row, rowthunk = Expr(:tuple, rows...), -1
     end
-    push!(c.sites, Site(name, kind, arg, thunk, index, 1:0, 1:0, row, rowthunk))
+    push!(
+        c.sites, Site(name, kind, arg, thunk, index, 1:0, 1:0, row, rowthunk, length(rows))
+    )
     return length(c.sites)
 end
 
@@ -728,6 +750,14 @@ function _is_numeric(e::Expr)
     return e.head === :call &&
            e.args[1] in (:(:), :+, :-, :*) &&
            all(_is_numeric, e.args[2:end])
+end
+
+_is_numeric_or_all(e) = e === :(:) || _is_numeric(e)
+
+# the indices of an array, `n` being the value of `end`, or the tuple of its values
+function _close_rows(rows, n)
+    length(rows) == 1 && return _close_end(only(rows), n)
+    return Expr(:tuple, (_close_end(i, :($n[$k])) for (k, i) in enumerate(rows))...)
 end
 
 # the argument of the site `k`, walked for the case of a name of the user
@@ -758,6 +788,17 @@ end
 _is_slice(x) = x isa Expr && x.head === :call && x.args[1] == _ref(:slice)
 function _slice(x, idx)
     y, n = gensym(:y), gensym(:n)
+    if length(idx) > 1
+        sized = (
+            _close_end(i, :($(GlobalRef(Base, :lastindex))($y, $k))) for
+            (k, i) in enumerate(idx)
+        )
+        return Expr(
+            :let,
+            Expr(:block, :($y = $(_indexable(x)))),
+            Expr(:call, _ref(:slice), y, sized...),
+        )
+    end
     closed = map(i -> _close_end(i, n), idx)
     return Expr(
         :let,
@@ -798,6 +839,10 @@ function walk(c::Capture, e::Expr, bound, at)
         f, args = e.args[1], dotted ? e.args[2].args : e.args[2:end]
         base = f isa Symbol ? f : _base(f)
         plain = !any(a -> a isa Expr && a.head in (:parameters, :kw, :...), args)
+        if plain && !dotted && !isnothing(c.reader)
+            x = _read_argument(c, f, args, bound)
+            isnothing(x) || return _prepared_call(visit, c, f, args, bound, x)
+        end
         if base isa Symbol && !(base in bound) && !Base.isoperator(base)
             if length(args) == 1 && plain
                 rows = f isa Symbol ? () : f.args[2:end]
@@ -829,6 +874,32 @@ function walk(c::Capture, e::Expr, bound, at)
     return descend(visit, e, bound)
 end
 
+# what `read_argument` gives for the last argument, or `nothing`; it uses no local name
+function _read_argument(c::Capture, f, args, bound)
+    n = _function_name(f)
+    (n isa Symbol && !(n in bound) && length(args) > 1) || return nothing
+    a = args[end]
+    isdisjoint(setdiff(free_names(a), c.interpolated), bound) || return nothing
+    return read_argument(Val(n), c.reader, f, args, bound)
+end
+# `x`, then the sites of the argument, for the case where its value is not prepared
+function _prepared_call(visit, c::Capture, f, args, bound, x)
+    f isa Symbol ? _site!(c, f, :other, nothing, bound) : (f = visit(f, bound))
+    others = map(a -> visit(a, bound), args[1:(end - 1)])
+    push!(c.thunks, x)
+    push!(
+        c.sites,
+        Site(:_, :prepared, args[end], length(c.thunks), 0, 1:0, 1:0, nothing, 0, 0),
+    )
+    k = length(c.sites)
+    outside = _argument!(visit, c, k, args[end], bound)
+    return Expr(:call, f, others..., _choice(c, k, outside, _value(c, k)))
+end
+# also with a module before the name
+function _function_name(f)
+    return f isa Expr && f.head === :. && f.args[2] isa QuoteNode ? f.args[2].value : f
+end
+
 # `integral(sin, 0, 1)`, a function of the user with a name of the syntax
 function _own_function(e)
     f = e.args[1]
@@ -857,6 +928,7 @@ The expression `e` captured, its functions being `Slot`s in `functions`, to whic
 code is added. With `value=false`, only the sites are kept: the expression is examined,
 not evaluated. `interpolated` holds the names of the interpolated values, and `show` gives
 an expression as it is displayed. `line` is that of the statement, for the stack traces.
+`reader` is given to `read_argument`.
 """
 function capture(
     e,
@@ -865,14 +937,15 @@ function capture(
     interpolated=Set{Symbol}(),
     value::Bool=true,
     line::LineNumberNode=LineNumberNode(0),
+    reader=nothing,
 )
-    c = Capture(functions, interpolated)
+    c = Capture(functions, interpolated, reader)
     literal = _is_literal(e)
     body = walk(c, literal ? Expr(:tuple, e.args...) : e, copy(interpolated), nothing)
     x = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
     range = nothing
-    if _base(x) isa Symbol && length(x.args) == 2
-        range = _small!(functions, _close_end(x.args[2], functions.n))
+    if (_base(x) isa Symbol || _is_indexed_call(e)) && length(x.args) ≥ 2
+        range = _small!(functions, _close_rows(x.args[2:end], functions.n))
     end
     f = nothing
     if e isa Number
@@ -885,7 +958,21 @@ function capture(
     for s in sites
         s.kind in (:bare, :call, :other, :member) && push!(functions.names, s.name)
     end
-    return Captured(show(e), sites, c.thunks, f, literal, range, Set{Symbol}())
+    call = _read_call(e, c, functions, show)
+    return Captured(show(e), sites, c.thunks, f, literal, range, call, Set{Symbol}())
+end
+
+"Whether `e` is `x(a)[i]`."
+function _is_indexed_call(e)
+    (e isa Expr && e.head === :ref && length(e.args) > 1) || return false
+    f = e.args[1]
+    return f isa Expr && f.head === :call && length(f.args) == 2 && f.args[1] isa Symbol
+end
+
+function _read_call(e, c::Capture, functions, show)
+    (e isa Expr && e.head === :call) || return nothing
+    n = _function_name(e.args[1])
+    return n isa Symbol ? read_call(Val(n), e, c, functions, show) : nothing
 end
 
 # The statements with their functions: all that a block does at run time before it is
@@ -896,7 +983,8 @@ bind(s::SmallSlot, fs, missing) = Small(fs[end], s.k)
 function bind(c::Captured, fs, missing)
     thunks = Any[bind(a, fs, missing) for a in c.thunks]
     f, range = bind(c.f, fs, missing), bind(c.range, fs, missing)
-    return Captured(c.expr, c.sites, thunks, f, c.literal, range, missing)
+    call = bind(c.call, fs, missing)
+    return Captured(c.expr, c.sites, thunks, f, c.literal, range, call, missing)
 end
 bind(d::Derivative, fs, missing) = Derivative(bind(d.target, fs, missing), d.dotted)
 function bind(s::Statement, fs, missing)
@@ -938,6 +1026,67 @@ mutable struct Reader
     functions::Functions
     line::LineNumberNode        # of the statement being read
 end
+
+# Hooks for the syntax of other types of problems, internal. The names of the problem are not
+# known yet: a method says what can be read in an expression, given by a word that it contains.
+
+"""
+    is_role(::Val{word})
+    read_role(::Val{word}, r, a, t)
+
+Whether `a = e, word` is a statement, and not an alias; then its `Draft` and the expression with
+the aliases replaced, `t` being the tuple on the right.
+"""
+is_role(@nospecialize(word::Val)) = false
+function read_role end
+
+"""
+    read_space(::Val{space}, r, name, membership, role, replace; given)
+
+The `Draft` of a declaration whose set contains the space with this name, as `R` in `R²`, or
+`nothing`. `given` says whether the components have names.
+"""
+function read_space(
+    @nospecialize(space::Val), r, name, membership, role, replace; given::Bool
+)
+    return nothing
+end
+
+"""
+    read_call(::Val{f}, e, c, functions, show)
+
+What can be read in a formula `e` that is a call to the function named `f`, other than its value,
+or `nothing`. It is in the field `call` of the `Captured`.
+"""
+read_call(@nospecialize(f::Val), e, c::Capture, functions, show) = nothing
+
+"""
+    read_argument(::Val{f}, r, g, args, bound)
+
+What can be read in the last of the arguments `args` of a call to the function named `f`, written
+`g`, in any formula, or `nothing`; `bound` are the local names. `Resolution.prepare` then gives the value of the argument.
+"""
+read_argument(@nospecialize(f::Val), r, g, args, bound) = nothing
+
+"""
+    read_equation(::Val{op}, r, written, x, label, replace)
+
+The `Draft` of an equation whose left-hand side is a call to `op` with a derivative inside, or
+`nothing`; `x` is the equation `written` with the aliases replaced.
+"""
+read_equation(@nospecialize(op::Val), r, written, x, label, replace) = nothing
+
+"""
+    read_dynamics(::Val{op}, r, d, right)
+
+Other forms of a dynamics whose right-hand side is a call to `op`, in a vector; they are parts of
+the statement, after the two sides.
+"""
+read_dynamics(@nospecialize(op::Val), r, d::Derivative, right) = Any[]
+
+# the function called, or `nothing`
+_operation(e) = e isa Expr && e.head === :call && e.args[1] isa Symbol ? e.args[1] : nothing
+_strip_block(e) = e isa Expr && e.head === :block ? _strip(e) : e
 
 "`e` with the macros expanded and `\$a` replaced by new names bound to the values."
 function _prepare(r::Reader, e)
@@ -1009,7 +1158,7 @@ end
 function _capture(r::Reader, e; value=true)
     interpolated = Set{Symbol}(first(p) for p in r.interpolated)
     show(x) = _strip(_show_interpolated(r, x))
-    return capture(e, r.functions, show; interpolated, value, line=r.line)
+    return capture(e, r.functions, show; interpolated, value, line=r.line, reader=r)
 end
 
 struct Draft     # what a statement says, without its source
@@ -1056,7 +1205,7 @@ function statement_code(e, mod::Module, line::LineNumberNode)
     for (s, l) in parse_block(e, line)
         attempt(s, l) do
             x = _prepare(r, s)
-            if x isa Expr && x.head === :(=) && !_is_declaration(x)
+            if x isa Expr && x.head === :(=) && !_is_declaration(x) && !_has_role(x)
                 _alias!(r, x)
                 push!(aliases, (x.args[1], s, l))
             else
@@ -1148,6 +1297,10 @@ function _is_declaration(e)
            length(e.args[2].args) > 1
 end
 
+# `a = e, role`, which is not an alias; Julia gives the same expression for `a = (e, role)`
+_is_role(w) = w isa Symbol && is_role(Val(w))
+_has_role(e) = !isnothing(_word_after(_is_role, e.args[2]))
+
 function _alias!(r::Reader, e)
     a, x = e.args
     if a isa Expr && a.head === :call
@@ -1157,12 +1310,7 @@ function _alias!(r::Reader, e)
             suggestion="write `$(text(a)) == $(text(x))`",
         )
     end
-    w = _word_after(x, ALIAS_MARKS)
-    isnothing(w) || _fail(
-        "the word `$w` after the expression of an alias is reserved for a later extension";
-        suggestion="rename it, or write `\$$w` for a value defined outside the block",
-    )
-    m = _word_after(x, MARKS)
+    m = _word_after(in(MARKS), x)
     isnothing(m) || _fail(
         "an alias cannot be followed by `$m`: it is local to its block";
         suggestion="remove `$m` (an equation is written with `==`); if it is a value, rename it, or write `\$$m` when it is defined outside the block",
@@ -1181,11 +1329,11 @@ function _alias!(r::Reader, e)
     return nothing
 end
 
-# the first of `words` after the expression of an alias, as in `a = e, operator`, or
-# `nothing`; Julia gives the same expression for `a = (e, operator)`
-function _word_after(x, words)
+# the first word after the expression of an alias, as in `a = e, replace`, such that
+# `is_word(word)`, or `nothing`
+function _word_after(is_word, x)
     x isa Expr && x.head === :tuple || return nothing
-    k = findfirst(in(words), x.args[2:end])
+    k = findfirst(is_word, x.args[2:end])
     return isnothing(k) ? nothing : x.args[k + 1]
 end
 
@@ -1208,6 +1356,8 @@ function _draft(r::Reader, e)
     # a declaration with the names of its components
     if e isa Expr && e.head === :(=)
         a, t = e.args
+        role = _word_after(_is_role, t)
+        isnothing(role) || return read_role(Val(role), r, a, t)
         expanded = Expr(:(=), a, _expanded_declaration(r, t))
         return _declaration(r, a, t.args[1], t.args[2:end]; given=true), expanded
     end
@@ -1336,6 +1486,10 @@ function _declaration(r::Reader, name, membership, marks; given)
     )
     name isa Symbol || _fail("`$(text(name))` is not a name")
     set = membership.args[3]
+    for space in _spaces(set)
+        d = read_space(Val(space), r, name, membership, role, replace; given)
+        isnothing(d) || return d
+    end
     if role === :time
         given &&
             _fail("the time has no components"; suggestion="write `t ∈ [t0, tf], time`")
@@ -1345,14 +1499,8 @@ function _declaration(r::Reader, name, membership, marks; given)
         return Draft(:time; name, parts=bounds, replace)
     end
     n = _dimension(set)
-    comps = Symbol[]
+    comps = given ? _components(r, membership) : Symbol[]
     if given
-        c = membership.args[2]
-        list = c isa Expr && c.head in (:tuple, :vect) ? c.args : Any[c]
-        all(a -> a isa Symbol, list) ||
-            _fail("the components `$(text(c))` are not a list of names")
-        _no_interpolation(r, "the name of a component", list...)
-        comps = Symbol[list...]
         n == 1 && _fail(
             "a $role of dimension 1 has no other name than its own";
             suggestion="write `$name ∈ R, $role`",
@@ -1368,6 +1516,24 @@ function _declaration(r::Reader, name, membership, marks; given)
         parts=Any[_capture(r, substitute(n, r.aliases))],
         replace,
     )
+end
+
+# the names in `(q, v) ∈ R²`
+function _components(r::Reader, membership)
+    c = membership.args[2]
+    list = c isa Expr && c.head in (:tuple, :vect) ? c.args : Any[c]
+    all(a -> a isa Symbol, list) ||
+        _fail("the components `$(text(c))` are not a list of names")
+    _no_interpolation(r, "the name of a component", list...)
+    return Symbol[list...]
+end
+
+# the names of the spaces in a set, as `C` in `C^n`, `L(C²)` and `C² ⊗ C³`
+_spaces(e) = Symbol[]
+_spaces(e::Symbol) = [Symbol(rstrip(c -> haskey(SUPERSCRIPTS, c), string(e)))]
+function _spaces(e::Expr)
+    (e.head === :call && length(e.args) > 1) || return Symbol[]
+    return unique!(mapreduce(_spaces, vcat, e.args[1] === :⊗ ? e.args[2:end] : e.args[2:2]))
 end
 
 function _dimension(set)
@@ -1490,18 +1656,25 @@ end
 function _constraint(r::Reader, written, x, label, replace)
     cap(a) = _capture(r, a)
     if _iscall(x, :(==)) && length(x.args) == 3
-        d = _derivative(r, written.args[2])
-        if !isnothing(d) && _iscall(written.args[2].args[1], DERIVATIVES)
+        left, right = written.args[2], _strip_block(x.args[3])
+        q = read_equation(Val(_operation(left)), r, written, x, label, replace)
+        isnothing(q) || return q
+        d = _derivative(r, left)
+        form = isnothing(d) ? Any[] : read_dynamics(Val(_operation(right)), r, d, right)
+        if !isnothing(d) && _iscall(left.args[1], DERIVATIVES)
             # `∂(x)(t)`: nothing else than the dynamics
             isnothing(label) ||
                 _fail("the dynamics cannot have a label"; suggestion="remove `$label`")
             return Draft(
-                :equation; parts=Any[nothing, cap(x.args[3])], derivative=d, replace
+                :equation;
+                parts=Any[nothing, cap(x.args[3]), form...],
+                derivative=d,
+                replace,
             )
         end
         return Draft(
             :equation;
-            parts=Any[cap(x.args[2]), cap(x.args[3])],
+            parts=Any[cap(x.args[2]), cap(x.args[3]), form...],
             derivative=d,
             label,
             replace,

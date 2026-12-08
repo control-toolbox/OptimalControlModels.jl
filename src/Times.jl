@@ -168,6 +168,26 @@ constant symbol, the result is inferred (the points are type parameters).
     return haskey(r.interior, s) ? getfield(r.interior, s) : nothing
 end
 
+# other names for the interior points that are keys of `names`
+function _renamed(r::TimeRegistry, names)
+    points = map(values(r.interior)) do p
+        nm = get(names, p.name, p.name)
+        return p isa FixedTime ? FixedTime(nm, p.value) : FreeTime(nm, p.index)
+    end
+    keys = Tuple(Symbol(p.name) for p in points)
+    return TimeRegistry(r.initial, r.final, NamedTuple{keys}(points))
+end
+
+# the interior points called `names` first, in this order, then the others
+function _ordered(r::TimeRegistry, names)
+    ks = collect(keys(r.interior))
+    first_ones = filter(in(ks), collect(Symbol, names))
+    order = union(first_ones, ks)
+    order == ks && return r
+    interior = NamedTuple{Tuple(order)}(Tuple(r.interior[k] for k in order))
+    return TimeRegistry(r.initial, r.final, interior)
+end
+
 # A registry with the interior point `p` added, or replacing the point of the same name
 # at its position.
 function _with_point(r::TimeRegistry, p::AbstractTimePoint)

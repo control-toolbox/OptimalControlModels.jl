@@ -92,7 +92,7 @@ function _names(pre::PreModel)
         pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions, fs
     )
 end
-function _names(ocp::Model)
+function _names(ocp::AbstractModel)
     fs = formulas(ocp.definition)
     return _names(
         ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions, fs
@@ -337,13 +337,27 @@ Text of a cost term in the display of a model; `names` is a `DisplayNames`. A ne
 type adds a method; the fallback is the name of the type.
 """
 term_text(term, nm) = string(nameof(typeof(term)))
-function term_text(::MayerTerm, nm::DisplayNames)
+function term_text(term::MayerTerm, nm::DisplayNames)
+    x = "$(argument_name(nm, :state))($(argument_name(nm, :final_time)))"
+    known = callback_text(term.g, x)
+    isnothing(known) || return known
     return get(() -> "g($(endpoint_arguments(nm)))", nm.formulas, :mayer)
 end
-function term_text(::LagrangeTerm, nm::DisplayNames)
-    f0 = get(() -> "f⁰($(path_arguments(nm)))", nm.formulas, :lagrange)
-    return "∫ $f0 d$(argument_name(nm, :time))"
+function term_text(term::LagrangeTerm, nm::DisplayNames)
+    t = argument_name(nm, :time)
+    f0 = callback_text(term.f0, "$(argument_name(nm, :state))($t)")
+    if isnothing(f0)
+        f0 = get(() -> "f⁰($(path_arguments(nm)))", nm.formulas, :lagrange)
+    end
+    return "∫ $f0 d$t"
 end
+"""
+    callback_text(f, x)
+
+Text of a function of a cost that says by itself what it computes, `x` being the text of the
+state; `nothing` for a function of the user.
+"""
+callback_text(f, x) = nothing
 
 """
     declaration_text(d)
@@ -445,12 +459,31 @@ _td(::NonAutonomous) = "non-autonomous"
 # show
 # ---------------------------------------------------------------------------------------
 
-function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
+"The first words of the display of a model."
+title(::AbstractModel) = "Optimal control problem"
+"The dynamics of a model, as it is displayed."
+shown_dynamics(ocp::AbstractModel) = ocp.dynamics_declaration
+"The setters missing in a pre-model with this state, other than those of every problem."
+missing_setters(state, pre::PreModel) = String[]
+"""
+The lines, as `label => text`, that a state of this type adds after the arguments in the
+display of a model or of a pre-model.
+"""
+state_lines(state, p, nm::DisplayNames) = Pair{String,String}[]
+function _state_lines(io, p, nm)
+    for (label, text) in state_lines(p.state, p, nm)
+        print(io, "\n  ", rpad(label, 11), text)
+    end
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", ocp::AbstractModel)
     nm = _names(ocp)
     t = argument_name(nm, :time)
     print(
         io,
-        "Optimal control problem (",
+        title(ocp),
+        " (",
         _td(time_dependence(ocp)),
         has_control(ocp) ? "" : ", control-free",
         ")",
@@ -460,8 +493,9 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
     _argument_line(io, "control", ocp.control, true, t)
     _argument_line(io, "variable", ocp.variable, false, t)
     _extension_lines(io, ocp.extensions, t)
+    _state_lines(io, ocp, nm)
     _objective_line(io, ocp.objective, nm)
-    _dynamics_line(io, ocp.dynamics_declaration, nm, state_dimension(ocp))
+    _dynamics_line(io, shown_dynamics(ocp), nm, state_dimension(ocp))
     if !isempty(ocp.constraints)
         print(io, "\n  constraints")
         for (k, blk) in pairs(ocp.constraints)
@@ -473,10 +507,11 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::Model)
     return nothing
 end
 
-function Base.show(io::IO, ocp::Model)
+function Base.show(io::IO, ocp::AbstractModel)
     print(
         io,
-        "Model(n = ",
+        nameof(typeof(ocp)),
+        "(n = ",
         state_dimension(ocp),
         ", m = ",
         control_dimension(ocp),
@@ -498,6 +533,7 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     _argument_line(io, "control", pre.control, true, t)
     _argument_line(io, "variable", pre.variable, false, t)
     _extension_lines(io, pre.extensions, t)
+    _state_lines(io, pre, nm)
     _objective_line(io, pre.objective, nm)
     st = pre.state
     _dynamics_line(io, pre.dynamics, nm, isnothing(st) ? 0 : dimension(st))
@@ -519,7 +555,8 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     _definition_line(io, definition(pre))
     has(w) =
         is_declared(pre, w) || (w === :time_dependence && !isnothing(time_dependence(pre)))
-    missing_parts = [s for (w, s) in Models._REQUIRED if !has(w)]
+    missing_parts = String[s for (w, s) in Models._required(pre) if !has(w)]
+    append!(missing_parts, missing_setters(st, pre))
     isempty(missing_parts) ||
         print(io, "\n  missing for build: ", join(missing_parts, ", "))
     return nothing

@@ -57,10 +57,10 @@ The order of the statements is free.
    Since it is local, it takes no mark: `a = b, replace` and `a = b, remove` are errors.
    So is `a = (b, replace)`, the same expression for Julia; `a = (b, $replace)` gives the
    function `replace`.
-6. **Reserved words.** `operator` and `operators` are reserved for a later extension after
-   the expression of an alias: `a = b, operator` is an error, and so is `a = (b, operator)`,
-   which is the same expression for Julia. Write `a = (b, $operator)` for a value defined
-   outside the block. They are ordinary names elsewhere.
+6. **Reserved words.** `operator` and `operators` after an expression declare the operators
+   of a quantum problem: `a = M, operator`. Without a quantum state, this is an error. So is
+   `a = (M, operator)`, which is the same expression for Julia. Write `a = (M, $operator)`
+   for a value defined outside the block. They are ordinary names elsewhere.
 
 ## Names
 

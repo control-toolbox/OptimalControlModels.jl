@@ -21,19 +21,24 @@ repo_url = "github.com/control-toolbox/OptimalControlModels.jl"
 # API reference: one section per submodule, generated so that a new submodule is covered
 # without editing the page (docs/src/api.md is git-ignored).
 const OCM = OptimalControlModels
-submodules = [
-    getfield(OCM, s) for s in names(OCM; all=true) if isdefined(OCM, s) &&
-        getfield(OCM, s) isa Module &&
-        getfield(OCM, s) !== OCM &&
-        parentmodule(getfield(OCM, s)) === OCM
-]
-sort!(submodules; by=m -> findfirst(==(nameof(m)), names(OCM; all=true)))
+function submodules_of(M)
+    out = Module[]
+    for s in names(M; all=true)
+        isdefined(M, s) || continue
+        m = getfield(M, s)
+        (m isa Module && m !== M && parentmodule(m) === M) || continue
+        append!(out, (m, submodules_of(m)...))
+    end
+    return out
+end
+submodules = submodules_of(OCM)
 open(joinpath(@__DIR__, "src", "api.md"), "w") do io
     println(io, "# API reference\n")
     println(io, "```@docs\nOptimalControlModels\n```\n")
     for m in submodules
-        println(io, "## ", nameof(m), "\n")
-        println(io, "```@autodocs\nModules = [OptimalControlModels.", nameof(m), "]\n```\n")
+        path = join(fullname(m)[2:end], ".")
+        println(io, "## ", path, "\n")
+        println(io, "```@autodocs\nModules = [OptimalControlModels.", path, "]\n```\n")
     end
 end
 
@@ -86,6 +91,8 @@ makedocs(;
         "Reading a model" => "reading.md",
         "Specification" => "spec.md",
         "Abstract syntax" => "abstract.md",
+        "Quantum models" => "quantum.md",
+        "Tutorial on quantum models" => "quantum-tutorial.md",
         "Developer guide" => "developer.md",
         "API reference" => "api.md",
     ],
