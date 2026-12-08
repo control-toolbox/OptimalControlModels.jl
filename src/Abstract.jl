@@ -592,6 +592,14 @@ function _check_timed(tab::NameTable, a::Resolved, b::Resolved, op)
     return _time_only(tab, "$(text(x)) $op $(text(y))", uses, Expr(:tuple, x, y))
 end
 
+# a wrong name is often the state: it comes before what the constraint depends on
+function _check_defined(rs::Resolved...; before="")
+    for r in rs, n in r.undefined
+        _fail("$(before)`$n` is not defined"; suggestion="check the name `$n`")
+    end
+    return nothing
+end
+
 function _time_only(tab::NameTable, txt, uses, e)
     on = :variable in uses ? "the time and on the variable" : "the time"
     return _fail(
@@ -603,12 +611,7 @@ end
 # the side with the problem, and the constant one
 function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     if is_of_problem(a) && is_of_problem(b)
-        for n in union(a.undefined, b.undefined)
-            _fail(
-                "both sides depend on the problem, and `$n` is not defined";
-                suggestion="check the name `$n`",
-            )
-        end
+        _check_defined(a, b; before="both sides depend on the problem, and ")
         _check_timed(tab, a, b, op)
         x = _difference(tab, a, b, op)
         _fail(
@@ -627,10 +630,18 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
     if length(rs) == 3
         lower, e, upper = rs
         is_of_problem(e) || _fail("no name of the problem in `$(text(e.captured.expr))`")
+        if is_of_problem(lower) || is_of_problem(upper)
+            _check_defined(lower, e, upper)
+            # two constraints are suggested below: both must be possible; the one whose bound is
+            # of the problem comes first
+            halves = ((lower, e), (e, upper))
+            for (a, b) in (is_of_problem(lower) ? halves : reverse(halves))
+                _check_timed(tab, a, b, "≤")
+            end
+        end
         for (b, side) in ((lower, "lower"), (upper, "upper"))
             is_of_problem(b) || continue
             x, y = side == "lower" ? (b, e) : (e, b)
-            _check_timed(tab, x, y, "≤")
             d = _difference(tab, x, y, "≤")
             _fail(
                 "the $side bound `$(text(b.captured.expr))` depends on the problem";
@@ -692,6 +703,7 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     elseif path
         :path, (; f=PathFunction(e, statement_text(s.source)), lb, ub)
     elseif _is_timed(e)
+        _check_defined(e)
         _time_only(tab, text(e.captured.expr), e.uses, e.captured.expr)
     else
         :boundary, (; f=EndpointFunction(e, statement_text(s.source)), lb, ub)
