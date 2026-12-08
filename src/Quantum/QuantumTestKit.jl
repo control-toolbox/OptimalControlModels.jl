@@ -1,6 +1,10 @@
 """
 Test problems for the packages that consume quantum models, as those of `TestKit`, whose checkers
 (`check_problem`, `check_getters`, `check_round_trip`, `check_conventions`) accept them.
+
+`check_conventions` calls the coefficients of the Hamiltonian at several points, to find an argument
+on which they depend and that their `uses` does not give. A dependence that does not show at these
+points is missed.
 """
 module QuantumTestKit
 

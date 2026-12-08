@@ -629,10 +629,6 @@ undefined there is reported.
 Every cost term and every constraint block is visited, through the hooks `term_callback`,
 `block_callbacks` and `sample_arguments`; a term, a block or a shape that has no method
 is reported as not checked, rather than skipped silently.
-
-For a quantum model, the coefficients of the Hamiltonian are called at several points, to find an
-argument on which they depend and that their `uses` does not give. A dependence that does not show
-at these points is missed.
 """
 function check_conventions(ocp::AbstractModel)
     issues = Issue[]
