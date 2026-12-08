@@ -65,8 +65,7 @@ function declared_initial_state(pre::PreModel)
     return get(pre.parts, :initial_state, nothing)::Union{Nothing,FixedInitialState}
 end
 
-is_part(::Val{:operators}) = true
-is_part(::Val{:initial_state}) = true
+is_part(::Union{Val{:operators},Val{:initial_state}}, ::QuantumState) = true
 
 part_names(t::OperatorTable) = [string(k) => "operator $k" for k in keys(t.sources)]
 
@@ -161,6 +160,15 @@ function quantum_state!(
     _check_name(nm, "state", setter)
     a = QuantumState{S}(nm, d, k, _entries(components, S, nm, n, setter))
     _check_new_names(pre, argument_names(a), :state, setter)
+    for k in keys(pre.extensions)
+        is_part(Val(k), a) && throw(
+            IncorrectArgument(
+                "the key :$k of an extension argument is that of a part of the quantum problems";
+                suggestion="declare this argument with another key",
+                context=setter,
+            ),
+        )
+    end
     taken = implicit_names(a, first.(declared_names(pre; except=:state)))
     isempty(taken) || throw(
         IncorrectArgument(

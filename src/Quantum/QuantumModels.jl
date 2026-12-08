@@ -324,6 +324,16 @@ function hamiltonian_terms(pre::PreModel)
     d = pre.dynamics
     return d isa SchrodingerDynamics ? copy(d).terms : HamiltonianTerm[]
 end
+hamiltonian_term(::Union{quModel,PreModel}, label) = _not_a_label(label)
+function _not_a_label(label)
+    return throw(
+        IncorrectArgument(
+            "a term is given by its label, got $(repr(label))";
+            suggestion="write hamiltonian_terms(qu)[k] for the term k",
+            context="hamiltonian_term",
+        ),
+    )
+end
 "A copy of the term `label` declared, or `nothing`."
 function hamiltonian_term(pre::PreModel, label::Union{Symbol,AbstractString})
     ts = hamiltonian_terms(pre)

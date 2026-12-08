@@ -68,7 +68,7 @@ function _update_constraint!(pre::PreModel, label::Symbol, kw::NamedTuple)
     d = pre.constraints[label]
     kind = declaration_kind(d)
     Constraints._check_keywords(kind, keys(kw), context; label=false)
-    old = declaration_keywords(d)
+    old = Constraints.updated_keywords(d, keys(kw))
     new_kw = merge(Constraints.untyped(old), kw)
     # a one-sided bound left out follows the new dimension
     for (b, other) in ((:lb, :ub), (:ub, :lb))

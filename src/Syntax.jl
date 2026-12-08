@@ -40,6 +40,10 @@ struct Variable <: Selector end
 struct StateInterior <: Selector end
 "Component `I` of what the selector `S` reads."
 struct Component{S<:Selector,I} <: Selector end
+"An argument whose value is prepared when the block is run."
+struct Prepared{V} <: Selector
+    value::V
+end
 "A group `(e)(t)` whose names are read at the time `t`."
 struct Distributed <: Selector end
 
@@ -61,6 +65,7 @@ end
 @inline isexternal(::External) = true
 @inline isexternal(::Selector) = false
 
+@inline value(p::Prepared, z) = p.value
 @inline value(::AtTime, z::PathPoint) = z.t
 @inline value(::StateNow, z::PathPoint) = z.x
 @inline value(::ControlNow, z::PathPoint) = z.u
@@ -106,11 +111,13 @@ struct Site
     "the name"
     name::Symbol
     "`:bare` (`v`), `:call` (`x(a)`, `x[i](a)`), `:group` (`(e)(a)`), `:member` (a name of
-    such an `e`) or `:other` (`x(a, b)`)"
+    such an `e`), `:other` (`x(a, b)`) or `:prepared` (the `a` of a call that `read_argument`
+    knows)"
     kind::Symbol
     "the argument `a`, as written"
     arg::Any
-    "position of the function that evaluates `a`, 0 when it uses local names"
+    "position of the function that evaluates `a`, 0 when it uses local names; for `:prepared`, of
+    what `read_argument` gives"
     thunk::Int
     "for `v[i]` as argument, position of the function `n -> i`, or 0"
     index::Int
@@ -650,10 +657,11 @@ mutable struct Capture
     positions::Dict{Any,Int}    # of the arguments already evaluated by a thunk
     interpolated::Set{Symbol}   # names of the interpolated values, seen by the thunks
     functions::Functions
+    reader::Any                 # the `Reader` of a formula, or `nothing`: see `read_argument`
 end
-function Capture(functions, interpolated=Set{Symbol}())
+function Capture(functions, interpolated=Set{Symbol}(), reader=nothing)
     S, z = gensym(:S), gensym(:z)
-    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions)
+    return Capture(S, z, Site[], Any[], Dict{Any,Int}(), interpolated, functions, reader)
 end
 
 "A function with a constant value: a number in a block is not worth a closure."
@@ -829,6 +837,10 @@ function walk(c::Capture, e::Expr, bound, at)
         f, args = e.args[1], dotted ? e.args[2].args : e.args[2:end]
         base = f isa Symbol ? f : _base(f)
         plain = !any(a -> a isa Expr && a.head in (:parameters, :kw, :...), args)
+        if plain && !dotted && !isnothing(c.reader)
+            x = _read_argument(c, f, args, bound)
+            isnothing(x) || return _prepared_call(visit, c, f, args, bound, x)
+        end
         if base isa Symbol && !(base in bound) && !Base.isoperator(base)
             if length(args) == 1 && plain
                 rows = f isa Symbol ? () : f.args[2:end]
@@ -860,6 +872,32 @@ function walk(c::Capture, e::Expr, bound, at)
     return descend(visit, e, bound)
 end
 
+# what `read_argument` gives for the last argument, or `nothing`; it uses no local name
+function _read_argument(c::Capture, f, args, bound)
+    n = _function_name(f)
+    (n isa Symbol && !(n in bound) && length(args) > 1) || return nothing
+    a = args[end]
+    isdisjoint(setdiff(free_names(a), c.interpolated), bound) || return nothing
+    return read_argument(Val(n), c.reader, f, a)
+end
+# `x`, then the sites of the argument, for the case where its value is not prepared
+function _prepared_call(visit, c::Capture, f, args, bound, x)
+    f isa Symbol ? _site!(c, f, :other, nothing, bound) : (f = visit(f, bound))
+    others = map(a -> visit(a, bound), args[1:(end - 1)])
+    push!(c.thunks, x)
+    push!(
+        c.sites,
+        Site(:_, :prepared, args[end], length(c.thunks), 0, 1:0, 1:0, nothing, 0, 0),
+    )
+    k = length(c.sites)
+    outside = _argument!(visit, c, k, args[end], bound)
+    return Expr(:call, f, others..., _choice(c, k, outside, _value(c, k)))
+end
+# also with a module before the name
+function _function_name(f)
+    return f isa Expr && f.head === :. && f.args[2] isa QuoteNode ? f.args[2].value : f
+end
+
 # `integral(sin, 0, 1)`, a function of the user with a name of the syntax
 function _own_function(e)
     f = e.args[1]
@@ -888,6 +926,7 @@ The expression `e` captured, its functions being `Slot`s in `functions`, to whic
 code is added. With `value=false`, only the sites are kept: the expression is examined,
 not evaluated. `interpolated` holds the names of the interpolated values, and `show` gives
 an expression as it is displayed. `line` is that of the statement, for the stack traces.
+`reader` is given to `read_argument`.
 """
 function capture(
     e,
@@ -896,8 +935,9 @@ function capture(
     interpolated=Set{Symbol}(),
     value::Bool=true,
     line::LineNumberNode=LineNumberNode(0),
+    reader=nothing,
 )
-    c = Capture(functions, interpolated)
+    c = Capture(functions, interpolated, reader)
     literal = _is_literal(e)
     body = walk(c, literal ? Expr(:tuple, e.args...) : e, copy(interpolated), nothing)
     x = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
@@ -927,11 +967,9 @@ function _is_indexed_call(e)
     return f isa Expr && f.head === :call && length(f.args) == 2 && f.args[1] isa Symbol
 end
 
-# a call, also with a module before the name of the function
 function _read_call(e, c::Capture, functions, show)
     (e isa Expr && e.head === :call) || return nothing
-    f = e.args[1]
-    n = f isa Expr && f.head === :. && f.args[2] isa QuoteNode ? f.args[2].value : f
+    n = _function_name(e.args[1])
     return n isa Symbol ? read_call(Val(n), e, c, functions, show) : nothing
 end
 
@@ -1019,6 +1057,14 @@ What can be read in a formula `e` that is a call to the function named `f`, othe
 or `nothing`. It is in the field `call` of the `Captured`.
 """
 read_call(@nospecialize(f::Val), e, c::Capture, functions, show) = nothing
+
+"""
+    read_argument(::Val{f}, r, g, a)
+
+What can be read in the last argument `a` of a call to the function named `f`, written `g`, in any
+formula, or `nothing`. `Resolution.prepare` then gives the value of the argument.
+"""
+read_argument(@nospecialize(f::Val), r, g, a) = nothing
 
 """
     read_equation(::Val{op}, r, written, x, label, replace)
@@ -1110,7 +1156,7 @@ end
 function _capture(r::Reader, e; value=true)
     interpolated = Set{Symbol}(first(p) for p in r.interpolated)
     show(x) = _strip(_show_interpolated(r, x))
-    return capture(e, r.functions, show; interpolated, value, line=r.line)
+    return capture(e, r.functions, show; interpolated, value, line=r.line, reader=r)
 end
 
 struct Draft     # what a statement says, without its source

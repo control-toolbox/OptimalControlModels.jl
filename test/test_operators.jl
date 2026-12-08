@@ -198,3 +198,27 @@ end
     @test maximum(λ) ≈ (p - 1) / 4
     @test minimum(λ) ≈ -(3 + 2sqrt(3)) / 4
 end
+
+@testset "arguments of a wrong type, identity, hash" begin
+    P = LocalOperator([2, 2], 1, [1 0; 0 -1])
+    for f in (
+        () -> spin_matrices(2.0),
+        () -> spin_matrices(Float32, 2.0),
+        () -> ladder_matrix(2.5),
+        () -> ladder_matrix(Float32, 2.5),
+        () -> P^0.5,
+        () -> P / P,
+        () -> 2 / P,
+        () -> P + ones(4, 4),
+        () -> ones(4, 4) - P,
+        () -> P * ones(4, 4),
+        () -> basis_state([2, 2], (0.0, 1.0)),
+        () -> Matrix(LocalOperator(fill(2, 40), 1, [1 0; 0 1])),
+        () -> Matrix(LocalOperator(fill(2, 80), 1, [1 0; 0 1])),
+    )
+        @test_throws IncorrectArgument f()
+    end
+    @test P * LinearAlgebra.I == P == LinearAlgebra.I * P == P / LinearAlgebra.I
+    Q = -LocalOperator([2, 2], 1, [-1 0; 0 1])
+    @test P == Q && hash(P) == hash(Q) && length(Set([P, Q])) == 1
+end

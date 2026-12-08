@@ -354,6 +354,8 @@ The keywords of `constraint!` that give back the declaration `d` with `declare`,
 function declaration_keywords(d::AbstractConstraintDeclaration)
     return _missing_method(:declaration_keywords, declaration_kind(d))
 end
+"The keywords of `d` that an update keeps, when it gives the keywords `new`."
+updated_keywords(d::AbstractConstraintDeclaration, new) = declaration_keywords(d)
 declaration_keywords(d::BoxDeclaration) = (rg=d.rg, lb=d.lb, ub=d.ub)
 declaration_keywords(d::NonlinearDeclaration) = (f=d.f, lb=d.lb, ub=d.ub)
 

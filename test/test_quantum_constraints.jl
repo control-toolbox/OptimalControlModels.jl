@@ -521,3 +521,29 @@ end
     constraint!(pre, :point; equals=0.6, rg=(1, 1), label=:entry)
     @test_throws "norm" constraint!(pre, :point; equals=1.1, rg=(1, 1))
 end
+
+@testset "a target changed into a bound, and the reverse" begin
+    pre = transfer()
+    constraint!(pre, :point; equals=0, rg=1, label=:c)
+    d!(r, q, v) = (r[1]=abs2(q[1]); nothing)
+    update_constraint!(pre, :c; f=d!, ub=0.5)
+    c = constraint(pre, :c)
+    @test c.f === d! && c.ub == [0.5] && isnothing(c.equals)
+    update_constraint!(pre, :c; ub=0.6)
+    @test constraint(pre, :c).f === d!
+    update_constraint!(pre, :c; equals=0, rg=2)
+    @test constraint(pre, :c).equals == [0] && constraint(pre, :c).f == StateEntries([2])
+    update_constraint!(pre, :c; equals=0.5)
+    @test constraint(pre, :c).f == StateEntries([2])
+end
+
+@testset "a constraint at the initial time" begin
+    pre = transfer()
+    time_point!(pre, "start"; t=0.0)
+    constraint!(pre, :point; equals=0, rg=1, time="start", label=:c)
+    @test any(
+        i -> occursin("the initial time, where the state is known", i.reason), validate(pre)
+    )
+    time_point!(pre, "start"; t=0.5, replace=true)
+    @test isempty(validate(pre))
+end

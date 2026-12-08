@@ -487,6 +487,7 @@ end
         "mixes" => @wrong(q(0) + q(t) ≤ 1),
         "mixes" => @wrong(q(0) + t ≤ 1),
         "time only" => @wrong(t ≤ 1),
+        "on the time and on the variable only" => @wrong(tf * t ≤ 1),
         "length 2" => @wrong(x(0) == 0),
         "length 2" => @wrong(x(t) ≤ 0),
         "length 3" => @wrong(ẋ(t) == [1, 2, 3]),

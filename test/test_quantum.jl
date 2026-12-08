@@ -636,7 +636,21 @@ end
     dynamics!(pre, SchrodingerDynamics(HamiltonianTerm[]); replace=true)
     @test reported(pre, "the Hamiltonian has no term")
     # extension arguments: the keys of the new parts are reserved
-    @test_throws IncorrectArgument argument!(pre, :operators, LambdaArgument("λ", ["λ"]))
+    λ = LambdaArgument("λ", ["λ"])
+    @test_throws IncorrectArgument argument!(pre, :operators, λ)
+    # with a quantum state only
+    pre = PreModel()
+    state!(pre, 2)
+    argument!(pre, :operators, λ)
+    remove_argument!(pre, :operators)
+    argument!(pre, :initial_state, λ)
+    @test_throws "the key :initial_state" quantum_state!(pre, [2], :state; replace=true)
+    # the vector of the coefficients, and the label of a term
+    qu = build(two_spins())
+    @test_throws IncorrectArgument hamiltonian_coefficients(qu)(
+        [0.0], 0.0, [0.0, 0.0], nothing
+    )
+    @test_throws IncorrectArgument hamiltonian_term(qu, 1)
 end
 
 @testset "number types" begin

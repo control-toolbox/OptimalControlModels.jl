@@ -563,9 +563,22 @@ coefficient_text(a) = ""
 @generated function (c::Coefficients{G})(a, args::Vararg{Any,K}) where {G,K}
     calls = [:(_write!(a, c.groups[$k], args...)) for k in 1:fieldcount(G)]
     return quote
+        _check_length(a, c)
         $(calls...)
         return nothing
     end
+end
+@inline function _check_length(a, c::Coefficients)
+    n = sum(g -> length(g.indices), c.groups; init=0)
+    return length(a) ≥ n ? nothing : _too_short(length(a), n)
+end
+@noinline function _too_short(m, n)
+    return throw(
+        IncorrectArgument(
+            "the vector of the coefficients has length $m, and the Hamiltonian has $n terms";
+            context="hamiltonian_coefficients",
+        ),
+    )
 end
 function _write!(a, g::Group, args::Vararg{Any,K}) where {K}
     for (k, f) in zip(g.indices, g.coefficients)

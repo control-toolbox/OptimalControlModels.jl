@@ -47,9 +47,17 @@ using ..Syntax:
     text,
     walk
 import ..Syntax:
-    bind, is_role, read_call, read_dynamics, read_equation, read_role, read_space, value
+    bind,
+    is_role,
+    read_argument,
+    read_call,
+    read_dynamics,
+    read_equation,
+    read_role,
+    read_space,
+    value
 
-export SchrodingerForm, FunctionalCall, OnePoint
+export SchrodingerForm, FunctionalCall, OperatorArgument, OnePoint
 export Node, Factor, Placed, Sum, Product, Power, Adjoint, Each, expression
 
 const COMPLEX_SETS = ('C', 'ℂ')
@@ -564,6 +572,36 @@ function _product!(factors, r, e, locals, multiplies)
     end
     push!(factors, (multiplies, _node(r, e, locals, true)))
     return true
+end
+
+"""
+$(TYPEDEF)
+
+The second argument of `expectation`, which can be written with the operators of the block.
+
+$(TYPEDFIELDS)
+"""
+struct OperatorArgument
+    "the argument"
+    expr::Any
+    "the function, as written"
+    name::Any
+    "function that gives the function called"
+    f::Any
+    "function that evaluates the argument as an expression of the user"
+    value::Any
+    "its tree, or `nothing` when no operator can stand in it"
+    node::Union{Nothing,Node}
+end
+function bind(a::OperatorArgument, fs, missing)
+    f, v, n = (bind(x, fs, missing) for x in (a.f, a.value, a.node))
+    return OperatorArgument(a.expr, a.name, f, v, n)
+end
+
+function read_argument(::Val{:expectation}, r::Reader, f, a)
+    node = _may_have_operator(a, Symbol[]) ? _node(r, a, Symbol[], true) : nothing
+    value = _small!(r.functions, _julia_sums(a))
+    return OperatorArgument(_shown(r, a), f, _small!(r.functions, f), value, node)
 end
 
 function read_dynamics(::Val{:*}, r::Reader, d::Derivative, right)

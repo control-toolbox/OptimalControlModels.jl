@@ -622,7 +622,7 @@ end
     q₀ = [1, 0]
     @test says(
         () -> @qubit(C², v₂ ≥ 0, (X₁ * ψ(5) → min)),
-        "operators stand in the Hamiltonian only",
+        "operators stand in the Hamiltonian, or in the second argument of `expectation`",
         "expectation(ψ(t), P)",
     )
     @test says(
@@ -892,8 +892,8 @@ end
     # another interval: `ψ₁(1)` would be the final state
     r = @update q t ∈ [0, 1], time, replace
     @test !((:constraint, :mid) in items(r)) && !complete(r)
-    # the interior time remains without its constraint
-    @test !complete(@update q mid, remove)
+    # the interior time is removed with its constraint
+    @test complete(@update q mid, remove)
     # names of the interior times: not those of other components
     q = @def begin
         v = (t₁, t₂) ∈ R², variable
@@ -924,6 +924,138 @@ end
         abs2(ψ₁(5)) → min
     end
     @test constraint(build(pre), :a).time == "half" && !complete(pre)
+end
+
+# a problem on two qubits, with statements more
+macro pair(stmts...)
+    return esc(quote
+        @def begin
+            v ∈ R, variable
+            t ∈ [0, 1], time
+            ψ ∈ C² ⊗ C², state
+            u ∈ R, control
+            (X, Y, Z) = spin_matrices, operators
+            a = ladder_matrix, operator
+            ψ(0) == e
+            ψ̇(t) == -im * (Z₁ * Z₂ + u(t) * X₁) * ψ(t)
+            $(stmts...)
+        end
+    end)
+end
+
+@testset "operators in an expectation" begin
+    e, qf = [1, 0, 0, 0], [3, 1im, 2, 1] / sqrt(15)
+    σx, σy, σz = spin_matrices(2)
+    b, E = ladder_matrix(2), diagm(ones(2))
+    Mz = kron(σz, E)
+    mean(P) = real(qf' * P * qf)
+    value(q) = mayer(q)(e, qf, 3.0)
+    # a functional when it is the whole formula, a function otherwise
+    q = @pair(
+        (expectation(ψ(0.5), X₁ * X₂) ≤ 0.1, middle),
+        (expectation(ψ(t), Z1) + v ≤ 1, path),
+        (expectation(ψ(1), ∑(Z[k] for k in 1:2)) → min)
+    )
+    @test mayer(q) isa Expectation
+    @test value(q) ≈ mean(kron(σz, E) + kron(E, σz))
+    P = OCM.Quantum.LocalOperator([2, 2], (1, 2), kron(σx, σx))
+    @test constraint(q, :middle).f == Expectation(P)
+    r = [0.0]
+    OCM.block_function(constraint_block(q, :path))(r, 0.0, qf, 0.0, 3.0)
+    @test r[1] ≈ mean(Mz) + 3
+    @test OCM.has_complete_definition(q)
+    q = @pair(v * expectation(ψ(1), a₁ * a₂' + a₁' * a₂ + 1) - 2expectation(ψ(1), Y₂) → min)
+    @test value(q) ≈ 3 * (mean(kron(b, b') + kron(b', b)) + 1) - 2 * mean(kron(E, σy))
+    allocs(g, e, q) = @allocated g(e, q, 3.0)
+    g = mayer(q)
+    allocs(g, e, qf)
+    @test allocs(g, e, qf) == 0
+    @test @inferred(g(e, qf, 3.0)) isa Float64
+    # a matrix is checked once, when the block is run
+    q = @pair(2expectation(ψ(1), Mz) → min)
+    @test value(q) ≈ 2 * mean(Mz)
+    @test any(s -> s isa OCM.Syntax.Prepared, mayer(q).s)
+    q = @pair(2OCM.Quantum.expectation(ψ(1), Z₂) → min)
+    @test value(q) ≈ 2 * mean(kron(E, σz))
+    @test says(() -> @pair(2expectation(ψ(1), Mz + Z₂) → min), "not a number")
+    # errors
+    @test says(
+        () -> @pair(expectation(ψ(1), v * Z₁) → min),
+        "contains `v`",
+        "v*expectation(ψ(t), Z₁)",
+    )
+    @test says(() -> @pair(expectation(ψ(1), Z) → min), "the operator `Z` has no site")
+    @test says(() -> @pair(expectation(ψ(1), kron(Z₁, 2)) → min), "not a sum of products")
+    @test says(() -> @pair(expectation(ψ(1), 2kron(Z₁, 2)) → min), "not a sum of products")
+    @test says(() -> @pair(expectation(ψ(1), Z₃) → min), "there is no site 3")
+    @test says(
+        () -> @pair(sum(expectation(ψ(1), Z[k]) for k in 1:2) → min), "with the sums inside"
+    )
+    err = thrown(() -> @pair(2expectation(ψ(1), a₁) → min))
+    @test err isa IncorrectArgument && occursin("not Hermitian", err.reason)
+    # updates: what is written with an operator that changes
+    q = @pair((2expectation(ψ(1), Y₁) ≤ 0.1, bound), (expectation(ψ(1), Y₂) → min))
+    new = [0 1; 1 0]
+    @test says(() -> @update(q, Y=(new, operator, replace)), "with the operator `Y`")
+    q2 = @update q begin
+        Y = new, operator, replace
+        2expectation(ψ(1), Y₁) ≤ 0.1, bound, replace
+        expectation(ψ(1), Y₂) → min, replace
+    end
+    @test value(q2) ≈ mean(kron(E, new))
+    # the sites change, with the same dimension
+    pre = PreModel(@pair(2expectation(ψ(1), Y₁) → min))
+    quantum_state!(pre, [4], :state, "ψ"; replace=true)
+    @test any(i -> occursin("on sites of dimensions (2, 2)", i.reason), validate(pre))
+end
+
+@testset "initial time, time and variable" begin
+    q₀ = [1, 0]
+    @test says(
+        () -> @qubit(C², abs2(ψ₂(0)) ≤ 0.5), "the state is known at the initial time"
+    )
+    q = @qubit C² (abs2(ψ₂(0)) + v₂ ≤ 0.5, c)
+    @test OCM.kind_symbol(OCM.declaration_kind(constraint(q, :c))) === :boundary
+    q = @qubit C² (v₂ * t ≤ 1, c)
+    @test OCM.kind_symbol(OCM.declaration_kind(constraint(q, :c))) === :input
+    r = [0.0]
+    OCM.block_function(constraint_block(q, :input))(r, 2.0, [0.0, 0.0], [1.0, 3.0])
+    @test r == [6.0] && !is_autonomous(q)
+    @test says(() -> @qubit(C², t ≤ 1), "depends on the time only")
+end
+
+@testset "interior times that are no longer used" begin
+    q₀ = [1, 0]
+    interior(q) = [OCM.time_value(p, nothing) for p in OCM.interior_points(times(q))]
+    q = @qubit C² (abs2(ψ₂(2)) ≤ 0.5, c)
+    @test interior(q) == [2]
+    @test isempty(interior(@update(q, (c, remove))))
+    r = @update q (abs2(ψ₂(3)) ≤ 0.5, c, replace)
+    @test interior(r) == [3] && OCM.has_complete_definition(r)
+    r = @update q begin
+        c, remove
+        t ∈ [0, 1], time, replace
+    end
+    @test isempty(interior(r))
+    r = @update q begin
+        abs2(ψ₂(0.5)) ≤ 0.5, c, replace
+        t ∈ [0, 1], time, replace
+    end
+    @test interior(r) == [0.5]
+    # a time declared by the user stays
+    pre = PreModel(q)
+    time_point!(pre, "mine"; t=1.0)
+    @update! pre c, remove
+    @test [OCM.name(p) for p in OCM.interior_points(pre.times)] == ["mine"]
+end
+
+@testset "constants that are zero" begin
+    J = [0 1 0; 0 0 0; 0 0 0]
+    q = @terms [2, 2, 2] ∑(J[a, b] * Z[a] * Z[b] for a in 1:3 for b in (a + 1):3)
+    @test [t.sites for t in hamiltonian_terms(q)] == [[1, 2]]
+    g = 0.0
+    @test length(hamiltonian_terms(@terms([2, 2], g * a₁ + u₁(t) * (a₁ + a₁')))) == 1
+    @test hamiltonian_terms(@terms([2, 2], g * Z₁))[1].coefficient == 0
 end
 
 end # module

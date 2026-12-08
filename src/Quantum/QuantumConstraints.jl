@@ -27,7 +27,8 @@ import ..Constraints:
     empty_block,
     kind_issues,
     kind_symbol,
-    signature
+    signature,
+    updated_keywords
 
 export InputConstraint, StaticConstraint, PointConstraint
 export InputShape, StaticShape, PointShape
@@ -172,6 +173,16 @@ struct PointDeclaration{F,T<:Real,E<:Union{Nothing,Array{Complex{T}}}} <:
     equals::E
 end
 
+# with what an update gives, the keywords of the other form are dropped
+function updated_keywords(d::PointDeclaration, new)
+    old = declaration_keywords(d)
+    if isnothing(d.equals)
+        any(in((:equals, :rg)), new) && return (; time=d.time)
+    elseif any(in((:f, :lb, :ub, :codim_f)), new)
+        return (; time=d.time)
+    end
+    return old
+end
 function declaration_keywords(d::PointDeclaration)
     isnothing(d.equals) && return (time=d.time, f=d.f, lb=d.lb, ub=d.ub)
     return (time=d.time, rg=d.f.rg, equals=d.equals)
@@ -350,6 +361,16 @@ function kind_issues(kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::
                 ),
             )
         end
+        if !isnothing(reg) && _is_initial(reg, find_point(reg, Symbol(d.time)))
+            push!(
+                issues,
+                Issue(
+                    "the constraint :$label is at \"$(d.time)\", the initial time, where the state is known";
+                    suggestion="remove it, or move the time point",
+                    context="constraints",
+                ),
+            )
+        end
         a isa QuantumState || continue
         what = "the constraint :$label"
         if d.f isa AbstractFunctional
@@ -359,6 +380,13 @@ function kind_issues(kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::
         end
     end
     return issues
+end
+
+# a free time has its own component of the variable, which `build` checks
+_is_initial(reg, ::Nothing) = false
+function _is_initial(reg, p)
+    p0 = initial_point(reg)
+    return is_fixed(p) && is_fixed(p0) && time_value(p, nothing) == time_value(p0, nothing)
 end
 
 # The state may have changed since the declaration. Entries can also be given with bounds.

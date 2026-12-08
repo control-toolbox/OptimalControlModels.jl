@@ -141,7 +141,7 @@ OCM defines its own exceptions: `OCMException`, with subtypes `IncorrectArgument
 | `OCM.TestKit` | collection of test problems, round-trip and convention checkers, usable by any package that consumes models |
 | `OCM.Quantum` | quantum models: `quModel`, its setters, getters and syntax, added to the functions of the other submodules, which do not name it (dev-note 2026-12-07, quantum models, submodule) |
 
-Dependencies: OrderedCollections, DocStringExtensions, Compat, PrecompileTools (see `dev-note.md`, 2026-12-07), Logging (standard library, for `TestKit`).
+Dependencies: OrderedCollections, DocStringExtensions, Compat, PrecompileTools (see `dev-note.md`, 2026-12-07), Logging (standard library, for `TestKit`), LinearAlgebra (standard library, for `OCM.Quantum`: dev-note 2026-12-08).
 
 ## 9. Documentation
 

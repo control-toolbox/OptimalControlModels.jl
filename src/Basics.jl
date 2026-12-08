@@ -304,6 +304,14 @@ row per component of the state.
 obsolete_reason(@nospecialize(f), dims; rows::Bool=false) = nothing
 
 """
+    unfit_reason(f, state)
+
+Why the function `f` of a statement holds a value that does not fit the state any more, or
+`nothing`.
+"""
+unfit_reason(@nospecialize(f), @nospecialize(state)) = nothing
+
+"""
     map_callback(w, f)
 
 The callback `f` of a cost or of a constraint, transformed by `w`. An object that is data of the

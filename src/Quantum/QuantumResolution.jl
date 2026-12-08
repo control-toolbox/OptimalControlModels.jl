@@ -70,8 +70,8 @@ end
 function misplaced(::Val{:operator}, tab, s::Site)
     x = isnothing(tab.state) ? "x" : name(tab.state)
     return _fail(
-        "`$(s.name)` is an operator, and operators stand in the Hamiltonian only";
-        suggestion="use `expectation($x($(_time_name(tab))), P)`, where `P` is a matrix of the size of the state, made outside the block, or write `\$$(s.name)` for a value of yours with this name",
+        "`$(s.name)` is an operator, and operators stand in the Hamiltonian, or in the second argument of `expectation`";
+        suggestion="write `expectation($x($(_time_name(tab))), P)`, where `P` is made of operators, with the sums inside, or write `\$$(s.name)` for a value of yours with this name",
     )
 end
 

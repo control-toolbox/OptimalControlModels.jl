@@ -4,12 +4,14 @@ Abstract.check_constraint
 Abstract.described
 Abstract.endpoint_cost
 Abstract.equation!
+Abstract.forget_times!
 Abstract.integral_cost
 Abstract.missing_statement
 Abstract.nonlinear_constraint!
 Abstract.order
 Abstract.removable
 Abstract.remove_name!
+Abstract.takes_time
 Arguments.implicit_names
 Arguments.is_complex
 Basics.map_callback
@@ -17,6 +19,7 @@ Basics.obsolete_reason
 Basics.reads_time
 Constraints.box_refusal
 Constraints.check_function
+Constraints.updated_keywords
 Definitions._current
 Definitions._symbols!
 Definitions.gives_interior_times
@@ -55,8 +58,11 @@ Resolution.implicit_component
 Resolution.misplaced
 Resolution.part_lookup
 Resolution.part_meaning
+Resolution.prepare
+Resolution.prepared_reason
 Syntax.bind
 Syntax.is_role
+Syntax.read_argument
 Syntax.read_call
 Syntax.read_dynamics
 Syntax.read_equation

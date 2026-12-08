@@ -22,14 +22,21 @@ using ..QuantumConstraints
 using ..QuantumConstraints: check_path_target
 using ..Syntax
 using ..Syntax:
-    StateFinal, StateInitial, StateInterior, StateNow, statement_text, text, undotted
+    Prepared,
+    StateFinal,
+    StateInitial,
+    StateInterior,
+    StateNow,
+    statement_text,
+    text,
+    undotted
 using ..QuantumSyntax
 using ..Resolution
 using ..Resolution: _call, _fail, _names_of_problem, _same_time, _time_name
 using ..QuantumResolution
 using ..QuantumResolution: ComplexParts, _numbered
 using ..Hamiltonians
-using ..Definitions: _records, statements
+using ..Definitions: _records, current_item, statements
 import ..Definitions: _current, _symbols!, gives_interior_times, is_written
 using ..Abstract:
     Declared,
@@ -47,12 +54,14 @@ import ..Abstract:
     described,
     endpoint_cost,
     equation!,
+    forget_times!,
     integral_cost,
     missing_statement,
     nonlinear_constraint!,
     order,
     removable,
-    remove_name!
+    remove_name!,
+    takes_time
 
 # ---------------------------------------------------------------------------------------
 # Declarations
@@ -118,12 +127,11 @@ function apply_statement!(::Val{:operators}, pre::PreModel, s::Statement, tab::N
     return Declared((:operators, Tuple(names)))
 end
 
-# The terms hold the matrices of the operators: when one changes, the equation written with it
-# must be written again in the same block.
+# The terms, the costs and the constraints hold the matrices of the operators: when one changes,
+# what is written with it must be written again in the same block.
 function check_applied(
     @nospecialize(a::QuantumState), pre::PreModel, s::Statement, tab::NameTable, items
 )
-    (:dynamics,) in items && return nothing
     changed = if s.role === :operators && s.replace
         s.components
     elseif s.role === :remove
@@ -131,20 +139,48 @@ function check_applied(
     else
         return nothing
     end
-    # not `statements(pre)`, where the equation is no longer
+    # not `statements(pre)`, where they are no longer
     for r in _records(pre.definition)
-        (r.item == (:dynamics,) && r.made == pre.dynamics) || continue
+        (r.item[1] in (:dynamics, :objective, :constraint) && !(r.item in items)) ||
+            continue
+        current_item(pre, r.item) == r.made || continue
         for (n, m) in r.names
             (m isa Tuple && m[1] isa Tuple && m[1][1] === :operator) || continue
             base = m[1][2] == 0 ? n : Symbol(_numbered(string(n))[1])
             (base in changed && meaning(tab, n) != m) || continue
-            x, t = _state_name(tab), _time_name(tab)
-            d = Unicode.normalize("$x\u0307")
+            what, again = _written_with(Val(r.item[1]), tab, r.item)
             _fail(
-                "the Hamiltonian is written with the operator `$base`";
-                suggestion="write the equation again in the same block: `$d($t) == -im * H * $x($t), replace`",
+                "$what is written with the operator `$base`";
+                suggestion="write $again again in the same block: $(_rewritten(tab, r.item))",
             )
         end
+    end
+    return nothing
+end
+_written_with(::Val{:dynamics}, tab, item) = "the Hamiltonian", "the equation"
+_written_with(::Val{:objective}, tab, item) = "the cost", "it"
+_written_with(::Val{:constraint}, tab, item) = "the constraint `$(item[2])`", "it"
+function _rewritten(tab::NameTable, item)
+    item[1] === :objective && return "`… → min, replace`"
+    item[1] === :constraint && return "`…, $(item[2]), replace`"
+    x, t = _state_name(tab), _time_name(tab)
+    return "`$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t), replace`"
+end
+
+# the times named by `instant_name`
+function forget_times!(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set{Symbol})
+    reg = pre.times
+    isnothing(reg) && return nothing
+    made = Set{String}(
+        r.made.time for r in _records(pre.definition) if r.made isa PointDeclaration
+    )
+    used = Set{String}(
+        d.time for (l, d) in pre.constraints if d isa PointDeclaration && !(l in replaced)
+    )
+    for p in interior_points(reg)
+        nm = name(p)
+        is_given = is_fixed(p) && !occursin(r"^t[₀-₉]+$", nm)
+        (nm in made && !(nm in used) && !is_given) && remove_time_point!(pre, nm)
     end
     return nothing
 end
@@ -377,7 +413,10 @@ function _functional(tab::NameTable, r::Resolved, instants...)
     c isa FunctionalCall || return nothing
     sel = r.selectors[c.site]
     ref = _whole_state(sel)
-    ref in instants && isempty(_names_of_problem(tab, c.expr)) || return nothing
+    ref in instants || return nothing
+    k = findfirst(s -> s isa Prepared, r.selectors)
+    isnothing(k) || return r.selectors[k].value
+    isempty(_names_of_problem(tab, c.expr)) || return nothing
     f, args, kws = _call(c.value, r.captured.expr)
     own, F = FUNCTIONALS[c.name]
     f === own || return nothing         # a function of the user with this name
@@ -405,6 +444,9 @@ function integral_cost(@nospecialize(a::QuantumState), tab::NameTable, r::Resolv
     return :lagrange, something(_functional(tab, r, :state), PathValue(r, txt))
 end
 
+# `v*t ≤ 1` is a constraint on the variable for all times; `t ≤ 1` is on nothing
+takes_time(@nospecialize(a::QuantumState), e::Resolved) = :variable in e.uses
+
 function nonlinear_constraint!(
     @nospecialize(a::QuantumState), pre, s::Statement, tab::NameTable, e::Resolved, lb, ub
 )
@@ -412,7 +454,7 @@ function nonlinear_constraint!(
     uses = e.uses
     if :state in uses
         return :path, (; f=PathFunction(e, txt), lb, ub)
-    elseif :control in uses
+    elseif :control in uses || :time in uses
         return :input, (; f=InputFunction(e, txt), lb, ub)
     elseif isdisjoint(uses, _STATES)
         return :static, (; f=StaticFunction(e, txt), lb, ub)
@@ -421,6 +463,11 @@ function nonlinear_constraint!(
         _fail(
             "`$(text(_formula(e)))` contains the state at several instants";
             suggestion="with an interior time, a constraint has one instant",
+        )
+    elseif uses == Set((:initial,))
+        _fail(
+            "`$(text(_formula(e)))` is constant: the state is known at the initial time";
+            suggestion="remove the constraint, or write it at another time",
         )
     elseif :initial in uses
         return :boundary, (; f=EndpointFunction(e, txt), lb, ub)

@@ -119,7 +119,8 @@ end
 $(TYPEDSIGNATURES)
 
 The mean over the ``k`` columns of `q` of ``\\langle q_c, P\\,q_c\\rangle``, where `P` is a
-Hermitian matrix or a local operator. See `Expectation`.
+Hermitian matrix or a local operator. Each call checks `P`: for many calls, make `F = Expectation(P)`
+once, and call `F(q)`, or `expectation(q, F)`. See `Expectation`.
 """
 function expectation(q::AbstractVecOrMat, P::AbstractMatrix)
     ctx, n = "expectation", size(q, 1)
@@ -282,6 +283,8 @@ function (F::Expectation{O,T})(q) where {O,T}
     return x / size(q, 2)
 end
 
+expectation(q::AbstractVecOrMat, F::Expectation) = F(q)
+
 # Equal by value, unlike the functions written by hand
 _value(F::GateInfidelity) = (F.target, F.phase)
 _value(F::TransferInfidelity) = (F.target,)
@@ -315,15 +318,18 @@ function functional_issues(
     return _issue(what, "the target is $(_size_text(s)), and the state $(_size_text(n))")
 end
 function functional_issues(F::Expectation, a::AbstractArgument, what::String)
+    reason = operator_reason(F, a)
+    return isnothing(reason) ? Issue[] : _issue(what, reason)
+end
+"Why the operator of an `Expectation` does not fit the state `a`, or `nothing`."
+function operator_reason(F::Expectation, a::AbstractArgument)
     P, n = F.operator, dimension(a)
     if P isa LocalOperator && a isa QuantumState
-        P.dims == a.dims && return Issue[]
-        reason = "the operator is on sites of dimensions $(_list(P.dims)), and the state on sites of dimensions $(_list(a.dims))"
-        return _issue(what, reason)
+        P.dims == a.dims && return nothing
+        return "the operator is on sites of dimensions $(_list(P.dims)), and the state on sites of dimensions $(_list(a.dims))"
     end
-    _dimension(P) == n && return Issue[]
     k = _dimension(P)
-    return _issue(what, "the operator is $k × $k, and the state has $n rows")
+    return k == n ? nothing : "the operator is $k × $k, and the state has $n rows"
 end
 function _issue(what, reason)
     suggestion = "declare it again with the size of the state"

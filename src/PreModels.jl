@@ -51,8 +51,13 @@ part_names(::AbstractPart) = Pair{String,String}[]
 "Inconsistencies between the part and the state of the pre-model, a vector of `Issue`."
 part_issues(::AbstractPart, state) = Issue[]
 
-"Whether the key `k` is that of a part, so that it cannot be the key of an extension argument."
-is_part(@nospecialize(k::Val)) = false
+"""
+    is_part(::Val{key}, state)
+
+Whether `key` is that of a part of the problems with this state, so that it cannot be the key of an
+extension argument.
+"""
+is_part(@nospecialize(k::Val), @nospecialize(state)) = false
 
 """
     check_dynamics(state, d, setter)
@@ -360,7 +365,9 @@ const _RESERVED = (
     :definition,
     :constraints,
 )
-_is_reserved(key::Symbol) = key in _RESERVED || is_part(Val(key))
+function _is_reserved(pre::PreModel, key::Symbol)
+    return key in _RESERVED || haskey(pre.parts, key) || is_part(Val(key), pre.state)
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -373,7 +380,7 @@ the problem. The keys of the base parts (`:state`, `:time`, …) are reserved.
 """
 function argument!(pre::PreModel, key::Symbol, a::AbstractArgument; replace::Bool=false)
     setter = "argument!(pre, :$key)"
-    _is_reserved(key) && throw(
+    _is_reserved(pre, key) && throw(
         IncorrectArgument(
             ":$key is reserved for a part of the problem";
             suggestion="use the setter of that part, or another key",
@@ -404,7 +411,7 @@ Remove the extension argument `key`. What refers to it is checked again by `buil
 """
 function remove_argument!(pre::PreModel, key::Symbol)
     setter = "remove_argument!(pre, :$key)"
-    _is_reserved(key) && throw(
+    _is_reserved(pre, key) && throw(
         IncorrectArgument(
             ":$key is not an extension argument";
             suggestion=if key === :control

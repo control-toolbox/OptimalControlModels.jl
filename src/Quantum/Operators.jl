@@ -123,6 +123,9 @@ struct LocalOperator{C<:Complex}
     parts::Vector{Pair{Vector{Int},Matrix{C}}}
 end
 
+# the arguments of a wrong type
+_refuse(reason, suggestion, context) = throw(IncorrectArgument(reason; suggestion, context))
+
 function LocalOperator(dims, sites, M::AbstractMatrix{<:Number})
     d, s = collect(Int, dims), _sites(sites)
     _check_dimensions(d, "LocalOperator")
@@ -225,6 +228,24 @@ Base.:+(J::UniformScaling, P::LocalOperator) = J.λ + P
 Base.:-(P::LocalOperator, J::UniformScaling) = P - J.λ
 Base.:-(J::UniformScaling, P::LocalOperator) = J.λ - P
 
+Base.:*(P::LocalOperator, J::UniformScaling) = P * J.λ
+Base.:*(J::UniformScaling, P::LocalOperator) = J.λ * P
+Base.:/(P::LocalOperator, J::UniformScaling) = P / J.λ
+
+# a matrix does not say its sites
+for op in (:+, :-, :*)
+    @eval Base.$op(::LocalOperator, M::AbstractMatrix) = _no_sites(M)
+    @eval Base.$op(M::AbstractMatrix, ::LocalOperator) = _no_sites(M)
+end
+function _no_sites(M)
+    return _refuse(
+        "a local operator is combined with a matrix $(size(M, 1)) × $(size(M, 2)), whose sites are not given",
+        "write LocalOperator(dims, sites, M) for the matrix",
+        "local operators",
+    )
+end
+Base.:/(::Union{Number,LocalOperator}, ::LocalOperator) = _no_power(-1)
+
 Base.one(P::LocalOperator{C}) where {C} = _identity(P, one(C))
 
 function Base.adjoint(P::LocalOperator{C}) where {C}
@@ -241,6 +262,7 @@ function Base.:^(P::LocalOperator, k::Integer)
     end
     return Q
 end
+Base.:^(::LocalOperator, k::Number) = _no_power(k)
 Base.inv(::LocalOperator) = _no_power(-1)     # Julia calls it for `P^-1`
 
 function _no_power(k)
@@ -258,7 +280,9 @@ function Base.:(==)(P::LocalOperator, Q::LocalOperator)
     return P.dims == Q.dims && Dict(P.parts) == Dict(Q.parts)
 end
 function Base.hash(P::LocalOperator, h::UInt)
-    return hash(Dict(P.parts), hash(P.dims, hash(:LocalOperator, h)))
+    # no -0.0, which is equal to 0.0 and has another hash
+    parts = Dict(s => M .+ zero(eltype(M)) for (s, M) in P.parts)
+    return hash(parts, hash(P.dims, hash(:LocalOperator, h)))
 end
 
 """
@@ -269,7 +293,14 @@ The full matrix of a local operator, of size ``\\prod_a d_a``, in the order
 """
 function Base.Matrix(P::LocalOperator{C}) where {C}
     all_sites = collect(1:length(P.dims))
-    n = prod(P.dims)
+    n = prod(big, P.dims)
+    bytes = n^2 * sizeof(C)
+    bytes ≤ Sys.total_memory() || _refuse(
+        "the matrix is $n × $n, and takes more than the memory of the machine",
+        "use the parts of the operator, operator_parts(P)",
+        "Matrix",
+    )
+    n = Int(n)
     H = zeros(C, n, n)
     for (s, M) in P.parts
         H .+= _embed(M, s, all_sites, P.dims)
@@ -415,6 +446,11 @@ function spin_matrices(::Type{T}, d::Integer) where {T<:AbstractFloat}
     return X, Y, Z
 end
 spin_matrices(d::Integer) = spin_matrices(Float64, d)
+spin_matrices(d) = _not_a_dimension(d, "spin_matrices")
+spin_matrices(::Type{<:AbstractFloat}, d) = _not_a_dimension(d, "spin_matrices")
+function _not_a_dimension(d, context)
+    return _refuse("the dimension is $(repr(d))", "it is a positive integer", context)
+end
 
 """
     ladder_matrix([T=Float64], d) -> a
@@ -432,6 +468,8 @@ function ladder_matrix(::Type{T}, d::Integer) where {T<:AbstractFloat}
     return a
 end
 ladder_matrix(d::Integer) = ladder_matrix(Float64, d)
+ladder_matrix(d) = _not_a_dimension(d, "ladder_matrix")
+ladder_matrix(::Type{<:AbstractFloat}, d) = _not_a_dimension(d, "ladder_matrix")
 
 function _basis_index(dims, levels, context)
     length(levels) == length(dims) || throw(
@@ -443,6 +481,11 @@ function _basis_index(dims, levels, context)
     )
     k = 0
     for (a, (l, d)) in enumerate(zip(levels, dims))
+        l isa Integer || _refuse(
+            "the level of the site $a is $(repr(l))",
+            "a level is an integer, from 0",
+            context,
+        )
         0 ≤ l < d || throw(
             IncorrectArgument(
                 "there is no level $l on site $a, of dimension $d";

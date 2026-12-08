@@ -2,6 +2,18 @@
 
 Everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with the reason and the rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes without answer), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer here.
 
+## 2026-12-08 (quantum models: the findings left, and the code review)
+
+jb asked to treat the findings of the independent review that had been left for later, before the merge.
+
+- **The operators of the block are accepted in `expectation`**, anywhere in a formula: `expectation(ψ(T), Z₁*Z₂)`. The argument is read once, as a local operator, so that its Hermitian test is no longer done at each call; this holds for a matrix too. The capture has a kind of site for it (`:prepared`), and the core two internal hooks, `read_argument` and `prepare`. Rejected: operators inside a generator around `expectation`, as the sum goes inside it.
+- **An update that changes an operator** must also write again the costs and the constraints written with it, as the equation.
+- **A constraint on the initial state alone is refused** in the three ways to write it: it is constant. Rejected: to accept it everywhere.
+- **`v*t ≤ 1`** is a constraint of kind `:input` for a quantum problem. For a `Model`, it is still an error, whose message no longer says that it depends on the time only.
+- **Errors of OCM** instead of those of Julia for wrong dimensions and levels, a vector of coefficients that is too short, the matrix of an operator that does not fit in memory, and the sum, the product or the quotient of a local operator with what has no sites. Left: `exp` of an operator, and `$Z` for a name that is not defined.
+- **Code review**: a summand whose real constant is zero gives no term, as intended (`J[a, b]*Z[a]*Z[b]` with a sparse `J`); equal local operators have the same hash; an interior time that no constraint uses any more is removed by the next block; `update_constraint` can change a target into a bound, and the reverse; a local operator can be multiplied by `I`; the keys `:operators` and `:initial_state` are reserved with a quantum state only.
+- **New dependency**: LinearAlgebra, of the standard library, for `Quantum`.
+
 ## 2026-12-08 (quantum models in `main`, and the versions)
 
 - **The quantum models go into `main` before v0.1.0 (jb)**, with a beta in ct-registry. v0.1.0, the first version in General, stays without them: it has the content of `release-v0.1.0` (#20), that is of `main` at 8bb5bea and the changes that its review asks for. Rejected: to wait for the registration of v0.1.0.

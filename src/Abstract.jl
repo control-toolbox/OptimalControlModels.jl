@@ -270,9 +270,14 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         s.role === :invalid && push!(failures, Failure(s, ResolutionFailure(s.parts...)))
     end
     failed = length(failures)
-    for role in ORDER, s in stmts
-        _order(s) === role || continue
-        _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
+    replaced = Set{Symbol}(s.label for s in stmts if s.replace && !isnothing(s.label))
+    for role in ORDER
+        # a new interval is not checked against the times that will not be used
+        role === :variable && forget_times!(pre.state, pre, replaced)
+        for s in stmts
+            _order(s) === role || continue
+            _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
+        end
     end
     _check_aliases!(failures, stmts, pre)
     # names are missing after a wrong declaration: the other statements would fail for it
@@ -290,6 +295,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
         _attempt(() -> check_applied(pre.state, pre, s, tab, items), failures, s)
     end
     isempty(failures) || _throw(failures)
+    forget_times!(pre.state, pre, Set{Symbol}())
     # a definition given with `definition!` no longer holds
     if !isempty(stmts) && !(pre.definition isa StatementDefinition)
         pre.definition = EmptyDefinition()
@@ -311,6 +317,14 @@ holds; `items` is what the block declares. It is called once all the statements 
 before they are recorded.
 """
 check_applied(@nospecialize(state), pre::PreModel, s::Statement, tab, items) = nothing
+
+"""
+    forget_times!(state, pre, replaced)
+
+Remove the interior times that a statement declared by using them, and that no constraint uses
+now; the constraints `replaced` are not counted.
+"""
+forget_times!(@nospecialize(state), pre::PreModel, replaced::Set{Symbol}) = nothing
 
 # the names in the declaration of the time, in this block or in a previous one
 function _names_of_times(pre::PreModel, stmts)
@@ -734,11 +748,12 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
             "`$(text(e.captured.expr))` mixes the current time with the initial or final time";
             suggestion="write two constraints",
         )
-    elseif path || !_is_timed(e)
+    elseif path || !_is_timed(e) || takes_time(tab.state, e)
         nonlinear_constraint!(tab.state, pre, s, tab, e, lb, ub)
     else
+        on = :variable in e.uses ? "the time and on the variable" : "the time"
         _fail(
-            "`$(text(e.captured.expr))` depends on the time only, not on the state nor on the control";
+            "`$(text(e.captured.expr))` depends on $on only, not on the state nor on the control";
             suggestion=_hidden(tab, e.captured.expr),
         )
     end
@@ -748,6 +763,9 @@ end
 
 "Throws when the expression `e`, the reference `ref` or `nothing`, cannot be constrained by `s`."
 check_constraint(@nospecialize(state), s::Statement, e::Resolved, ref) = nothing
+
+"Whether an expression that reads the time, and neither the state nor the control, can be constrained."
+takes_time(@nospecialize(state), e::Resolved) = false
 
 "The kind of a nonlinear constraint on the expression `e`, and the keywords of `constraint!`."
 function nonlinear_constraint!(

@@ -14,9 +14,9 @@ using ..PreModels: AbstractPart
 using ..Syntax
 using ..Syntax:
     Selector, External, AtTime, StateNow, ControlNow, StateInitial, StateFinal, Variable
-using ..Syntax: StateInterior, Component, Distributed
+using ..Syntax: StateInterior, Component, Distributed, Prepared
 using ..Syntax: PathPoint, EndPoints, free_names, text
-import ..Basics: reads_time, obsolete_reason
+import ..Basics: reads_time, obsolete_reason, unfit_reason
 
 export NameTable, Resolved, Reference, ResolutionFailure
 export resolve, reference, constant, time_bound, is_of_problem, reference_length
@@ -103,6 +103,17 @@ function misplaced(::Val{what}, tab, s::Site) where {what}
         suggestion="use the functional API for this function",
     )
 end
+
+"""
+    prepare(x, tab, c)
+
+The value of an argument of the captured expression `c`, from what `Syntax.read_argument` gives,
+or `nothing` when it is an ordinary expression.
+"""
+prepare(x, tab, c::Captured) = nothing
+
+"Why the prepared value `x` does not fit the state any more, or `nothing`."
+prepared_reason(x, state) = nothing
 
 "The size of the state as an array."
 array_size(state) = (dimension(state),)
@@ -243,6 +254,9 @@ function _resolve!(r::Resolved, tab, range)
             else
                 _resolve!(r, tab, s.inner)
             end
+        elseif s.kind === :prepared
+            x = prepare(r.captured.thunks[s.thunk], tab, r.captured)
+            isnothing(x) ? _resolve!(r, tab, s.inner) : (r.selectors[k] = Prepared(x))
         elseif !isnothing(lookup(tab, s.name))
             r.selectors[k] = _selector!(r, tab, s)
         else
@@ -688,6 +702,14 @@ function obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=f
         what, i = _read(s)
         isnothing(what) && continue
         (i == 0 ? was[what] == dims[what] : i ≤ dims[what]) || return reason(what)
+    end
+    return nothing
+end
+
+function unfit_reason(@nospecialize(f::StatementFunction), @nospecialize(state))
+    for s in f.s
+        reason = s isa Prepared ? prepared_reason(s.value, state) : nothing
+        isnothing(reason) || return "`$(statement_of(f))`: $reason"
     end
     return nothing
 end

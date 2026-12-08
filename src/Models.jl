@@ -8,7 +8,7 @@ using DocStringExtensions
 using OrderedCollections: OrderedDict
 using ..Basics
 import ..Basics: is_autonomous, has_control, has_variable, has_parameter
-using ..Basics: reads_time, obsolete_reason
+using ..Basics: reads_time, obsolete_reason, unfit_reason
 using ..Arguments
 using ..Arguments: is_complex
 using ..Times
@@ -314,7 +314,13 @@ function validate(pre::PreModel)
     append!(issues, constraints_issues(pre))
     dims = _dimensions(pre)
     # once per statement: a cost can have two functions
-    reasons = unique(obsolete_reason(c.f, dims; rows=c.rows) for c in _callbacks(pre))
+    reasons = unique(
+        something(
+            obsolete_reason(c.f, dims; rows=c.rows),
+            unfit_reason(c.f, pre.state),
+            Some(nothing),
+        ) for c in _callbacks(pre)
+    )
     for reason in filter(!isnothing, reasons)
         suggestion = "declare it again, with `replace`"
         push!(issues, Issue(reason; suggestion, context="statements"))

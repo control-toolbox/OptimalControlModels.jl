@@ -15,7 +15,7 @@ using ..Models
 using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable, StatementFunction, meaning
 using ..Models: _callbacks, _dimensions, _known_time_dependence
-using ..Basics: obsolete_reason
+using ..Basics: obsolete_reason, unfit_reason
 import ..PreModels: current_definition
 import ..Models: expression
 
@@ -145,7 +145,10 @@ end
 function _is_obsolete(@nospecialize(c), pre::PreModel)
     dims = _dimensions(pre)
     c isa StatementFunction && return !isnothing(obsolete_reason(c, dims))
-    return any(b -> !isnothing(obsolete_reason(b.f, dims; rows=b.rows)), _callbacks(c))
+    return any(_callbacks(c)) do b
+        return !isnothing(obsolete_reason(b.f, dims; rows=b.rows)) ||
+               !isnothing(unfit_reason(b.f, pre.state))
+    end
 end
 
 """

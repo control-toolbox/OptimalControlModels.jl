@@ -173,7 +173,8 @@ qu = build(pre)
 of size ``n`` or a local operator. A functional is called as `F(q)`, and is also a Mayer
 function, `F(q0, qf, v, …) = F(qf)`, and the function of a `:point` constraint. A consumer
 recognises it by its type. The functions `gate_infidelity(q, V; phase)`,
-`transfer_infidelity(q, Φ)` and `expectation(q, P)` give the same values.
+`transfer_infidelity(q, Φ)` and `expectation(q, P)` give the same values. `expectation(q, P)` checks
+at each call that `P` is Hermitian; `Expectation(P)` checks it once.
 
 ### Cost
 
@@ -194,7 +195,8 @@ not contain the state.
 | `:boundary` | ``l \le b(q_0, q_f, v) \le u`` | `f`, `lb`, `ub`, `codim_f` |
 
 1. `time` is the name of a time point: `"tf"`, or one declared with `time_point!`, fixed or
-   free. The initial time is refused, since the initial state is known.
+   free. The initial time is refused, since the initial state is known; so is, by `build`, a fixed
+   time point with the same value.
 2. **Strict target.** `constraint!(pre, :point; equals=φ)` imposes ``q(t_f) = \varphi``, global
    phase included, and `rg` restricts it to some entries: rows for a vector, `(rows, columns)`
    for a matrix. Each complex equality is two real rows: the real parts of all the entries
@@ -404,7 +406,7 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
 3. **Order.** The order of the factors is kept on one site (`X₁*Y₁`), and does not matter
    between sites.
 4. **Constants.** A real constant goes into the coefficient, and a complex one into the matrix:
-   `u(t)*im*(a₁' - a₁)`.
+   `u(t)*im*(a₁' - a₁)`. A summand whose constant is zero gives no term, unless they all are.
 5. **Hermitian.** Each term must be Hermitian, with one exception: the summands with a constant
    coefficient are added together on each set of sites when one of them is not Hermitian, so
    that `J*a₁'*a₂ + J*a₁*a₂'` is accepted. With a control, write `u(t)*(a₁ + a₁')`.
@@ -432,8 +434,10 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
 | `∫(expectation(ψ(t), P)) → min` | `lagrange` |
 | `gate_infidelity(U(T), V) ≤ ε` | `:point` at the final time |
 | `expectation(ψ(5), P) ≤ 0.1` | `:point` at an interior time |
+| `expectation(ψ(T), Z₁*Z₂) → min` | Mayer, `Expectation` of a local operator |
 | `u₁(t)^2 + u₂(t)^2 ≤ 1` | `:input` |
 | `v₁^2 + v₂ ≤ 1` | `:static` |
+| `v₁*t ≤ 1` | `:input`: a constraint on the variable for all times |
 | `expectation(ψ(t), P) ≤ 0.1` | `:path` |
 | `ψ(T) == φ`, `ψ₁(T) == 0`, `U(T) == V` | strict target, `:point` with `equals` |
 | `abs2(ψ₁(t)) ≤ 0.1` | `:path` |
@@ -444,10 +448,19 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
    whole expression, its first argument is the state at one instant, and its other arguments do
    not contain names of the problem. Its other arguments are then read when the block is run.
    With a factor, or a target that depends on the variable, it is a function.
-2. **Interior times.** A number, or a component of the variable, different from the initial and
-   final times. The time point is declared if it does not exist. A constraint has one instant.
-3. **Integrals.** If one integrand contains the state, all the integrals go to `lagrange`.
-4. **Equalities.** An equality on the state or its entries may be complex, also at an interior
+2. **Operators in `expectation`.** Its second argument is a matrix of the size of the state, or an
+   expression of the operators of the block, with the rules of the Hamiltonian:
+   `expectation(ψ(T), ∑(Z[a]*Z[a+1] for a in 1:p-1))`. The full matrix is not formed. This holds
+   anywhere in a formula, as in `1 - 2expectation(ψ(T), Z₁)`. The operator has constants only: a
+   factor with a name of the problem stands before `expectation`, and a sum over the sites inside it.
+   The operator, or the matrix, is read and checked once, when the block is run.
+3. **Interior times.** A number, or a component of the variable, different from the initial and
+   final times. The time point is declared if it does not exist, and removed by the next block when
+   no constraint uses it. A constraint has one instant.
+4. **Initial time.** A constraint that contains only the initial state, as `abs2(ψ₂(0)) ≤ 0.5`, is
+   constant, and is an error. With the variable or the final state, it is of kind `:boundary`.
+5. **Integrals.** If one integrand contains the state, all the integrals go to `lagrange`.
+6. **Equalities.** An equality on the state or its entries may be complex, also at an interior
    time. The other expressions constrained, and the costs, are real: write `real(…)` and
    `imag(…)` for both parts. The functions throw an error on a complex value.
 
@@ -463,13 +476,15 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
 | `J/2Z₁*Z₂` | Julia reads `J/(2Z₁)*Z₂`: division by an operator; write `J/2*Z₁*Z₂` |
 | `W[1, 2]` | the matrix is 4 × 4, and the sites (1, 2) have dimensions (3, 2), hence 6 × 6 |
 | `U̇(t) == H * U(t)` | the factor `-im` of the Schrödinger equation is missing |
-| `H * ψ(t)` in a cost | operators stand in the Hamiltonian only; use `expectation(ψ(t), P)` |
+| `H * ψ(t)` in a cost | operators stand in the Hamiltonian, or in the second argument of `expectation` |
+| `expectation(ψ(T), v*Z₁)` | the operator contains `v`, which is not constant; write `v*expectation(ψ(T), Z₁)` |
+| `abs2(ψ₂(0)) ≤ 0.5` | constant: the state is known at the initial time |
 | `ψ₁(t) ≤ 0.1` | an entry of the state is complex, and has no order; write `abs2(ψ₁(t)) ≤ 0.1` |
 | `ψ₁(0) == 1` | the initial state is given as a whole: `ψ(0) == e` |
 | `spin_matrices` for one name | 1 name is given for 3 matrices |
 | `(X, Y) = spin_matrices(2), operators` | 2 names are given for 3 matrices |
 | `n1*Z₁`, with an operator `n` and a value `n1` | `n1` is the operator `n` on the site 1, and also a value defined outside the block |
-| `X = M, operator, replace` alone in an update | the Hamiltonian is written with the operator `X`; write the equation again |
+| `X = M, operator, replace` alone in an update | the Hamiltonian is written with the operator `X`; write the equation again (likewise for a cost or a constraint) |
 | `ψ(T) == [1, 1]` | the target has norm 1.414…; divide it by its norm |
 | `X₁`, with `X` not declared | `X₁` is not defined; if `X` is an operator, declare it: `X = …, operator` |
 

@@ -8,17 +8,20 @@ module Hamiltonians
 using DocStringExtensions
 using LinearAlgebra: UniformScaling, norm
 using ..Basics
+using ..Basics: name
 using ..Arguments: _subscript
 using ..Operators
 using ..PreModels
-using ..QuantumSetters: merged_parts, operator_sources
+using ..QuantumSetters: OperatorTable, merged_parts, operator_sources
+using ..Functionals: Expectation, expectation, operator_reason
 using ..Schrodinger: QuantumState, _sites_text, hermitian
 import ..Schrodinger: coefficient_text
 using ..Syntax
-using ..Syntax: substitute, text
+using ..Syntax: free_names, substitute, text
 using ..QuantumSyntax
 using ..Resolution
-using ..Resolution: _call, _fail, _means
+using ..Resolution: _call, _fail, _means, _names_of_problem, _time_name
+import ..Resolution: prepare, prepared_reason
 using ..QuantumResolution
 using ..QuantumResolution: _numbered
 import ..Basics: reads_time, obsolete_reason
@@ -632,14 +635,17 @@ function hamiltonian_terms_of(pre::PreModel, tab::NameTable, n::Node)
     c = Context(
         tab, dims, operator_sources(pre), Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}()
     )
-    parts = Part[]
+    parts, zeros = Part[], Part[]
     for s in _summands!(Summand[], c, n, (), true), m in s.monomials
         P = m.unit * (m.operator::LocalOperator)
-        # an empty sum, or constants that are zero, as the coupling of two sites without one
-        all(iszero ∘ last, operator_parts(P)) && continue
+        all(iszero ∘ last, operator_parts(P)) && continue       # an empty sum, for instance
         ps, scale = merged_parts(P, _CONTEXT)
-        append!(parts, (Part(t, M, scale, m, s.node) for (t, M) in ps))
+        # a real constant that is zero, as the coupling of two sites without one
+        out = iszero(m.scale) ? zeros : parts
+        append!(out, (Part(t, M, scale, m, s.node) for (t, M) in ps))
     end
+    # a Hamiltonian that is zero keeps its terms
+    isempty(parts) && (parts = zeros)
     # the constant summands on the same sites are added when one of them is not Hermitian
     added = Set(p.sites for p in parts if _is_constant(p) && !_is_hermitian(p))
     out, done = ParsedTerm[], Set{Vector{Int}}()
@@ -741,6 +747,52 @@ function _is_outside(c::Context, n::Node)
     f = _whole(n)
     return !isnothing(f) && !is_of_problem(_resolve(c, f))
 end
+
+# ---------------------------------------------------------------------------------------
+# The operator of an expectation
+# ---------------------------------------------------------------------------------------
+
+# The operator is read, and checked, once, when the block is run. An argument with other names
+# of the problem, or with names that are not defined yet, is an ordinary expression.
+function prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
+    a = tab.state
+    a isa QuantumState || return nothing
+    is_defined(e) = isdisjoint(setdiff(free_names(e), (:∑,)), captured.undefined)
+    is_defined(x.name) && _call(x.f, x.name) === expectation || return nothing
+    names = sort!(_names_of_problem(tab, x.expr))
+    ops = filter(n -> _means(tab, n)[1] === :operator, names)
+    if isempty(ops)
+        isempty(names) && is_defined(x.expr) || return nothing
+        return Expectation(_call(x.value, x.expr))
+    end
+    e = text(x.expr)
+    for n in setdiff(names, ops)
+        _fail(
+            "`$e`: the operator of `expectation` contains `$n`, which is not constant";
+            suggestion="write the factor before, as in `$n*expectation($(name(a))($(_time_name(tab))), $(first(ops)))`",
+        )
+    end
+    return Expectation(_operator(tab, a, x, first(ops)))
+end
+
+function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symbol)
+    sources = only(p for p in tab.parts if p isa OperatorTable).sources
+    c = Context(tab, a.dims, sources, Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}())
+    if isnothing(x.node)
+        x.expr === n && _fail(
+            "the operator `$n` has no site";
+            suggestion="write `$(n)₁`, or `$n[a]` for the site `a`",
+        )
+        _fail(
+            "`$(text(x.expr))` is not a sum of products of constants and operators";
+            suggestion="write the operator with `+`, `-`, `*`, `/`, `^`, `'` and `∑`",
+        )
+    end
+    m = only(_gathered(c, _monomials(c, x.node, ())))
+    return (m.scale * m.unit) * (m.operator::LocalOperator)
+end
+
+prepared_reason(F::Expectation, a::QuantumState) = operator_reason(F, a)
 
 "The value of a factor that must be constant, as the `-im` of the equation, or `nothing`."
 function factor_value(tab::NameTable, n::Factor)
