@@ -163,10 +163,8 @@ end
     check = OCM.TestKit.check_conventions
     pre = two_spins()
     @test isempty(check(build(pre)))
-    update_hamiltonian_term!(
-        pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control
-    )
-    update_hamiltonian_term!(pre, :drive_y; coefficient=(t, u, v) -> u[3], uses=:control)
+    update_hamiltonian_term!(pre, :drive_x; coefficient=(t, u, v) -> im * u[1])
+    update_hamiltonian_term!(pre, :drive_y; coefficient=(t, u, v) -> u[3])
     issues = [i.reason for i in check(build(pre))]
     @test issues[1] == "coefficient of the term :drive_x does not return a real number"
     @test length(issues) == 2 && occursin("the term :drive_y threw", issues[2])
@@ -174,11 +172,12 @@ end
     for (a, uses, k) in (
         ((t, u, v) -> u[1] - u[2], (), :control),
         ((t, u, v) -> u[1] + t, :control, :time),
-        ((t, u, v) -> u[1], :control, nothing),
-        ((t, u, v) -> 2.0, :control, nothing),
         ((t, u, v) -> (u[1] - u[2]) * (1 + t), :control, :time),
         ((t, u, v) -> t < 2 ? 1.0 : -1.0, (), :time),
         ((t, u, v) -> [1.0, 2.0][Int(2t)], (), :time),              # throws elsewhere
+        ((t, u, v) -> u[1], :control, nothing),
+        ((t, u, v) -> u[1], nothing, nothing),                      # by default, everything
+        ((t, u, v) -> 2.0, :control, nothing),
         ((t, u, v) -> (u[1] + t) - t, :control, nothing),           # to rounding
         ((t, u, v) -> u[1] == 0.5 ? 1.0 : error("undefined"), :control, nothing),
     )
@@ -224,8 +223,7 @@ function random_problem(rng, dims, shape, site_sets)
         M = hermitian(rng, prod(dims[collect(s)]))
         c = randn(rng)
         a = isodd(k) ? c : (t, u, v) -> c * cos(t) * u + v[2]
-        uses = a isa Number ? () : (:time, :control, :variable)
-        hamiltonian_term!(pre, s, M, a; uses)
+        hamiltonian_term!(pre, s, M, a)
         push!(H, (a, embed(M, s, 1:length(dims), dims)))
     end
     objective!(pre, :min; mayer=(q0, qf, v) -> real(qf[1]))
@@ -256,11 +254,11 @@ end
 end
 
 @testset "explicit time, and what a function uses" begin
-    function pre_time(; autonomous, uses=(:time, :control))
+    function pre_time(; autonomous, uses...)
         pre = PreModel()
         time!(pre; t0=0, tf=1)
         quantum_state!(pre, (2,), :propagator)
-        hamiltonian_term!(pre, 1, SX, (t, u, v) -> cos(3t) * u; label=:a, uses)
+        hamiltonian_term!(pre, 1, SX, (t, u, v) -> cos(3t) * u; label=:a, uses...)
         hamiltonian_term!(pre, 1, SZ, (t, u, v) -> sin(t); uses=[:time], label=:b)
         hamiltonian_term!(pre, 1, SY, (t, u, v) -> v; uses=(:variable,), label=:c)
         control!(pre, 1)            # after the terms: resolved by `build`
@@ -271,7 +269,7 @@ end
     end
     qu = build(pre_time(; autonomous=false))
     @test !is_autonomous(qu) && has_lagrange_cost(qu)
-    @test hamiltonian_term(qu, :a).uses == Set([:time, :control])
+    @test hamiltonian_term(qu, :a).uses == Set([:time, :control, :variable])
     b, c = hamiltonian_term(qu, :b), hamiltonian_term(qu, :c)
     @test is_drift(b) && !is_constant(b) && is_drift(c) && is_constant(c)
     a = zeros(3)
@@ -279,18 +277,18 @@ end
     @test a == [2cos(1.5), sin(0.5), 7]
     @test allocs(hamiltonian_coefficients(qu), a, 0.5, 2.0, 7.0) == 0
     @test build(PreModel(qu)) == qu
-    # kept by an edit
-    @test hamiltonian_term(PreModel(qu), :a).uses == Set([:time, :control])
+    # not given: resolved again after an edit
+    @test isnothing(hamiltonian_term(PreModel(qu), :a).uses)
     qu2 = rebuild(qu) do pre
         remove_hamiltonian_term!(pre, :c)
         remove_variable!(pre)
     end
     @test hamiltonian_term(qu2, :a).uses == Set([:time, :control])
     # the time in an autonomous problem
-    pre = pre_time(; autonomous=true, uses=:control)
+    pre = pre_time(; autonomous=true)
     @test reported(pre, "the term :b uses the time, and the problem is declared autonomous")
     remove_hamiltonian_term!(pre, :b)
-    @test hamiltonian_term(build(pre), :a).uses == Set([:control])
+    @test hamiltonian_term(build(pre), :a).uses == Set([:control, :variable])
     # an argument that does not exist
     for k in (:λ, :state)
         pre = pre_time(; autonomous=false, uses=k)
@@ -309,7 +307,7 @@ end
     initial_state!(pre, basis_state([2, 2], (0, 1)))
     control!(pre, 1)
     argument!(pre, :λ, LambdaArgument("λ", ["λ"]))
-    hamiltonian_term!(pre, 1, SX, (t, u, v, λ) -> λ * u; uses=(:control, :λ))
+    hamiltonian_term!(pre, 1, SX, (t, u, v, λ) -> λ * u)
     hamiltonian_term!(pre, 2, SZ, (t, u, v, λ) -> λ; uses=:λ)
     constraint!(pre, :boundary; f=(b, q0, qf, v, λ) -> (b[1]=λ; nothing), ub=1)
     objective!(pre, :min; mayer=(q0, qf, v, λ) -> λ * abs2(qf[1]))
@@ -498,12 +496,8 @@ end
     @test hamiltonian_term(pre, :b).uses == Set([:control])
     update_hamiltonian_term!(pre, :b; uses=(:control, :time))
     @test hamiltonian_term(pre, :b).coefficient === f
-    # required with a function, also in place of another one
-    @test_throws "uses is not given" update_hamiltonian_term!(pre, :b; coefficient=g)
-    @test_throws "uses is not given" hamiltonian_term!(pre, 2, SX, g)
-    @test hamiltonian_term(pre, :b).coefficient === f
-    update_hamiltonian_term!(pre, :b; coefficient=g, uses=:time)
-    @test hamiltonian_term(pre, :b).uses == Set([:time])
+    update_hamiltonian_term!(pre, :b; coefficient=g)
+    @test isnothing(hamiltonian_term(pre, :b).uses)
     update_hamiltonian_term!(pre, "b"; coefficient=3)
     @test isempty(hamiltonian_term(pre, :b).uses)
     @test_throws IncorrectArgument update_hamiltonian_term!(pre, :b; matrix=kron(SX, SX))
@@ -614,9 +608,7 @@ end
     @test @inferred(constraint_function(qu, :pop)(0.0, q, [0.1, 0.2], nothing)) === 1.0
     @test constraint_function(qu, :ends)(q, q, nothing) isa Vector{Float64}
     @test constraint_function(qu, :box)(0.0, q, [0.1, 0.2], nothing) == 0.1
-    update_hamiltonian_term!(
-        pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control
-    )
+    update_hamiltonian_term!(pre, :drive_x; coefficient=(t, u, v) -> im * u[1])
     qu = build(pre)
     u = [1.0, 0.0]
     @test_throws IncorrectArgument dynamics(qu)(similar(q), 0.0, q, u, nothing)
@@ -691,7 +683,7 @@ end
     initial_state!(pre, ComplexF32[1, 0])
     X, _, Z = spin_matrices(Float32, 2)
     hamiltonian_term!(pre, 1, X, 0.5f0)
-    hamiltonian_term!(pre, 1, Z, (t, u, v) -> t; uses=:time)
+    hamiltonian_term!(pre, 1, Z, (t, u, v) -> t)
     objective!(pre, :min; mayer=(q0, qf, v) -> real(qf[1]))
     time_dependence!(pre; autonomous=false)
     qu = build(pre)

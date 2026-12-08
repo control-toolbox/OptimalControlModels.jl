@@ -143,7 +143,8 @@ length(hamiltonian_terms(chain(3))), length(hamiltonian_terms(shorter(3))), H₁
 
 The same setters as for a `Model` declare the times, the control, the cost and the constraints.
 Those of the quantum part are `quantum_state!`, `initial_state!` and `hamiltonian_term!`. The
-keyword `uses` says what a coefficient reads; it is required when the coefficient is a function.
+keyword `uses` says what a coefficient reads. It is optional: without it, a function is taken to
+read everything.
 
 ```@example quantum
 pre = PreModel()

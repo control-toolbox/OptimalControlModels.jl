@@ -361,9 +361,7 @@ end
     # they come last
     pre = transfer()
     argument!(pre, :parameter, LambdaArgument("λ", ["λ"]))
-    update_hamiltonian_term!(
-        pre, :term_1; coefficient=(t, u, v, λ) -> λ * u, uses=(:control, :parameter)
-    )
+    update_hamiltonian_term!(pre, :term_1; coefficient=(t, u, v, λ) -> λ * u)
     objective!(
         pre,
         :min;

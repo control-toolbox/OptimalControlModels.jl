@@ -37,7 +37,12 @@ using ..QuantumConstraints
 using ..QuantumConstraints: in_place
 using ..QuantumSetters
 using ..QuantumSetters:
-    OperatorTable, _find_term, copy_operators, declared_initial_state, operator_sources
+    OperatorTable,
+    _find_term,
+    coefficient_arguments,
+    copy_operators,
+    declared_initial_state,
+    operator_sources
 
 export quModel, input_cost, has_input_cost
 export site_dimensions, site_count, state_count, state_shape, initial_state
@@ -131,7 +136,10 @@ _has_time(::StaticConstraint) = false
 
 function freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, def)
     decl = copy(pre.dynamics::SchrodingerDynamics)
-    ts = resolved_terms(decl)
+    # what a function uses when it is not given
+    everything = coefficient_arguments(pre)
+    TD === Autonomous || push!(everything, :time)
+    ts = resolved_terms(decl, everything)
     dyn = SchrodingerFunction(ts, state)
     E0 = declared_initial_state(pre)
     E0 = isnothing(E0) ? nothing : copy(E0)
@@ -308,7 +316,10 @@ function initial_state(pre::PreModel)
     return a isa QuantumState{:propagator} ? initial_value(E, a) : V
 end
 operators(pre::PreModel) = copy_operators(operator_sources(pre))
-"A copy of the terms declared."
+"""
+A copy of the terms declared. In a term given without `uses`, the field `uses` is `nothing`: it
+is resolved by `build`.
+"""
 function hamiltonian_terms(pre::PreModel)
     d = pre.dynamics
     return d isa SchrodingerDynamics ? copy(d).terms : HamiltonianTerm[]

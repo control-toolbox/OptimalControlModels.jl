@@ -150,10 +150,13 @@ qu = build(pre)
    ``(M + M^*)/2``. There is no limit on the number of sites.
 5. **Coefficients.** `a` is a real number or a function. `uses` is a symbol or a collection of
    symbols among `:time`, `:control`, `:variable` and the keys of the extension arguments. A
-   number uses nothing. With a function, `uses` is required, since it cannot be read from the
-   function: `is_drift` and `is_constant` rely on it. It is `()` for a function that is constant.
-   `TestKit.check_conventions` changes the other arguments, and reports those that change the
-   value at a few points. It can miss a dependence.
+   number uses nothing. Without `uses`, a function is taken to use every argument of the
+   problem, and the time only if the problem is not autonomous. This is resolved by `build`.
+   This default is always right, but then `is_drift` is false for a function that does not use
+   the control: `uses` gives a more precise description, which the packages that read the model
+   can exploit. It must not omit an argument. `TestKit.check_conventions` changes those that are
+   not in `uses`, and reports the ones that change the value at a few points; it can miss a
+   dependence.
 6. **Labels of terms** are unique among the terms, and independent of those of the
    constraints. The default is `:term_k`, as for the constraints.
 7. **Terms of a local operator.** One term for each set of sites, all with the coefficient `a`.

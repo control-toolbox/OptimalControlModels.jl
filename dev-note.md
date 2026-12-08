@@ -4,8 +4,8 @@ Everything discussed during development, dated, newest first: decisions that mak
 
 ## 2026-12-08 (what a coefficient uses)
 
-- **`uses` is required when the coefficient of a term is a function**, in `hamiltonian_term!` and `update_hamiltonian_term!`. Without it, the function was taken to use everything: `is_drift` was then false for a term that does not use the control, without a word, and who reads the terms relies on it. `@def` is not concerned: it reads `uses` in the statement. This replaces the entry "What a function uses is kept as given". Rejected: a warning; a guess from a few values of the function, which proves nothing.
-- **`check_conventions` reports an argument that a coefficient depends on and that `uses` does not give.** Rejected: to do it in `build`, which calls no function of the user.
+- **`uses` stays optional (jb)**: without it, a function is taken to use everything, which is slow but safe for a package that reads the model; with it, the description is more precise and can be exploited (`is_drift`, `is_constant`). Rejected: `uses` required with a function (first version of #53).
+- **`check_conventions` reports an argument that a coefficient depends on and that `uses` does not give**: this is the case that is not safe. Rejected: to do it in `build`, which calls no function of the user.
 
 ## 2026-12-08 (constraints on the time and the variable)
 
