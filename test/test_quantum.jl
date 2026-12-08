@@ -163,7 +163,9 @@ end
     check = OCM.TestKit.check_conventions
     pre = two_spins()
     @test isempty(check(build(pre)))
-    update_hamiltonian_term!(pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control)
+    update_hamiltonian_term!(
+        pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control
+    )
     update_hamiltonian_term!(pre, :drive_y; coefficient=(t, u, v) -> u[3], uses=:control)
     issues = [i.reason for i in check(build(pre))]
     @test issues[1] == "coefficient of the term :drive_x does not return a real number"
@@ -612,7 +614,9 @@ end
     @test @inferred(constraint_function(qu, :pop)(0.0, q, [0.1, 0.2], nothing)) === 1.0
     @test constraint_function(qu, :ends)(q, q, nothing) isa Vector{Float64}
     @test constraint_function(qu, :box)(0.0, q, [0.1, 0.2], nothing) == 0.1
-    update_hamiltonian_term!(pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control)
+    update_hamiltonian_term!(
+        pre, :drive_x; coefficient=(t, u, v) -> im * u[1], uses=:control
+    )
     qu = build(pre)
     u = [1.0, 0.0]
     @test_throws IncorrectArgument dynamics(qu)(similar(q), 0.0, q, u, nothing)

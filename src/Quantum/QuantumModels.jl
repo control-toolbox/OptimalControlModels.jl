@@ -37,11 +37,7 @@ using ..QuantumConstraints
 using ..QuantumConstraints: in_place
 using ..QuantumSetters
 using ..QuantumSetters:
-    OperatorTable,
-    _find_term,
-    copy_operators,
-    declared_initial_state,
-    operator_sources
+    OperatorTable, _find_term, copy_operators, declared_initial_state, operator_sources
 
 export quModel, input_cost, has_input_cost
 export site_dimensions, site_count, state_count, state_shape, initial_state
