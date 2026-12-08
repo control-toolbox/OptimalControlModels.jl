@@ -98,7 +98,7 @@ ocp2 = rebuild(ocp) do pre
 end
 ```
 """
-function rebuild(f, ocp::Model)
+function rebuild(f, ocp::AbstractModel)
     pre = PreModel(ocp)
     f(pre)
     new = build(pre; warn=false)
@@ -113,7 +113,7 @@ $(TYPEDSIGNATURES)
 
 A new model with one more constraint of kind `kind` (keywords of `constraint!`).
 """
-function add_constraint(ocp::Model, kind::Symbol; kw...)
+function add_constraint(ocp::AbstractModel, kind::Symbol; kw...)
     return rebuild(pre -> constraint!(pre, kind; kw...), ocp)
 end
 
@@ -122,7 +122,7 @@ $(TYPEDSIGNATURES)
 
 A new model without the constraint `label`.
 """
-function remove_constraint(ocp::Model, label::Symbol)
+function remove_constraint(ocp::AbstractModel, label::Symbol)
     return rebuild(pre -> remove_constraint!(pre, label), ocp)
 end
 
@@ -131,7 +131,7 @@ $(TYPEDSIGNATURES)
 
 A new model with the constraint `label` updated (keywords of `update_constraint!`).
 """
-function update_constraint(ocp::Model, label::Symbol; kw...)
+function update_constraint(ocp::AbstractModel, label::Symbol; kw...)
     return rebuild(pre -> update_constraint!(pre, label; kw...), ocp)
 end
 
@@ -166,7 +166,7 @@ $(TYPEDSIGNATURES)
 A new model with each callback `f` of `ocp` replaced by `w(f)`: `map_functions!` through
 `rebuild`. `ocp` is unchanged.
 """
-map_functions(w, ocp::Model) = rebuild(pre -> map_functions!(w, pre), ocp)
+map_functions(w, ocp::AbstractModel) = rebuild(pre -> map_functions!(w, pre), ocp)
 
 # Labels and kinds may be given as strings, as names and time points are.
 function remove_constraint!(pre::PreModel, label::AbstractString)
@@ -175,13 +175,13 @@ end
 function update_constraint!(pre::PreModel, label::AbstractString; kw...)
     return update_constraint!(pre, Constraints._label(label); kw...)
 end
-function add_constraint(ocp::Model, kind::AbstractString; kw...)
+function add_constraint(ocp::AbstractModel, kind::AbstractString; kw...)
     return add_constraint(ocp, Symbol(kind); kw...)
 end
-function remove_constraint(ocp::Model, label::AbstractString)
+function remove_constraint(ocp::AbstractModel, label::AbstractString)
     return remove_constraint(ocp, Constraints._label(label))
 end
-function update_constraint(ocp::Model, label::AbstractString; kw...)
+function update_constraint(ocp::AbstractModel, label::AbstractString; kw...)
     return update_constraint(ocp, Constraints._label(label); kw...)
 end
 

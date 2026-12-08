@@ -17,7 +17,7 @@ using ..Editing
 using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
-using ..Resolution: _fail, _instant, _time_name
+using ..Resolution: _fail, _instant, _means, _time_name
 using ..Definitions:
     StatementDefinition, record!, time_names, _symbols!, _time_names!, _records
 
@@ -136,23 +136,28 @@ function define(stmts::Vector{Statement})
 end
 
 # what is missing in a block is a statement, not a call
-const MISSING = Dict(
-    "call time!" => "add `t ∈ [t0, tf], time`",
-    "call state!" => "add `x ∈ R^n, state`",
-    "call dynamics!" => "add `ẋ(t) == …`",
-    "call objective!" => "add `… → min`",
-)
+"The statement to add when the call to `setter` is missing, or `nothing`."
+missing_statement(@nospecialize(setter::Val)) = nothing
+missing_statement(::Val{:time!}) = "add `t ∈ [t0, tf], time`"
+missing_statement(::Val{:state!}) = "add `x ∈ R^n, state`"
+missing_statement(::Val{:dynamics!}) = "add `ẋ(t) == …`"
+missing_statement(::Val{:objective!}) = "add `… → min`"
+
 function _in_statements(i::Issue)
-    suggestion = if startswith(i.suggestion, "add pieces with dynamics!")
-        "add `∂(x[i])(t) == …` for each of them"
-    else
-        get(MISSING, i.suggestion, i.suggestion)
+    suggestion = i.suggestion
+    if startswith(suggestion, "add pieces with dynamics!")
+        suggestion = "add `∂(x[i])(t) == …` for each of them"
+    elseif startswith(suggestion, "call ")
+        setter = Symbol(chopprefix(suggestion, "call "))
+        suggestion = something(missing_statement(Val(setter)), suggestion)
     end
     return Issue(i.reason; suggestion, context=i.context)
 end
 
 "A new model, with the statements applied."
-update(ocp::Model, stmts::Vector{Statement}) = rebuild(pre -> apply!(pre, stmts), ocp)
+function update(ocp::AbstractModel, stmts::Vector{Statement})
+    return rebuild(pre -> apply!(pre, stmts), ocp)
+end
 function update(x, stmts::Vector{Statement})
     return throw(
         IncorrectArgument(
@@ -175,7 +180,11 @@ function update!(x, stmts::Vector{Statement})
     return throw(
         IncorrectArgument(
             "`@update!` applies to a pre-model, not to a $(nameof(typeof(x)))";
-            suggestion=x isa Model ? "use `@update`, which returns a new model" : "",
+            suggestion=if x isa AbstractModel
+                "use `@update`, which returns a new model"
+            else
+                ""
+            end,
             context="@update!",
         ),
     )
@@ -186,7 +195,10 @@ end
 # ---------------------------------------------------------------------------------------
 
 # declarations come first: the other statements use their names
-const ORDER = (:remove, :variable, :time, :state, :control)
+const ORDER = (:remove, :variable, :time, :state, :control, :part)
+"The place in `ORDER` of the statements with another role, `nothing` for those that come last."
+order(@nospecialize(role::Val)) = nothing
+_order(s::Statement) = s.role in ORDER ? s.role : order(Val(s.role))
 
 function _where(s::Statement)
     return string("`", statement_text(s.source), "`, ", s.line.file, ":", s.line.line)
@@ -259,7 +271,7 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     end
     failed = length(failures)
     for role in ORDER, s in stmts
-        s.role === role || continue
+        _order(s) === role || continue
         _attempt(() -> _apply!(declared, pre, s, NameTable(pre)), failures, s)
     end
     _check_aliases!(failures, stmts, pre)
@@ -269,8 +281,13 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     given = _names_of_times(pre, stmts)
     tab = NameTable(pre, given)
     for s in stmts
-        (s.role in (:invalid, :alias) || s.role in ORDER) && continue
+        (s.role in (:invalid, :alias) || !isnothing(_order(s))) && continue
         _attempt(() -> _apply!(declared, pre, s, tab), failures, s)
+    end
+    isempty(failures) || _throw(failures)
+    items = Tuple[d.item for (_, d) in declared]
+    for s in stmts
+        _attempt(() -> check_applied(pre.state, pre, s, tab, items), failures, s)
     end
     isempty(failures) || _throw(failures)
     # a definition given with `definition!` no longer holds
@@ -285,6 +302,15 @@ function apply!(pre::PreModel, stmts::Vector{Statement})
     _warn_undefined(declared)
     return pre
 end
+
+"""
+    check_applied(state, pre, s, tab, items)
+
+Throws an error when the statement `s` contradicts what was declared before the block and still
+holds; `items` is what the block declares. It is called once all the statements are applied,
+before they are recorded.
+"""
+check_applied(@nospecialize(state), pre::PreModel, s::Statement, tab, items) = nothing
 
 # the names in the declaration of the time, in this block or in a previous one
 function _names_of_times(pre::PreModel, stmts)
@@ -320,16 +346,20 @@ function _check_aliases!(failures, stmts, pre::PreModel)
             push!(failures, Failure(s, ResolutionFailure(reason, suggestion)))
             continue
         end
-        haskey(tab.names, s.name) || continue
-        what, i = tab.names[s.name]
-        reason = "`$(s.name)` is $(i == 0 ? "" : "a component of ")the $what: an alias cannot have its name"
+        m = lookup(tab, s.name)
+        isnothing(m) && continue
+        what, i = m
+        reason = "`$(s.name)` is $(described(Val(what), i)): an alias cannot have its name"
         suggestion = "an equation is written with `==`; otherwise, rename the alias"
         push!(failures, Failure(s, ResolutionFailure(reason, suggestion)))
     end
     return nothing
 end
 
-_is_state(tab::NameTable, n) = get(tab.names, n, (:none, 0)) == (:state, 0)
+"What a name is, in a message."
+described(::Val{what}, i) where {what} = i == 0 ? "the $what" : "a component of the $what"
+
+_is_state(tab::NameTable, n) = _means(tab, n) == (:state, 0)
 
 function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
     d = apply_statement!(Val(s.role), pre, s, tab)
@@ -342,6 +372,7 @@ function _may_declare(s::Statement)
     e = s.source
     e isa Expr || return false
     e.head === :(=) && e.args[1] isa Symbol && return true      # an alias
+    e.head === :(=) && Syntax._has_role(e) && return true
     e.head in (:(=), :tuple) && return any(a -> _has_membership(a), e.args)
     return _has_membership(e)
 end
@@ -379,7 +410,7 @@ function apply_statement!(::Val{:time}, pre::PreModel, s::Statement, tab::NameTa
 end
 
 function apply_statement!(::Val{:remove}, pre::PreModel, s::Statement, tab::NameTable)
-    what, i = get(tab.names, s.name, (:none, 0))
+    what, i = _means(tab, s.name)
     label = s.name in constraint_labels(pre)
     if label && what !== :none
         _fail(
@@ -393,31 +424,50 @@ function apply_statement!(::Val{:remove}, pre::PreModel, s::Statement, tab::Name
     elseif what === :variable && i == 0
         remove_variable!(pre)
     elseif what !== :none
-        _fail(
-            "`$(s.name)` cannot be removed";
-            suggestion="constraints, the control and the variable can; the others are replaced",
-        )
+        remove_name!(Val(what), pre, s.name, i)
     else
         remove_constraint!(pre, s.name)     # throws, with the known labels
     end
     return nothing
 end
 
+"Remove what the name `n` is, `(what, i)`; by default, it cannot be."
+function remove_name!(@nospecialize(what::Val), pre::PreModel, n::Symbol, i::Int)
+    return _fail(
+        "`$n` cannot be removed";
+        suggestion="$(removable(pre.state)) can; the others are replaced",
+    )
+end
+
+"What can be removed, for the messages. Depends on the type of the state."
+removable(state) = "constraints, the control and the variable"
+
 # --- dynamics --------------------------------------------------------------------------
 
 _is_timed(r::Resolved) = :time in r.uses
+
 _formula(r::Resolved) = r.captured.expr
 
 function _no_endpoint(r::Resolved, what)
     isdisjoint(r.uses, (:initial, :final)) ||
         _fail("$what cannot contain the state at the initial or final time")
+    :interior in r.uses && _fail("$what cannot contain the state at an interior time")
     return nothing
 end
 
 function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::NameTable)
+    return equation!(tab.state, pre, s, tab)
+end
+
+"""
+    equation!(state, pre, s, tab)
+
+Apply an equation, which is the dynamics or a constraint; returns what it declared.
+"""
+function equation!(@nospecialize(state), pre::PreModel, s::Statement, tab::NameTable)
     d = s.derivative
     # `q̇(0) == 0`: a dotted name that is one of the problem is not a derivative
-    if !isnothing(d) && !(d.dotted && haskey(tab.names, s.parts[1].sites[1].name))
+    if !isnothing(d) && !(d.dotted && !isnothing(lookup(tab, s.parts[1].sites[1].name)))
         outside = _is_outside(tab, d.target)
         ref = outside ? nothing : reference(tab, resolve(tab, d.target))
         if !isnothing(ref) && ref.what === :state
@@ -431,7 +481,7 @@ function apply_statement!(::Val{:equation}, pre::PreModel, s::Statement, tab::Na
     end
     if !isnothing(d) &&
         d.dotted &&
-        !haskey(tab.names, d.target.sites[1].name) &&
+        isnothing(lookup(tab, d.target.sites[1].name)) &&
         _is_now(tab, d)
         x = d.target.sites[1].name
         _fail("`$x` is not the state, nor one of its components")
@@ -446,7 +496,7 @@ end
 # `ẋ(t)` with `t` a variable outside the block
 function _is_outside(tab::NameTable, c::Captured)
     return any(c.sites) do s
-        what, _ = get(tab.names, s.name, (:none, 0))
+        what, _ = _means(tab, s.name)
         return what === :state &&
                s.kind in (:call, :member) &&
                _instant(tab, c, s) === :outside
@@ -478,15 +528,15 @@ function _derived_state(tab::NameTable, c)
     e = c.expr
     f = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
     x = if f isa Symbol
-        f in c.undefined && !haskey(tab.names, f) ? Syntax.underived(f) : nothing
+        f in c.undefined && isnothing(lookup(tab, f)) ? Syntax.underived(f) : nothing
     elseif f isa Expr && f.head === Symbol("'") && f !== e
         f.args[1]
     end
     x isa Symbol || return nothing
-    return get(tab.names, x, (:none, 0))[1] === :state ? x : nothing
+    return _means(tab, x)[1] === :state ? x : nothing
 end
 
-_is_now(tab, d::Derivative) = get(tab.names, d.target.sites[1].arg, (:none, 0))[1] === :time
+_is_now(tab, d::Derivative) = _means(tab, d.target.sites[1].arg)[1] === :time
 
 function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
     isnothing(s.label) ||
@@ -537,14 +587,18 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     end
     formulas = Pair{Symbol,Any}[]
     uses, undefined = Set{Symbol}(), Set{Symbol}()
-    g = f0 = nothing
+    kw = Dict{Symbol,Any}()
     if !isnothing(mayer)
         r = resolve(tab, mayer)
+        :interior in r.uses && _fail(
+            "`$(text(mayer.expr))` contains the state at an interior time";
+            suggestion="a cost contains the state at the initial and final times, or in an integral",
+        )
         isdisjoint(r.uses, (:time, :state, :control)) || _fail(
             "`$(text(mayer.expr))` depends on the current time, outside an integral";
             suggestion="write `∫(…)`, or the state at the initial or final time",
         )
-        g = EndpointValue(r, txt)
+        kw[:mayer] = endpoint_cost(tab.state, tab, r, txt)
         push!(formulas, :mayer => _formula(r))
         union!(uses, r.uses)
         union!(undefined, r.undefined)
@@ -552,13 +606,23 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     if !isnothing(lagrange)
         r = resolve(tab, lagrange)
         _no_endpoint(r, "an integral")
-        f0 = PathValue(r, txt)
-        push!(formulas, :lagrange => _formula(r))
+        keyword, f0 = integral_cost(tab.state, tab, r, txt)
+        kw[keyword] = f0
+        push!(formulas, keyword => _formula(r))
         union!(uses, r.uses)
         union!(undefined, r.undefined)
     end
-    objective!(pre, s.name; mayer=g, lagrange=f0, replace=s.replace)
+    objective!(pre, s.name; kw..., replace=s.replace)
     return Declared((:objective,), formulas, uses, undefined)
+end
+
+"The function of the cost made from an expression outside an integral."
+function endpoint_cost(@nospecialize(state), tab::NameTable, r::Resolved, txt)
+    return EndpointValue(r, txt)
+end
+"The function made from an integrand, after the keyword of `objective!` that takes it."
+function integral_cost(@nospecialize(state), tab::NameTable, r::Resolved, txt)
+    return (:lagrange, PathValue(r, txt))
 end
 
 # --- constraints -----------------------------------------------------------------------
@@ -566,7 +630,7 @@ end
 # the constraint `a - b op 0` to write instead of `a op b`
 function _difference(tab::NameTable, a::Resolved, b::Resolved, op)
     uses = union(a.uses, b.uses)
-    isdisjoint(uses, (:initial, :final)) ||
+    isdisjoint(uses, (:initial, :final, :interior)) ||
         isdisjoint(uses, (:time, :state, :control)) ||
         return nothing
     y = b.captured.expr
@@ -652,6 +716,7 @@ const BOXES = (:state, :control, :variable)
 
 function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, lb, ub)
     ref = reference(tab, e)
+    check_constraint(tab.state, s, e, ref)
     n = _shown_length(e, tab)
     for b in (lb, ub)
         (isnothing(n) || isnothing(b)) && continue
@@ -660,7 +725,7 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
             suggestion="give one bound per component",
         )
     end
-    endpoint = !isdisjoint(e.uses, (:initial, :final))
+    endpoint = !isdisjoint(e.uses, (:initial, :final, :interior))
     path = !isdisjoint(e.uses, (:state, :control))
     kind, kw = if !isnothing(ref) && ref.what in BOXES
         ref.what, (; rg=ref.rg, lb, ub)
@@ -669,24 +734,35 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
             "`$(text(e.captured.expr))` mixes the current time with the initial or final time";
             suggestion="write two constraints",
         )
-    elseif path
-        :path, (; f=PathFunction(e, statement_text(s.source)), lb, ub)
-    elseif _is_timed(e)
+    elseif path || !_is_timed(e)
+        nonlinear_constraint!(tab.state, pre, s, tab, e, lb, ub)
+    else
         _fail(
             "`$(text(e.captured.expr))` depends on the time only, not on the state nor on the control";
             suggestion=_hidden(tab, e.captured.expr),
         )
-    else
-        :boundary, (; f=EndpointFunction(e, statement_text(s.source)), lb, ub)
     end
     label = _declare!(pre, s, kind, kw)
     return Declared((:constraint, label), [:f => _formula(e)], e.uses, e.undefined)
 end
 
+"Throws when the expression `e`, the reference `ref` or `nothing`, cannot be constrained by `s`."
+check_constraint(@nospecialize(state), s::Statement, e::Resolved, ref) = nothing
+
+"The kind of a nonlinear constraint on the expression `e`, and the keywords of `constraint!`."
+function nonlinear_constraint!(
+    @nospecialize(state), pre, s::Statement, tab, e::Resolved, lb, ub
+)
+    txt = statement_text(s.source)
+    isdisjoint(e.uses, (:state, :control)) ||
+        return :path, (; f=PathFunction(e, txt), lb, ub)
+    return :boundary, (; f=EndpointFunction(e, txt), lb, ub)
+end
+
 # a local name with the name of a state or of a control: `sum(q(t) for q in 1:2)`
 function _hidden(tab::NameTable, e)
     for n in sort!(collect(_symbols!(Set{Symbol}(), e)))
-        get(tab.names, n, (:none, 0))[1] in (:state, :control) &&
+        _means(tab, n)[1] in (:state, :control) &&
             return "`$n` is a local name here, not the one of the problem: rename it"
     end
     return ""

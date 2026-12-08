@@ -172,7 +172,7 @@ accepted_keywords(::AbstractBoxKind) = (:rg, :lb, :ub)
 accepted_keywords(::AbstractNonlinearKind) = (:f, :lb, :ub, :codim_f)
 
 function _check_keywords(kind, ks, context; label::Bool=true)
-    acc = accepted_keywords(kind)
+    acc = collect(Symbol, accepted_keywords(kind))::Vector{Symbol}
     bad = Symbol[k for k in ks if !(k in acc)]
     isempty(bad) || throw(
         IncorrectArgument(
@@ -507,8 +507,27 @@ function declare(kind::AbstractConstraintKind, pre::PreModel; kw...)
     return _missing_method(:declare, kind)
 end
 
+"""
+    box_refusal(a)
+
+Why the argument `a` cannot have box constraints, as `(reason, suggestion)`, or `nothing`.
+"""
+box_refusal(a) = nothing
+
+"""
+    check_function(kind, f, pre, context)
+
+Throws when `f` cannot be the function of a nonlinear constraint of this kind.
+"""
+check_function(kind, @nospecialize(f), pre, context) = nothing
+
 function declare(kind::AbstractBoxKind, pre::PreModel; rg=nothing, lb=nothing, ub=nothing)
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
+    refusal = box_refusal(argument(pre, box_argument(kind)))
+    if !isnothing(refusal)
+        reason, suggestion = refusal
+        throw(IncorrectArgument(reason; suggestion, context=ctx))
+    end
     n = _argument_dimension(pre, box_argument(kind))
     r = isnothing(rg) ? nothing : _range(rg, n, ctx)
     l, u = check_bounds(lb, ub, ctx)
@@ -532,6 +551,13 @@ function declare(
     codim_f=nothing,
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
+    check_function(kind, f, pre, ctx)
+    l, u = _function_bounds(f, lb, ub, codim_f, ctx)
+    return NonlinearDeclaration(kind, f, l, u)
+end
+
+# the bounds of the values of a function, checked with the function
+function _function_bounds(f, lb, ub, codim_f, ctx)
     isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
     PreModels._check_callback(f, "f", ctx)
     l, u = check_bounds(lb, ub, ctx)
@@ -543,7 +569,7 @@ function declare(
             ),
         )
     end
-    return NonlinearDeclaration(kind, f, l, u)
+    return l, u
 end
 
 # ---------------------------------------------------------------------------------------
@@ -871,6 +897,13 @@ end
 
 function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
     issues = Issue[]
+    refusal = box_refusal(argument(pre, box_argument(kind)))
+    if !isnothing(refusal)
+        ls = join(":" .* string.(first.(decls)), ", ")
+        why, instead = refusal
+        reason, suggestion = "box constraints $ls: $why", "remove them; $instead"
+        return push!(issues, Issue(reason; suggestion, context="constraints"))
+    end
     n = _argument_dimension(pre, box_argument(kind))
     T = _eltype(decls)
     lo, hi, who = Dict{Int,T}(), Dict{Int,T}(), Dict{Int,Vector{Symbol}}()

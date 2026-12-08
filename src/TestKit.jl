@@ -439,27 +439,33 @@ const _NOT_GETTERS = (
     :build, :validate, :rebuild, :add_constraint, :remove_constraint, :update_constraint
 )
 
-function _getter(s::Symbol)
+"The modules that export the getters of a model."
+getter_modules(::AbstractModel) = (parentmodule(@__MODULE__),)
+
+function _getter(ocp::AbstractModel, s::Symbol)
     s === :n_dynamics_parts && return ocp -> length(dynamics_parts(ocp))
-    OCM = parentmodule(@__MODULE__)
-    (_is_api(OCM, s) && !(s in _NOT_GETTERS) && getfield(OCM, s) isa Function) || throw(
-        IncorrectArgument("$s is not a getter of the package"; context="check_getters")
+    for M in getter_modules(ocp)
+        _is_api(M, s) && !(s in _NOT_GETTERS) || continue
+        f = getfield(M, s)
+        f isa Function && return f
+    end
+    return throw(
+        IncorrectArgument("$s is not a getter of this model"; context="check_getters")
     )
-    return getfield(OCM, s)
 end
 
 """
 $(TYPEDSIGNATURES)
 
 Compare the getters of `ocp` with the expected values (a `NamedTuple` keyed by getter
-name: a getter exported by the package, or `n_dynamics_parts` for the number of pieces
+name: a getter exported by the modules of the model, or `n_dynamics_parts` for the number of pieces
 of the dynamics); return the mismatches as a vector of `Issue`.
 """
-function check_getters(ocp::Model, expected::NamedTuple)
+function check_getters(ocp::AbstractModel, expected::NamedTuple)
     issues = Issue[]
     for (g, val) in pairs(expected)
         got = try
-            _getter(g)(ocp)
+            _getter(ocp, g)(ocp)
         catch e
             push!(
                 issues,
@@ -484,7 +490,7 @@ $(TYPEDSIGNATURES)
 Whether reopening and rebuilding `ocp` gives it back: `build(PreModel(ocp)) == ocp`
 (build warnings are silenced).
 """
-function check_round_trip(ocp::Model)
+function check_round_trip(ocp::AbstractModel)
     ocp2 = try
         _quiet(() -> build(PreModel(ocp)))
     catch
@@ -542,16 +548,15 @@ checked). Path shape: `(t, x, u, v, e...)`; endpoint shape: `(x0, xf, v, e...)`,
 `e` are the extension arguments of `ocp`. An extension that defines a new shape adds a
 method.
 """
-sample_arguments(::AbstractShape, ocp::Model) = nothing
-function sample_arguments(::PathShape, ocp::Model)
+sample_arguments(::AbstractShape, ocp::AbstractModel) = nothing
+function sample_arguments(::PathShape, ocp::AbstractModel)
     s = _samples(ocp)
     return (s.t, s.x, s.u, s.v, s.e...)
 end
-function sample_arguments(::EndpointShape, ocp::Model)
+function sample_arguments(::EndpointShape, ocp::AbstractModel)
     s = _samples(ocp)
     return (s.x0, s.xf, s.v, s.e...)
 end
-
 """
     term_callback(term)
 
@@ -582,16 +587,19 @@ function block_callbacks(b::NonlinearBlock)
     )]
 end
 
-function _samples(ocp::Model)
-    n, m, q = state_dimension(ocp), control_dimension(ocp), variable_dimension(ocp)
+"A value of the state; `a` tells apart those at several instants."
+state_sample(ocp::AbstractModel, a) = _sample(state_dimension(ocp), a)
+
+function _samples(ocp::AbstractModel)
+    m, q = control_dimension(ocp), variable_dimension(ocp)
     e = Tuple(_sample(dimension(a)) for a in values(extension_arguments(ocp)))
     return (
         t=0.5,
-        x=_sample(n),
+        x=state_sample(ocp, 0.5),
         u=_sample(m),
         v=_sample(q),
-        x0=_sample(n, 0.25),
-        xf=_sample(n, 0.75),
+        x0=state_sample(ocp, 0.25),
+        xf=state_sample(ocp, 0.75),
         e=e,
     )
 end
@@ -622,7 +630,7 @@ Every cost term and every constraint block is visited, through the hooks `term_c
 `block_callbacks` and `sample_arguments`; a term, a block or a shape that has no method
 is reported as not checked, rather than skipped silently.
 """
-function check_conventions(ocp::Model)
+function check_conventions(ocp::AbstractModel)
     issues = Issue[]
     path = try
         sample_arguments(PathShape(), ocp)
@@ -636,14 +644,7 @@ function check_conventions(ocp::Model)
         )
         return issues
     end
-    n = state_dimension(ocp)
-    _try_inplace(issues, "dynamics", dynamics(ocp), n, path...)
-    parts = dynamics_parts(ocp)
-    if length(parts) > 1   # a single piece is the dynamics itself, checked above
-        for (rg, f!) in parts
-            _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), path...)
-        end
-    end
+    check_dynamics!(issues, ocp, path)
     for (i, term) in enumerate(terms(objective(ocp)))
         what = _term_name(term, i)
         fs = _hook(issues, "term_callback of the $what", () -> term_callback(term))
@@ -678,6 +679,18 @@ function check_conventions(ocp::Model)
         end
     end
     return issues
+end
+
+"Check the functions of the dynamics, called with the arguments `path`."
+function check_dynamics!(issues, ocp::AbstractModel, path)
+    _try_inplace(issues, "dynamics", dynamics(ocp), state_dimension(ocp), path...)
+    parts = dynamics_parts(ocp)
+    if length(parts) > 1   # a single piece is the dynamics itself, checked above
+        for (rg, f!) in parts
+            _try_inplace(issues, "dynamics piece on rows $rg", f!, length(rg), path...)
+        end
+    end
+    return nothing
 end
 
 # A hook of an extension that throws is reported, and the term or block is skipped.

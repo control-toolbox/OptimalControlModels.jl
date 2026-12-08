@@ -10,12 +10,15 @@ using ..Basics
 import ..Basics: is_autonomous, has_control, has_variable, has_parameter
 using ..Basics: reads_time, obsolete_reason
 using ..Arguments
+using ..Arguments: is_complex
 using ..Times
 using ..Dynamics
 import ..Dynamics: dynamics_parts
 using ..Objective
+using ..Objective: term_issues
 import ..Objective: criterion
 using ..PreModels
+using ..PreModels: part_issues
 import ..PreModels: PreModel, argument
 import ..Arguments: parameter_dependence
 using ..Constraints
@@ -66,7 +69,9 @@ export REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 """
 $(TYPEDEF)
 
-Abstract type of the models of optimal control problems.
+Abstract type of the models of optimal control problems. The getters and the editing functions
+apply to its subtypes, which have the fields of a `Model` (except `dynamics_parts`, for which
+they have a method) and add methods to `freeze`, `own_parts` and the traits.
 """
 abstract type AbstractModel end
 
@@ -160,8 +165,11 @@ function _callbacks(@nospecialize(o::ObjectiveFunction))
 end
 _callbacks(@nospecialize(d::BoxDeclaration)) = Callback[]
 function _callbacks(@nospecialize(d::NonlinearDeclaration))
-    return Callback[Callback(d.f, !(d.kind isa BoundaryConstraint), false)]
+    return Callback[Callback(d.f, _has_time(d.kind), false)]
 end
+# whether the functions of a kind can have the time as an argument
+_has_time(::AbstractConstraintKind) = true
+_has_time(::BoundaryConstraint) = false
 function _callbacks(pre::PreModel)
     out = _callbacks(pre.dynamics)
     append!(out, _callbacks(pre.objective))
@@ -174,7 +182,9 @@ end
 # What the callbacks say of the time dependence, and whether they all say something.
 function _known_time_dependence(pre::PreModel)
     known = Any[reads_time(c.f) for c in _callbacks(pre) if c.path]
-    complete = !isempty(known) && !any(isnothing, known)
+    # a dynamics without any function does not depend on the time
+    some = !isempty(known) || !isnothing(pre.dynamics)
+    complete = some && !any(isnothing, known)
     return (any(k -> k === true, known) ? NonAutonomous() : Autonomous()), complete
 end
 
@@ -195,6 +205,27 @@ const _REQUIRED = (
     (:time_dependence, "time_dependence!"),
 )
 
+"The name of the setter of the dynamics, for this state."
+dynamics_setter(state) = "dynamics!"
+
+# the same, with the setter of the dynamics that fits the state
+function _required(pre::PreModel)
+    setter = dynamics_setter(pre.state)
+    return map(r -> first(r) === :dynamics ? (:dynamics, setter) : r, _REQUIRED)
+end
+
+"""
+    state_issues(state, pre, autonomous)
+
+Inconsistencies between the state and the dynamics, a vector of `Issue`; `autonomous` says
+whether the problem is. The fallback is that of a real state.
+"""
+function state_issues(state::AbstractArgument, pre::PreModel, autonomous::Bool)
+    d = pre.dynamics
+    return isnothing(d) ? Issue[] : dynamics_issues(d, dimension(state))
+end
+state_issues(::Nothing, pre::PreModel, autonomous::Bool) = Issue[]
+
 """
 $(TYPEDSIGNATURES)
 
@@ -203,7 +234,7 @@ succeed). Runs the checks of `build` without building.
 """
 function validate(pre::PreModel)
     issues = Issue[]
-    for (w, setter) in _REQUIRED
+    for (w, setter) in _required(pre)
         w === :time_dependence && !isnothing(time_dependence(pre)) && continue
         is_declared(pre, w) && continue
         suggestion = "call $setter"
@@ -212,10 +243,16 @@ function validate(pre::PreModel)
         end
         push!(issues, Issue("$w is not declared"; suggestion, context="build"))
     end
-    st, dy, tm, va = pre.state, pre.dynamics, pre.times, pre.variable
-    if !isnothing(st) && !isnothing(dy)
-        append!(issues, dynamics_issues(dy, dimension(st)))
+    st, ob, tm, va = pre.state, pre.objective, pre.times, pre.variable
+    if !isnothing(st)
+        for p in values(pre.parts)
+            append!(issues, part_issues(p, st))
+        end
+        for t in (isnothing(ob) ? () : ob.terms)
+            append!(issues, term_issues(t, st))
+        end
     end
+    append!(issues, state_issues(st, pre, time_dependence(pre) === Autonomous()))
     if !isnothing(tm)
         q = isnothing(va) ? 0 : dimension(va)
         p0, pf = initial_point(tm), final_point(tm)
@@ -308,22 +345,31 @@ function build(pre::PreModel; warn::Bool=true)
     else
         NoParameter
     end
-    # validate succeeded: the required parts are declared
-    n = dimension(pre.state::StateArgument)
-    dyn_decl = copy(pre.dynamics::AbstractDynamics)
     def = current_definition(pre.definition, pre)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
-    TI, S, C, V, DY = typeof(pre.times),
-    typeof(pre.state), typeof(pre.control), typeof(pre.variable),
-    typeof(dyn_decl)
-    dyn = assemble_dynamics(dyn_decl, n)
-    D = typeof(dyn)
-    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(def)
+    # validate succeeded: the required parts are declared
+    return freeze(pre.state::AbstractArgument, pre, (TD, CD, VD, PD), ext, blocks, def)
+end
+
+"""
+    freeze(state, pre, traits, extensions, blocks, definition)
+
+The model of a pre-model that `validate` accepts. The type of the state gives that of the
+model.
+"""
+function freeze(state::StateArgument, pre, (TD, CD, VD, PD), ext, blocks, def)
+    dyn_decl = copy(pre.dynamics::AbstractDynamics)
+    dyn = assemble_dynamics(dyn_decl, dimension(state))
+    TI, S, C, V = typeof(pre.times),
+    typeof(state), typeof(pre.control),
+    typeof(pre.variable)
+    DY, D, O = typeof(dyn_decl), typeof(dyn), typeof(pre.objective)
+    CS, DEF = typeof(blocks), typeof(def)
     return Model{TD,CD,VD,PD,TI,S,C,V,DY,D,O,CS,DEF,typeof(ext)}(
         pre.time,
         pre.times,
-        pre.state,
+        state,
         pre.control,
         pre.variable,
         ext,
@@ -366,7 +412,7 @@ function _merges(b::BoxBlock)
         (c, ls) in zip(component_indices(b), row_labels(b)) if length(ls) > 1
     ]
 end
-_merges(ocp::Model) = [m for b in values(ocp.constraints) for m in _merges(b)]
+_merges(ocp::AbstractModel) = [m for b in values(ocp.constraints) for m in _merges(b)]
 
 """
 $(TYPEDSIGNATURES)
@@ -374,7 +420,7 @@ $(TYPEDSIGNATURES)
 Reopen a model: a pre-model holding its declarations, so that
 `build(PreModel(ocp)) == ocp`.
 """
-function PreModel(ocp::Model)
+function PreModel(ocp::AbstractModel)
     pre = PreModel()
     pre.times = ocp.times
     pre.time = ocp.time
@@ -389,8 +435,20 @@ function PreModel(ocp::Model)
     pre.definition = ocp.definition
     # when it was inferred, it is inferred again after the next edit
     pre.time_dependence = ocp.declared_time_dependence
+    foreach(((k, p),) -> pre.parts[k] = copy(p), pairs(own_parts(ocp)))
     return pre
 end
+
+"""
+    own_parts(ocp)
+
+The parts of the pre-model (`AbstractPart`) that a model of this type holds, a `NamedTuple` by
+key.
+"""
+own_parts(::Model) = (;)
+
+"What is compared, with the fields of a `Model`, to say that two models of a type are equal."
+compared_parts(ocp::AbstractModel) = own_parts(ocp)
 
 function _same_declarations(a::OrderedDict, b::OrderedDict)
     collect(keys(a)) == collect(keys(b)) || return false
@@ -401,8 +459,9 @@ end
 Two models are equal when their declarations are equal; functions are compared by
 identity.
 """
-function Base.:(==)(a::Model, b::Model)
-    return time_dependence(a) == time_dependence(b) &&
+function Base.:(==)(a::AbstractModel, b::AbstractModel)
+    return nameof(typeof(a)) === nameof(typeof(b)) &&
+           time_dependence(a) == time_dependence(b) &&
            a.time.name == b.time.name &&
            a.times == b.times &&
            a.state == b.state &&
@@ -412,11 +471,12 @@ function Base.:(==)(a::Model, b::Model)
            a.dynamics_declaration == b.dynamics_declaration &&
            a.objective == b.objective &&
            _same_declarations(a.constraint_declarations, b.constraint_declarations) &&
-           a.definition == b.definition
+           a.definition == b.definition &&
+           isequal(compared_parts(a), compared_parts(b))
 end
 
-function Base.hash(m::Model, h::UInt)
-    h = hash(:Model, h)
+function Base.hash(m::AbstractModel, h::UInt)
+    h = hash(compared_parts(m), hash(nameof(typeof(m)), h))
     for x in (
         time_dependence(m),
         m.time.name,
@@ -455,7 +515,7 @@ control_dependence(::Type{<:Model{TD,CD}}) where {TD,CD} = CD()
 variable_dependence(::Type{<:Model{TD,CD,VD}}) where {TD,CD,VD} = VD()
 parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
 
-const _ModelOrType = Union{Model,Type{<:Model}}
+const _ModelOrType = Union{AbstractModel,Type{<:AbstractModel}}
 is_autonomous(m::_ModelOrType) = is_autonomous(time_dependence(m))
 has_control(m::_ModelOrType) = has_control(control_dependence(m))
 has_variable(m::_ModelOrType) = has_variable(variable_dependence(m))
@@ -469,7 +529,7 @@ has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
 The arguments of path-shape callbacks, in order: `(time, state, control, variable)`,
 `nothing` for an absent one, then the extension arguments, in order of declaration.
 """
-function arguments(ocp::Model)
+function arguments(ocp::AbstractModel)
     return (ocp.time, ocp.state, ocp.control, ocp.variable, values(ocp.extensions)...)
 end
 
@@ -479,7 +539,7 @@ $(TYPEDSIGNATURES)
 The argument `key` (`:time`, `:state`, `:control`, `:variable`, or the key of an extension
 argument), or `nothing` when absent.
 """
-@inline function argument(ocp::Model, key::Symbol)
+@inline function argument(ocp::AbstractModel, key::Symbol)
     key === :time && return ocp.time
     key === :state && return ocp.state
     key === :control && return ocp.control
@@ -488,23 +548,23 @@ argument), or `nothing` when absent.
 end
 
 "The extension arguments, a `NamedTuple` by key, in order of declaration."
-extension_arguments(ocp::Model) = ocp.extensions
+extension_arguments(ocp::AbstractModel) = ocp.extensions
 
 "Name of the time."
-time_name(ocp::Model) = name(ocp.time)
+time_name(ocp::AbstractModel) = name(ocp.time)
 "State argument."
-state(ocp::Model) = ocp.state
+state(ocp::AbstractModel) = ocp.state
 "Control argument, or `nothing`."
-control(ocp::Model) = ocp.control
+control(ocp::AbstractModel) = ocp.control
 "Variable argument, or `nothing`."
-variable(ocp::Model) = ocp.variable
+variable(ocp::AbstractModel) = ocp.variable
 
 "Dimension ``n`` of the state."
-state_dimension(ocp::Model) = dimension(ocp.state)
+state_dimension(ocp::AbstractModel) = dimension(ocp.state)
 "Name of the state."
-state_name(ocp::Model) = name(ocp.state)
+state_name(ocp::AbstractModel) = name(ocp.state)
 "Component names of the state."
-state_components(ocp::Model) = collect(components(ocp.state))
+state_components(ocp::AbstractModel) = collect(components(ocp.state))
 
 _dim(::Nothing) = 0
 _dim(a::AbstractArgument) = dimension(a)
@@ -514,24 +574,24 @@ _comps(::Nothing) = String[]
 _comps(a::AbstractArgument) = collect(components(a))
 
 "Dimension ``m`` of the control (`0` when absent)."
-control_dimension(ocp::Model) = _dim(ocp.control)
+control_dimension(ocp::AbstractModel) = _dim(ocp.control)
 "Name of the control (`\"\"` when absent)."
-control_name(ocp::Model) = _name(ocp.control)
+control_name(ocp::AbstractModel) = _name(ocp.control)
 "Component names of the control (`String[]` when absent)."
-control_components(ocp::Model) = _comps(ocp.control)
+control_components(ocp::AbstractModel) = _comps(ocp.control)
 "Dimension ``q`` of the variable (`0` when absent)."
-variable_dimension(ocp::Model) = _dim(ocp.variable)
+variable_dimension(ocp::AbstractModel) = _dim(ocp.variable)
 "Name of the variable (`\"\"` when absent)."
-variable_name(ocp::Model) = _name(ocp.variable)
+variable_name(ocp::AbstractModel) = _name(ocp.variable)
 "Component names of the variable (`String[]` when absent)."
-variable_components(ocp::Model) = _comps(ocp.variable)
+variable_components(ocp::AbstractModel) = _comps(ocp.variable)
 
 # ---------------------------------------------------------------------------------------
 # Times
 # ---------------------------------------------------------------------------------------
 
 "Time-point registry."
-times(ocp::Model) = ocp.times
+times(ocp::AbstractModel) = ocp.times
 
 function _fixed_value(p::FixedTime, which)
     return p.value
@@ -553,8 +613,8 @@ end
 Initial time: its value when fixed; with the variable value `v`, its value whether
 fixed or free.
 """
-initial_time(ocp::Model) = _fixed_value(initial_point(ocp.times), "initial")
-function initial_time(ocp::Model, v)
+initial_time(ocp::AbstractModel) = _fixed_value(initial_point(ocp.times), "initial")
+function initial_time(ocp::AbstractModel, v)
     return (p=initial_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
 end
 
@@ -565,13 +625,15 @@ end
 Final time: its value when fixed; with the variable value `v`, its value whether fixed
 or free.
 """
-final_time(ocp::Model) = _fixed_value(final_point(ocp.times), "final")
-final_time(ocp::Model, v) = (p=final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
+final_time(ocp::AbstractModel) = _fixed_value(final_point(ocp.times), "final")
+function final_time(ocp::AbstractModel, v)
+    return (p=final_point(ocp.times); time_value(p, _check_v(ocp, p, v)))
+end
 
 # The value of the variable: of length q, a scalar only when q = 1 (spec § Callback
 # conventions). It is read, so checked, only for a free time.
-@inline _check_v(ocp::Model, p, v) = v
-@inline function _check_v(ocp::Model, ::FreeTime, v::Real)
+@inline _check_v(ocp::AbstractModel, p, v) = v
+@inline function _check_v(ocp::AbstractModel, ::FreeTime, v::Real)
     variable_dimension(ocp) ≤ 1 || throw(
         IncorrectArgument(
             "scalar value given for a variable of dimension $(variable_dimension(ocp))";
@@ -581,7 +643,7 @@ final_time(ocp::Model, v) = (p=final_point(ocp.times); time_value(p, _check_v(oc
     )
     return v
 end
-@inline function _check_v(ocp::Model, ::FreeTime, v::AbstractVector)
+@inline function _check_v(ocp::AbstractModel, ::FreeTime, v::AbstractVector)
     length(v) == variable_dimension(ocp) || throw(
         IncorrectArgument(
             "vector of length $(length(v)) given for a variable of dimension $(variable_dimension(ocp))";
@@ -593,7 +655,7 @@ end
 end
 
 "All time points, a tuple: initial and final first, then the interior ones."
-function time_points(ocp::Model)
+function time_points(ocp::AbstractModel)
     return (initial_point(ocp.times), final_point(ocp.times), interior_points(ocp.times)...)
 end
 
@@ -603,7 +665,7 @@ $(TYPEDSIGNATURES)
 The time point named `name` (`"t0"`, `"tf"`, or an interior point). With a constant
 symbol, the result is inferred.
 """
-@inline function time_point(ocp::Model, name::Union{String,Symbol})
+@inline function time_point(ocp::AbstractModel, name::Union{String,Symbol})
     p = find_point(ocp.times, Symbol(name))
     isnothing(p) && _no_time_point(name)
     return p
@@ -617,41 +679,40 @@ end
 )
 
 "Name of the initial time point."
-initial_time_name(ocp::Model) = name(initial_point(ocp.times))
+initial_time_name(ocp::AbstractModel) = name(initial_point(ocp.times))
 "Name of the final time point."
-final_time_name(ocp::Model) = name(final_point(ocp.times))
+final_time_name(ocp::AbstractModel) = name(final_point(ocp.times))
 "Whether the initial time is fixed."
-has_fixed_initial_time(ocp::Model) = is_fixed(initial_point(ocp.times))
+has_fixed_initial_time(ocp::AbstractModel) = is_fixed(initial_point(ocp.times))
 "Whether the initial time is free."
-has_free_initial_time(ocp::Model) = is_free(initial_point(ocp.times))
+has_free_initial_time(ocp::AbstractModel) = is_free(initial_point(ocp.times))
 "Whether the final time is fixed."
-has_fixed_final_time(ocp::Model) = is_fixed(final_point(ocp.times))
+has_fixed_final_time(ocp::AbstractModel) = is_fixed(final_point(ocp.times))
 "Whether the final time is free."
-has_free_final_time(ocp::Model) = is_free(final_point(ocp.times))
+has_free_final_time(ocp::AbstractModel) = is_free(final_point(ocp.times))
 "Index in the variable of a free initial time."
-initial_time_index(ocp::Model) = time_index(initial_point(ocp.times))
+initial_time_index(ocp::AbstractModel) = time_index(initial_point(ocp.times))
 "Index in the variable of a free final time."
-final_time_index(ocp::Model) = time_index(final_point(ocp.times))
+final_time_index(ocp::AbstractModel) = time_index(final_point(ocp.times))
 
 # ---------------------------------------------------------------------------------------
 # Dynamics and objective
 # ---------------------------------------------------------------------------------------
 
 "The in-place dynamics `f!(dx, t, x, u, v)` on `1:n`, assembled from its pieces."
-dynamics(ocp::Model) = ocp.dynamics
+dynamics(ocp::AbstractModel) = ocp.dynamics
 "The declared dynamics (a form: `FullDynamics`, `PartialDynamics`, …), as given to `dynamics!`."
-dynamics_declaration(ocp::Model) = ocp.dynamics_declaration
+dynamics_declaration(ocp::AbstractModel) = ocp.dynamics_declaration
 "The pieces of the dynamics, as a vector of `rg => f!` pairs (`[1:n => f!]` for full dynamics)."
 dynamics_parts(ocp::Model) = dynamics_parts(ocp.dynamics_declaration, state_dimension(ocp))
-
 "The objective."
-objective(ocp::Model) = ocp.objective
+objective(ocp::AbstractModel) = ocp.objective
 "The criterion, `:min` or `:max`."
-criterion(ocp::Model) = criterion(ocp.objective)
+criterion(ocp::AbstractModel) = criterion(ocp.objective)
 "Whether the cost has a Mayer term."
-has_mayer_cost(ocp::Model) = has_term(ocp.objective, MayerTerm)
+has_mayer_cost(ocp::AbstractModel) = has_term(ocp.objective, MayerTerm)
 "Whether the cost has a Lagrange term."
-has_lagrange_cost(ocp::Model) = has_term(ocp.objective, LagrangeTerm)
+has_lagrange_cost(ocp::AbstractModel) = has_term(ocp.objective, LagrangeTerm)
 
 _term_or_throw(t, what) = t
 function _term_or_throw(::Nothing, what)
@@ -665,20 +726,22 @@ function _term_or_throw(::Nothing, what)
 end
 
 "The Mayer cost `g(x0, xf, v)`."
-mayer(ocp::Model) = _term_or_throw(find_term(ocp.objective, MayerTerm), "Mayer").g
+mayer(ocp::AbstractModel) = _term_or_throw(find_term(ocp.objective, MayerTerm), "Mayer").g
 "The Lagrange integrand `f0(t, x, u, v)`."
-lagrange(ocp::Model) = _term_or_throw(find_term(ocp.objective, LagrangeTerm), "Lagrange").f0
+function lagrange(ocp::AbstractModel)
+    return _term_or_throw(find_term(ocp.objective, LagrangeTerm), "Lagrange").f0
+end
 
 # ---------------------------------------------------------------------------------------
 # Constraints
 # ---------------------------------------------------------------------------------------
 
 "The `NamedTuple` of constraint blocks, keyed by kind."
-constraints(ocp::Model) = ocp.constraints
+constraints(ocp::AbstractModel) = ocp.constraints
 "The kinds of constraints present."
-constraint_kinds(ocp::Model) = keys(ocp.constraints)
+constraint_kinds(ocp::AbstractModel) = keys(ocp.constraints)
 "Whether constraints of kind `kind` are present."
-has_constraints(ocp::Model, kind::Symbol) = haskey(ocp.constraints, kind)
+has_constraints(ocp::AbstractModel, kind::Symbol) = haskey(ocp.constraints, kind)
 
 "Constraint kinds of the reference API, as symbols."
 const REFERENCE_KINDS = (:state, :control, :variable, :path, :boundary)
@@ -732,7 +795,7 @@ has `dim_*` equal to 0. A consumer therefore checks a model before reading it, w
 `check_supported`, which throws, or with this function.
 """
 function unsupported_members(
-    ocp::Model;
+    ocp::AbstractModel;
     kinds=REFERENCE_KINDS,
     terms=REFERENCE_TERMS,
     dynamics=REFERENCE_DYNAMICS,
@@ -779,7 +842,7 @@ check_supported(ocp; kinds=(OptimalControlModels.REFERENCE_KINDS..., :interior))
 ```
 """
 function check_supported(
-    ocp::Model;
+    ocp::AbstractModel;
     kinds=REFERENCE_KINDS,
     terms=REFERENCE_TERMS,
     dynamics=REFERENCE_DYNAMICS,
@@ -804,7 +867,7 @@ $(TYPEDSIGNATURES)
 
 The block of kind `kind`; an empty block of dimension 0 when the kind is absent.
 """
-@inline function constraint_block(ocp::Model, kind::Symbol)
+@inline function constraint_block(ocp::AbstractModel, kind::Symbol)
     return if haskey(ocp.constraints, kind)
         getfield(ocp.constraints, kind)
     else
@@ -816,7 +879,7 @@ end
 @inline _empty_block(v::Val) = empty_block(constraint_kind(v))
 
 "Dimension of the constraints of kind `kind` (0 when absent)."
-@inline dim_constraints(ocp::Model, kind::Symbol) =
+@inline dim_constraints(ocp::AbstractModel, kind::Symbol) =
     _dim_constraints(ocp.constraints, Val(kind))
 
 # The kinds present `K` and the kind `k` are type parameters: the test folds at compile
@@ -835,7 +898,7 @@ $(TYPEDSIGNATURES)
 
 The declaration of the constraint `label`: its kind, bounds, and `f` or `rg`.
 """
-function constraint(ocp::Model, label::Symbol)
+function constraint(ocp::AbstractModel, label::Symbol)
     return copy(_declaration(ocp.constraint_declarations, label, "constraint"))
 end
 
@@ -851,7 +914,7 @@ function _declaration(ds, label::Symbol, context)
 end
 
 # The block that holds the constraint `label`, and the rows of the label in this block.
-function _block_rows(ocp::Model, label::Symbol, context)
+function _block_rows(ocp::AbstractModel, label::Symbol, context)
     d = _declaration(ocp.constraint_declarations, label, context)
     b = constraint_block(ocp, kind_symbol(declaration_kind(d)))
     return b, rows(b, label)
@@ -863,7 +926,7 @@ $(TYPEDSIGNATURES)
 Where the constraint `label` is, `(kind, indices)`: for a box, the components bounded, in
 the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
 """
-function constraint_rows(ocp::Model, label::Symbol)
+function constraint_rows(ocp::AbstractModel, label::Symbol)
     b, r = _block_rows(ocp, label, "constraint_rows")
     kind = kind_symbol(block_kind(b))::Symbol
     # a copy, of a type known to the compiler whatever the type of the block
@@ -877,7 +940,7 @@ The bounds `(lb, ub)` of the constraint `label` in the model, two vectors. For a
 are the bounds after the intersection with the other boxes on the same components; the
 bounds as declared are those of `constraint(ocp, label)`.
 """
-function constraint_bounds(ocp::Model, label::Symbol)
+function constraint_bounds(ocp::AbstractModel, label::Symbol)
     b, r = _block_rows(ocp, label, "constraint_bounds")
     return (lower_bounds(b)[r], upper_bounds(b)[r])
 end
@@ -895,19 +958,24 @@ The callbacks write in a vector whose number type is that of the arguments, prom
 floating-point type: with data of a higher precision inside a callback, pass arguments of
 this precision.
 """
-function constraint_function(ocp::Model, label::Symbol)
+function constraint_function(ocp::AbstractModel, label::Symbol)
     d = _declaration(ocp.constraint_declarations, label, "constraint_function")
     return constraint_function(declaration_kind(d), d, ocp)
 end
 
 # f!(val, args...), in place, as a function of args that returns val, of length D (in the
 # type: a scalar or a vector)
-struct _Value{D,F} <: Function
+# The value is real: with a complex state (C), the number type is the real one of the arguments.
+struct _Value{D,C,F} <: Function
     f!::F
 end
+function _value(f!::F, d, ocp) where {F}
+    return _Value{dimension(d),is_complex(ocp.state),F}(f!)
+end
 
-function (c::_Value{D})(args::Vararg{Any,N}) where {D,N}
-    val = Vector{float(promote_type(map(_number_type, args)...))}(undef, D)
+function (c::_Value{D,C})(args::Vararg{Any,N}) where {D,C,N}
+    T = float(promote_type(map(_number_type, args)...))
+    val = Vector{C ? real(T) : T}(undef, D)
     c.f!(val, args...)
     return D == 1 ? val[1] : val
 end
@@ -935,12 +1003,12 @@ made out of place. A kind of an extension whose declarations have no field `f` a
 method.
 """
 function constraint_function(
-    kind::AbstractConstraintKind, d::AbstractConstraintDeclaration, ocp::Model
+    kind::AbstractConstraintKind, d::AbstractConstraintDeclaration, ocp::AbstractModel
 )
     hasproperty(d, :f) || Constraints._missing_method(:constraint_function, kind)
-    return _Value{dimension(d),typeof(d.f)}(d.f)
+    return _value(d.f, d, ocp)
 end
-function constraint_function(kind::AbstractBoxKind, d::BoxDeclaration, ocp::Model)
+function constraint_function(kind::AbstractBoxKind, d::BoxDeclaration, ocp::AbstractModel)
     what = box_argument(kind)
     a = argument(ocp, what)
     rg = constraint_range(d, dimension(a))
@@ -960,7 +1028,7 @@ $(TYPEDSIGNATURES)
 Whether the label of the constraint `label` was given by default (`constraint!` without
 `label`), and not by the user. Two models that differ only by this are equal.
 """
-function has_default_label(ocp::Model, label::Symbol)
+function has_default_label(ocp::AbstractModel, label::Symbol)
     _declaration(ocp.constraint_declarations, label, "has_default_label")
     return label in ocp.default_labels
 end
@@ -970,7 +1038,7 @@ function has_default_label(pre::PreModel, label::Symbol)
 end
 
 "All constraint labels, in declaration order."
-constraint_labels(ocp::Model) = collect(keys(ocp.constraint_declarations))
+constraint_labels(ocp::AbstractModel) = collect(keys(ocp.constraint_declarations))
 
 for (f, k) in (
     (:path_constraints_nl, :path),
@@ -982,9 +1050,9 @@ for (f, k) in (
     dimf = Symbol(:dim_, f)
     @eval begin
         "The block of `:$($(QuoteNode(k)))` constraints (empty when absent)."
-        $f(ocp::Model) = constraint_block(ocp, $(QuoteNode(k)))
+        $f(ocp::AbstractModel) = constraint_block(ocp, $(QuoteNode(k)))
         "The dimension of the `:$($(QuoteNode(k)))` constraints (0 when absent)."
-        $dimf(ocp::Model) = dim_constraints(ocp, $(QuoteNode(k)))
+        $dimf(ocp::AbstractModel) = dim_constraints(ocp, $(QuoteNode(k)))
     end
 end
 
@@ -996,7 +1064,7 @@ for f in (
     :constraint_function,
     :has_default_label,
 )
-    @eval $f(ocp::Model, label::AbstractString) = $f(ocp, Constraints._label(label))
+    @eval $f(ocp::AbstractModel, label::AbstractString) = $f(ocp, Constraints._label(label))
 end
 function has_default_label(pre::PreModel, l::AbstractString)
     return has_default_label(pre, Constraints._label(l))
@@ -1007,9 +1075,9 @@ end
 # ---------------------------------------------------------------------------------------
 
 "The abstract definition."
-definition(ocp::Model) = copy(ocp.definition)
+definition(ocp::AbstractModel) = copy(ocp.definition)
 "Whether the model has an abstract definition."
-has_abstract_definition(ocp::Model) = !(ocp.definition isa EmptyDefinition)
+has_abstract_definition(ocp::AbstractModel) = !(ocp.definition isa EmptyDefinition)
 
 """
     expression(ocp)
@@ -1021,7 +1089,7 @@ expression.
 """
 expression(::AbstractDefinition) = nothing
 expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
-expression(ocp::Model) = expression(ocp.definition)
+expression(ocp::AbstractModel) = expression(ocp.definition)
 expression(pre::PreModel) = expression(definition(pre))
 
 # ---------------------------------------------------------------------------------------
