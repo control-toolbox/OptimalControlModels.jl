@@ -1216,6 +1216,21 @@ end
     end
     @test points(r) == ["t₁", "t₂", "t₃"] && values(r) == [0.3, 0.6, 0.9]
     @test OCM.has_complete_definition(r)
+    # a constraint that changes its kind goes to the end
+    p = @update q (abs2(ψ₂(t)) ≤ 0.5, c, replace)
+    r = @update p begin
+        abs2(ψ₂(0.9)) ≤ 0.4, c, replace
+        abs2(ψ₂(0.6)) ≤ 0.4, d, replace
+    end
+    @test constraint_labels(r) == [:d, :c]
+    @test points(r) == ["t₁", "t₂"] && values(r) == [0.6, 0.9]
+    @test [constraint(r, l).time for l in (:d, :c)] == ["t₁", "t₂"]
+    @test OCM.has_complete_definition(r)
+    # the type of the interval changes the values of the times
+    pre = PreModel(q)
+    time!(pre; t0=0.0f0, tf=1.0f0, replace=true)
+    @update! pre (c, remove)
+    @test [OCM.name(p) for p in OCM.interior_points(pre.times)] == ["t₂"]
     # declared again with a setter: a time of the user
     pre = PreModel(q)
     remove_constraint!(pre, :c)
@@ -1223,6 +1238,16 @@ end
     time_point!(pre, "t₁"; t=0.3)
     @update! pre (v₁ ≤ 3, w)
     @test "t₁" in [OCM.name(p) for p in OCM.interior_points(pre.times)]
+end
+
+@testset "a local name that is also that of the state" begin
+    q₀, M3, fs = [1, 0], [1 0 0; 0 1 0; 0 0 1], [k -> [1.0, 0, 0]]
+    q = @qubit C² (v₂ + sum(expectation(ψ(1), M3) for ψ in fs) ≤ 2, c)
+    r = [0.0]
+    OCM.block_function(constraint_block(q, :static))(r, [0.0, 3.0])
+    @test r ≈ [4]
+    e = [1, 0, 0, 0]
+    @test says(() -> @pair((2expectation(ψ, M3))(1) → min), "the operator is 3 × 3")
 end
 
 end # module

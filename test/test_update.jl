@@ -489,4 +489,29 @@ end
     )
 end
 
+@testset "the interior times of the user stay" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 1, c
+        ẋ(t) == u(t)
+        ∫(u(t)^2) → min
+    end
+    pre = PreModel(ocp)
+    time_point!(pre, "late"; t=0.6)
+    time_point!(pre, "early"; t=0.3)
+    a, b = 0.0f0, 1.0f0
+    @update! pre t ∈ [$a, $b], time, replace
+    points = OptimalControlModels.interior_points(pre.times)
+    @test [OptimalControlModels.name(p) for p in points] == ["late", "early"]
+    # the records are in the order of the block
+    r = @update ocp begin
+        ẋ(t) == 2u(t), replace
+        ∫(2u(t)^2) → min, replace
+        x(0) == 2, c, replace
+    end
+    @test items(r)[(end - 2):end] == [(:dynamics,), (:objective,), (:constraint, :c)]
+end
+
 end # module

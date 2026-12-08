@@ -55,14 +55,15 @@ import ..Abstract:
     described,
     endpoint_cost,
     equation!,
-    used_times,
     integral_cost,
     missing_statement,
     nonlinear_constraint!,
     order,
     removable,
     remove_name!,
-    takes_time
+    rename_times!,
+    takes_time,
+    used_times
 
 # ---------------------------------------------------------------------------------------
 # Declarations
@@ -176,6 +177,14 @@ function used_times(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set
     return String[
         d.time for (l, d) in pre.constraints if d isa PointDeclaration && !(l in replaced)
     ]
+end
+
+function rename_times!(@nospecialize(a::QuantumState), pre::PreModel, names)
+    for (l, d) in collect(pre.constraints)
+        (d isa PointDeclaration && haskey(names, d.time)) || continue
+        pre.constraints[l] = QuantumConstraints.with_time(d, names[d.time])
+    end
+    return nothing
 end
 
 # --- equations -------------------------------------------------------------------------

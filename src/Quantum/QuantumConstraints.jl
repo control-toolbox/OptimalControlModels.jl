@@ -173,6 +173,10 @@ struct PointDeclaration{F,T<:Real,E<:Union{Nothing,Array{Complex{T}}}} <:
     equals::E
 end
 
+function with_time(d::PointDeclaration, time::String)
+    return PointDeclaration(d.kind, time, d.f, d.lb, d.ub, d.equals)
+end
+
 # a function replaces a target, and the reverse
 function updated_keywords(d::PointDeclaration, new)
     (isnothing(d.equals) ? :equals : :f) in new && return (; time=d.time)

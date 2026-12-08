@@ -772,9 +772,7 @@ function prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
         isempty(names) && is_defined(x.expr) || return nothing
         F = Expectation(_call(x.value, x.expr))
         # a matrix can also be for a part of the state, or for a constant
-        e = x.state
-        whole = e isa Expr && e.head === :call && e.args[1] === Symbol(name(a))
-        reason = whole ? operator_reason(F, a) : nothing
+        reason = x.state === Symbol(name(a)) ? operator_reason(F, a) : nothing
         isnothing(reason) || _fail("`$(text(x.expr))`: $reason")
         return F
     end
@@ -813,7 +811,7 @@ function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symb
     return (m.scale * m.unit) * (m.operator::LocalOperator)
 end
 
-# the size of a matrix is checked by `prepare`
+# the size of a matrix is checked by `prepare` for the whole state, and by each call otherwise
 function prepared_reason(F::Expectation, a::QuantumState)
     return F.operator isa LocalOperator ? operator_reason(F, a) : nothing
 end

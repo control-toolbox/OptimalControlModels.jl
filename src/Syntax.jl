@@ -880,7 +880,7 @@ function _read_argument(c::Capture, f, args, bound)
     (n isa Symbol && !(n in bound) && length(args) > 1) || return nothing
     a = args[end]
     isdisjoint(setdiff(free_names(a), c.interpolated), bound) || return nothing
-    return read_argument(Val(n), c.reader, f, args)
+    return read_argument(Val(n), c.reader, f, args, bound)
 end
 # `x`, then the sites of the argument, for the case where its value is not prepared
 function _prepared_call(visit, c::Capture, f, args, bound, x)
@@ -1061,12 +1061,12 @@ or `nothing`. It is in the field `call` of the `Captured`.
 read_call(@nospecialize(f::Val), e, c::Capture, functions, show) = nothing
 
 """
-    read_argument(::Val{f}, r, g, args)
+    read_argument(::Val{f}, r, g, args, bound)
 
-What can be read in the last of the arguments `args` of a call to the function named `f`, written `g`, in any
-formula, or `nothing`. `Resolution.prepare` then gives the value of the argument.
+What can be read in the last of the arguments `args` of a call to the function named `f`, written
+`g`, in any formula, or `nothing`; `bound` are the local names. `Resolution.prepare` then gives the value of the argument.
 """
-read_argument(@nospecialize(f::Val), r, g, args) = nothing
+read_argument(@nospecialize(f::Val), r, g, args, bound) = nothing
 
 """
     read_equation(::Val{op}, r, written, x, label, replace)

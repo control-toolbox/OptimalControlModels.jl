@@ -68,8 +68,8 @@ $(TYPEDFIELDS)
 struct StatementDefinition <: AbstractDefinition
     "one record per statement"
     records::Vector{StatementRecord}
-    "the interior times that the statements declared by using them"
-    times::Vector{AbstractTimePoint}
+    "names of the interior times that the statements declared by using them"
+    times::Vector{String}
 end
 
 _copy(e) = e
@@ -180,11 +180,11 @@ end
 _records(d::AbstractDefinition) = StatementRecord[]
 _records(d::StatementDefinition) = d.records
 
-"The interior times that the statements declared by using them."
-statement_times(d::AbstractDefinition) = AbstractTimePoint[]
+"The names of the interior times that the statements declared by using them."
+statement_times(d::AbstractDefinition) = String[]
 statement_times(d::StatementDefinition) = d.times
 function without_time(d::StatementDefinition, nm::String)
-    return StatementDefinition(d.records, filter(p -> Times.name(p) != nm, d.times))
+    return StatementDefinition(d.records, filter(!=(nm), d.times))
 end
 function record_times!(pre::PreModel, times)
     d = pre.definition

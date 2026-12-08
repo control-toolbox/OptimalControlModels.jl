@@ -168,6 +168,15 @@ constant symbol, the result is inferred (the points are type parameters).
     return haskey(r.interior, s) ? getfield(r.interior, s) : nothing
 end
 
+# other names for the interior points that are keys of `names`, which are fixed
+function _renamed(r::TimeRegistry, names)
+    points = map(values(r.interior)) do p
+        return haskey(names, p.name) ? FixedTime(names[p.name], p.value) : p
+    end
+    keys = Tuple(Symbol(p.name) for p in points)
+    return TimeRegistry(r.initial, r.final, NamedTuple{keys}(points))
+end
+
 # the interior points called `names` first, in this order, then the others
 function _ordered(r::TimeRegistry, names)
     ks = collect(keys(r.interior))
