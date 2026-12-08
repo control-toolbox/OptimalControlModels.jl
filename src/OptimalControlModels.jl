@@ -28,6 +28,7 @@ include("Definitions.jl")
 include("Abstract.jl")
 include("Display.jl")
 include("TestKit.jl")
+include("Quantum/Quantum.jl")
 include("Workload.jl")
 
 using .Basics
@@ -128,6 +129,7 @@ export definition, has_abstract_definition, expression
 export unsupported_members, check_supported
 
 # Developer API: public, not exported
+@compat public Quantum
 @compat public Basics, Arguments, Times
 @compat public map_functions, map_functions!
 @compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS

@@ -1,0 +1,929 @@
+module TestQuantumAbstract
+
+using OptimalControlModels
+using OptimalControlModels.Quantum
+using LinearAlgebra: LinearAlgebra, diagm, kron, norm
+using Test
+const OCM = OptimalControlModels
+
+allocs(f::F, args::Vararg{Any,N}) where {F,N} = (f(args...); @allocated f(args...))
+
+function thrown(f)
+    return try
+        f()
+        nothing
+    catch e
+        e
+    end
+end
+issues(e::ParsingError) = e.issues
+issues(e) = [e]
+squeezed(s) = replace(s, " " => "")
+# whether one error is thrown, whose reason and suggestion contain these texts, spaces aside
+function says(f, texts...)
+    e = thrown(f)
+    (e isa OCMException && length(issues(e)) == 1) || return false
+    i = only(issues(e))
+    all_text = squeezed(string(i.reason, " ", i.suggestion))
+    return all(t -> occursin(squeezed(t), all_text), texts)
+end
+
+function coefs(qu, args...)
+    return (
+        a=zeros(length(hamiltonian_terms(qu))); hamiltonian_coefficients(qu)(a, args...); a
+    )
+end
+
+# the same terms, the coefficients being compared at a point
+function same_terms(p, q, args...)
+    a, b = hamiltonian_terms(p), hamiltonian_terms(q)
+    return length(a) == length(b) &&
+           all(
+               x.sites == y.sites && x.matrix ≈ y.matrix && x.uses == y.uses for
+               (x, y) in zip(a, b)
+           ) &&
+           coefs(p, args...) ≈ coefs(q, args...)
+end
+value(qu, label, args...) = vcat(constraint_function(qu, label)(args...))
+
+const ω, A, B, Ω, T = 0.3, 1.2, 0.4, 1.0, 4.0
+const CNOT = [1 0 0 0; 0 1 0 0; 0 0 0 1; 0 0 1 0]
+
+@testset "the example of the page, in both forms" begin
+    qu = @def begin
+        t ∈ [0, T], time
+        U ∈ L(C² ⊗ C²), state
+        u ∈ R², control
+        (X, Y, Z) = spin_matrices, operators
+        H = ω * Z₂ + A * Z₁ * Z₂ + B * Z₁ * X₂ + u₁(t) * X₁ + u₂(t) * Y₁
+        U(0) == I
+        U̇(t) == -im * H * U(t)
+        u₁(t)^2 + u₂(t)^2 ≤ Ω^2, disk
+        gate_infidelity(U(T), CNOT) → min
+    end
+    X, Y, Z = spin_matrices(2)
+    pre = PreModel()
+    time!(pre; t0=0, tf=T)
+    quantum_state!(pre, [2, 2], :propagator, "U")
+    control!(pre, 2)
+    initial_state!(pre, LinearAlgebra.I)
+    hamiltonian_term!(pre, 2, Z, ω)
+    hamiltonian_term!(pre, (1, 2), kron(Z, Z), A)
+    hamiltonian_term!(pre, (1, 2), kron(Z, X), B)
+    hamiltonian_term!(pre, 1, X, (t, u, v) -> u[1]; uses=:control, label=:drive_x)
+    hamiltonian_term!(pre, 1, Y, (t, u, v) -> u[2]; uses=:control, label=:drive_y)
+    constraint!(
+        pre, :input; f=(c, t, u, v) -> (c[1]=u[1]^2 + u[2]^2; nothing), ub=Ω^2, label=:disk
+    )
+    objective!(pre, :min; mayer=GateInfidelity(CNOT))
+    time_dependence!(pre; autonomous=true)
+    qf = build(pre)
+    u = [0.3, 0.7]
+    @test qu isa quModel && is_autonomous(qu)
+    @test same_terms(qu, qf, 0.0, u, nothing)
+    @test objective(qu) == objective(qf)
+    @test state(qu) == state(qf) && initial_state(qu) == initial_state(qf)
+    @test OCM.declaration_kind(constraint(qu, :disk)) == OCM.Quantum.InputConstraint()
+    @test value(qu, :disk, 0.0, u, nothing) == value(qf, :disk, 0.0, u, nothing)
+    @test count(is_drift, hamiltonian_terms(qu)) == 3
+    @test allocs(hamiltonian_coefficients(qu), zeros(5), 0.0, u, nothing) == 0
+    q = initial_state(qu)
+    @test allocs(dynamics(qu), similar(q), 0.0, q, u, nothing) == 0
+    @test build(PreModel(qu)) == qu
+    @test collect(keys(operators(qu))) == [:X, :Y, :Z]
+end
+
+@testset "state transfer, in both forms" begin
+    e, φ = basis_state([2, 2], (0, 0)), basis_state([2, 2], (1, 1))
+    qu = @def begin
+        t ∈ [0, T], time
+        ψ ∈ C^[2, 2], state
+        u ∈ R², control
+        (X, Y, Z) = spin_matrices, operators
+        ψ(0) == e
+        ψ̇(t) == -im * (A * Z₁ * Z₂ + u₁(t) * X₁ + u₂(t) * X₂) * ψ(t)
+        ψ(T) == φ, target
+        ∫(u₁(t)^2 + u₂(t)^2) → min
+    end
+    X, Y, Z = spin_matrices(2)
+    pre = PreModel()
+    time!(pre; t0=0, tf=T)
+    quantum_state!(pre, [2, 2], :state, "ψ")
+    control!(pre, 2)
+    initial_state!(pre, e)
+    hamiltonian_term!(pre, (1, 2), kron(Z, Z), A)
+    hamiltonian_term!(pre, 1, X, (t, u, v) -> u[1]; uses=:control)
+    hamiltonian_term!(pre, 2, X, (t, u, v) -> u[2]; uses=:control)
+    constraint!(pre, :point; equals=φ, label=:target)
+    objective!(pre, :min; input=(t, u, v) -> u[1]^2 + u[2]^2)
+    time_dependence!(pre; autonomous=true)
+    qf = build(pre)
+    @test same_terms(qu, qf, 0.0, [0.3, 0.7], nothing)
+    @test constraint(qu, :target) == constraint(qf, :target)
+    @test has_input_cost(qu) && !has_lagrange_cost(qu) && !has_mayer_cost(qu)
+    @test input_cost(qu)(0.0, [1.0, 2.0], nothing) == 5
+    @test initial_state(qu) == e
+end
+
+@testset "sets" begin
+    d, p = [3, 2], 3
+    function declared(f)
+        pre = PreModel()
+        f(pre)
+        return site_dimensions(pre), state_shape(pre), state_count(pre)
+    end
+    @test declared(p -> @update! p U ∈ L(C² ⊗ C^3), state) == ([2, 3], :propagator, 6)
+    @test declared(p -> @update! p U ∈ L(ℂ²), state) == ([2], :propagator, 2)
+    @test declared(p -> @update! p ψ ∈ C³ ⊗ C² ⊗ C², state) == ([3, 2, 2], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C^d, state) == ([3, 2], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C^fill(2, p), state) == ([2, 2, 2], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C^p, state) == ([3], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C^4, state) == ([4], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C² ⊗ C^d, state) == ([2, 3, 2], :state, 1)
+    @test declared(q -> @update! q ψ ∈ C, state) == ([1], :state, 1)
+    @test declared(q -> @update! q Q ∈ (C³ ⊗ C³)^4, state) == ([3, 3], :states, 4)
+    @test declared(q -> @update! q Q ∈ (C²)^1, state) == ([2], :states, 1)
+    @test declared(q -> @update! q Q ∈ (C^d)^p, state) == ([3, 2], :states, 3)
+    pre = PreModel()
+    @update! pre ψ = (a, b) ∈ C², state
+    @test components(pre.state) == ["a", "b"]
+    @test says(() -> @update!(pre, (ψ ∈ C³, state)), "already declared", "replace")
+    @update! pre ψ ∈ C³, state, replace
+    @test site_dimensions(pre) == [3]
+    @test says(() -> @update!(PreModel(), (u ∈ C², control)), "the control is real")
+    @test says(
+        () -> @update!(PreModel(), (ψ ∈ C² ⊗ R², state)), "not understood", "C² ⊗ C²"
+    )
+    @test says(() -> @update!(PreModel(), (ψ ∈ C^1.5, state)), "1.5")
+    @test says(() -> @update!(PreModel(), U=((a, b) ∈ L(C²), state)), "entries of a matrix")
+end
+
+# a problem on these sites, with the Hamiltonian of the statements
+macro terms(dims, h)
+    w = occursin("W[", string(h)) ? :(W = (M, operator)) : :(W = 0)
+    return esc(quote
+        @def begin
+            v ∈ R², variable
+            t ∈ [0, 1], time
+            U ∈ L(C^$dims), state
+            u ∈ R³, control
+            (X, Y, Z) = spin_matrices, operators
+            a = ladder_matrix, operator
+            $w
+            U̇(t) == -im * $h * U(t)
+            ∫(u₁(t)^2) → min
+        end
+    end)
+end
+const M = kron(spin_matrices(2)[3], spin_matrices(2)[1])
+const uᵗ, vᵗ = [0.3, 0.7, -0.2], [0.9, 0.4]
+full(qu) = hamiltonian_matrix(qu, 0.5, uᵗ, vᵗ)
+
+@testset "Hamiltonians" begin
+    X, Y, Z = spin_matrices(2)
+    a = ladder_matrix(2)
+    E = [1 0; 0 1]
+    J, K, p = 0.6, [0.1, 0.2, 0.3], 3
+    on1(P) = kron(P, E)
+    on2(P) = kron(E, P)
+    number(qu) = length(hamiltonian_terms(qu))
+    # names of the sites
+    q = @terms [2, 2] (J * Z₁ * X₂ + J * Z1 * X2 + J * Z[1] * X[2] + J * X[2] * Z[1])
+    @test number(q) == 4 && full(q) ≈ 4J * kron(Z, X)
+    @test all(
+        h -> h == hamiltonian_terms(q)[1].matrix, [h.matrix for h in hamiltonian_terms(q)]
+    )
+    # one term for each summand and set of sites
+    @test number(@terms [2, 2] (J * X₁ * X₂ + J * Y₁ * Y₂)) == 2
+    @test number(@terms [2, 2] (J * (X₁ * X₂ + Y₁ * Y₂))) == 1
+    q = @terms [2, 2] (J * (X₁ + Y₂))
+    @test [h.sites for h in hamiltonian_terms(q)] == [[1], [2]] && full(q) ≈ J * (on1(X) + on2(Y))
+    # signs and nested sums
+    q = @terms [2, 2] (-J * X₁ - (J * Y₁ - Z₂) + (-(X₂ + J * Y₂)))
+    @test number(q) == 5
+    @test full(q) ≈ -J * on1(X) - J * on1(Y) + on2(Z) - on2(X) - J * on2(Y)
+    @test full(@terms [2, 2] (-X₁ * X₂)) ≈ -kron(X, X)
+    # parentheses with the control are expanded
+    q = @terms [2, 2] ((u₁(t) * X₁ + u₂(t) * Y₁) * Z₂)
+    @test number(q) == 2 && full(q) ≈ 0.3kron(X, Z) + 0.7kron(Y, Z)
+    q = @terms [2, 2] ((1 + u₁(t) * X₁) * Z₂)
+    @test number(q) == 2 && full(q) ≈ on2(Z) + 0.3kron(X, Z)
+    # the order on one site is kept
+    @test full(@terms [2] (im * (X₁ * Y₁ - Y₁ * X₁))) ≈ -Z
+    @test full(@terms [3] (Z₁^2 + (X₁ + Y₁)^2)) ≈
+        (S=spin_matrices(3); S[3]^2 + (S[1] + S[2])^2)
+    # sizes: a spin 1 and a spin 1/2; a matrix on two sites, in both orders
+    S = spin_matrices(3)
+    @test full(@terms [3, 2, 2] (Z₁ * Z₂)) ≈ kron(S[3], Z, E)
+    @test full(@terms [2, 2] W[1, 2]) ≈ kron(Z, X)
+    @test full(@terms [2, 2] W[2, 1]) ≈ kron(X, Z)
+    # real factors
+    q = @terms [2] (J * cos(2t) * u₁(t) / (2J + v₂) * X₁)
+    @test full(q) ≈ J * cos(1.0) * 0.3 / (2J + 0.4) * X
+    @test only(hamiltonian_terms(q)).uses == Set([:time, :control, :variable])
+    @test !is_autonomous(q)
+    q = @terms [2] ((v₁ + u[2](t)) * Z₁ + v[2] * X₁ + K[2] * Y₁ + (v₁^2 - v₂) * X₁)
+    @test number(q) == 4 && full(q) ≈ 1.6Z + 0.4X + 0.2Y + (0.81 - 0.4) * X
+    @test map(is_drift, hamiltonian_terms(q)) == [false, true, true, true]
+    @test is_autonomous(q)
+    # constants: complex ones are in the matrix
+    q = @terms [2] (u₁(t) * im * (a₁' - a₁) / 2)
+    @test full(q) ≈ 0.3im * (a' - a) / 2
+    @test hamiltonian_terms(q)[1].matrix ≈ im * (a' - a)
+    @test full(@terms [2] (2X₁ * (1 + 0im))) ≈ 2X
+    # a multiple of the identity
+    @test full(@terms [2, 2] (J * (1 - Z₁) / 2)) ≈ J * (one(zeros(4, 4)) - on1(Z)) / 2
+    # Hermitian sums of constant summands
+    q = @terms [2, 2] (J * a₁' * a₂ + u₁(t) * X₁ + J * a₁ * a₂')
+    @test number(q) == 2 && full(q) ≈ J * (kron(a', a) + kron(a, a')) + 0.3on1(X)
+    @test hamiltonian_terms(q)[1].coefficient == J
+    q = @terms [2] (2a₁ + X₁ + a₁' + a₁')
+    @test number(q) == 1 && full(q) ≈ 2a + 2a' + X
+    @test full(@terms [2, 2] (a₁'a₂ + (a₁'a₂)')) ≈ kron(a', a) + kron(a, a')
+end
+
+@testset "sums" begin
+    X, Y, Z = spin_matrices(2)
+    p, J, bonds = 3, [0.1 0.2 0.3; 0.4 0.5 0.6; 0.7 0.8 0.9], [(1, 2), (3, 1)]
+    at(P, k) = kron((i == k ? P : [1 0; 0 1] for i in 1:p)...)
+    d = fill(2, p)
+    q = @terms d (∑(Z[b] * Z[b + 1] for b in 1:(p - 1)) + sum(u[b](t) * X[b] for b in 1:p))
+    @test [h.sites for h in hamiltonian_terms(q)] == [[1, 2], [2, 3], [1], [2], [3]]
+    @test full(q) ≈
+        sum(at(Z, b) * at(Z, b + 1) for b in 1:2) + sum(uᵗ[b] * at(X, b) for b in 1:3)
+    @test length(hamiltonian_coefficients(q).groups) == 2           # one type for the controls
+    @test allocs(hamiltonian_coefficients(q), zeros(5), 0.0, uᵗ, vᵗ) == 0
+    H = sum(J[b, c] * at(Z, b) * at(Z, c) for b in 1:p for c in (b + 1):p)
+    @test full(@terms d ∑(J[b, c] * Z[b] * Z[c] for b in 1:p for c in (b + 1):p)) ≈ H
+    @test full(@terms d ∑(J[b, c] * Z[b] * Z[c] for b in 1:p, c in 1:p if b < c)) ≈ H
+    @test full(@terms d ∑(∑(J[b, c] * Z[b] * Z[c] for c in (b + 1):p) for b in 1:p)) ≈ H
+    q = @terms d ∑(u₂(t) * (X[b] * X[c] + Y[b] * Y[c]) for (b, c) in bonds)
+    @test full(q) ≈ 0.7sum(at(X, b) * at(X, c) + at(Y, b) * at(Y, c) for (b, c) in bonds)
+    @test [h.sites for h in hamiltonian_terms(q)] == [[1, 2], [1, 3]]
+    # a sum as a factor, with and without operators
+    @test full(@terms d (u₁(t) * ∑(X[b] for b in 1:p))) ≈ 0.3sum(at(X, b) for b in 1:p)
+    @test full(@terms d (∑(v[b] * u[b](t) for b in 1:2) * X₁)) ≈ (0.27 + 0.28) * at(X, 1)
+    # an empty sum adds nothing
+    @test length(hamiltonian_terms(@terms d (X₁ + ∑(Z[b] for b in 1:0)))) == 1
+    @test length(hamiltonian_terms(@terms d (X₁ + 2∑(Z[b] for b in 1:0)))) == 1
+    # sites above 9
+    n = 12
+    q = @def begin
+        t ∈ [0, 1], time
+        ψ ∈ C^fill(2, n), state
+        Z = (d -> spin_matrices(d)[3]), operator
+        ψ(0) == basis_state(fill(2, n), zeros(Int, n))
+        ψ̇(t) == -im * (Z₁₂ + Z11 * Z₂) * ψ(t)
+        abs2(ψ₄₀₉₆(1)) → max
+    end
+    @test [h.sites for h in hamiltonian_terms(q)] == [[12], [2, 11]]
+end
+
+@testset "values read when the block is run" begin
+    g = Ref(2.0)
+    c(x) = g[] * x
+    q = @terms [2] (g[] * X₁ + c(1.0) * Y₁ + c(u₁(t)) * Z₁)
+    @test coefs(q, 0.0, uᵗ, vᵗ) ≈ [2, 2, 0.6]
+    g[] = 10.0
+    @test coefs(q, 0.0, uᵗ, vᵗ) ≈ [2, 2, 3]
+    Z₂ = 5.0                        # the names of the problem win, `$` gives the others
+    @test coefs((@terms [2, 2] ($Z₂ * Z₂)), 0.0, uᵗ, vᵗ) == [5]
+end
+
+@testset "forms of the equation" begin
+    function dyn(f)
+        pre = PreModel()
+        @update! pre begin
+            t ∈ [0, 1], time
+            ψ ∈ C², state
+            u ∈ R, control
+            (X, Y, Z) = spin_matrices, operators
+        end
+        f(pre)
+        return hamiltonian_terms(pre)
+    end
+    ref = dyn(p -> @update! p ψ̇(t) == -im * X₁ * ψ(t))
+    @test length(ref) == 1
+    @test dyn(p -> @update! p im * ψ̇(t) == X₁ * ψ(t)) == ref
+    @test dyn(p -> @update! p 1im * ∂(ψ)(t) == X₁ * ψ(t)) == ref
+    @test dyn(p -> @update! p ∂(ψ)(t) == -im * X₁ * ψ(t)) == ref
+    @test dyn(p -> @update! p ψ̇(t) == -1im * X₁ * ψ(t)) == ref
+    @test dyn(p -> @update! p ψ̇(t) == -im * 2 * X₁ * ψ(t))[1].coefficient == 2
+    write = "ψ̇(t) == -im * H * ψ(t)"
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == X₁ * ψ(t)), "`-im`", "is missing", write)
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == u(t) * X₁ * ψ(t)), "`-im`", "is missing")
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == im * X₁ * ψ(t)), "`-im`", "is missing")
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -im * ψ(t)), "Hamiltonian is missing")
+    @test says(
+        () -> dyn(p -> @update! p ψ̇(t) == -im * X₁ * ψ(t) - im * Y₁ * ψ(t)),
+        "not a sum",
+        "-im * (H₀ + H₁) * ψ(t)",
+    )
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -im * X₁ * ψ(0)), "last factor")
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == [1, 2]), "not that of the Schrödinger")
+    @test says(() -> dyn(p -> @update! p ψ̇(0) == -im * X₁ * ψ(t)), "left-hand side")
+    @test says(() -> dyn(p -> @update! p ψ̇₁(t) == -im * X₁ * ψ(t)), "whole state")
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -im * X₁ * ψ(t), eq), "label")
+    @test says(() -> dyn(p -> @update! p 2ψ̇(t) == X₁ * ψ(t)), "is not `im`")
+    # a real factor next to `im`
+    ħ = 2.0
+    c = "put the real factor in the Hamiltonian"
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -im / ħ * X₁ * ψ(t)), "not `-im`", c)
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -2im * X₁ * ψ(t)), "not `-im`", c)
+    @test says(() -> dyn(p -> @update! p ψ̇(t) == -2π * im * X₁ * ψ(t)), "not `-im`", c)
+    @test says(() -> dyn(p -> @update! p im * ħ * ψ̇(t) == X₁ * ψ(t)), "is not `im`")
+    @test dyn(p -> @update! p ψ̇(t) == -im * (X₁ / ħ) * ψ(t))[1].coefficient == 0.5
+    @test says(
+        () -> dyn(p -> @update! p begin
+            H = X₁ + u(t) * Y₁
+            ψ̇(t) == -im * H(t) * ψ(t)
+        end),
+        "an alias and an operator are written without argument",
+    )
+    # replace
+    ts = dyn() do p
+        @update! p ψ̇(t) == -im * (X₁ + u(t) * Y₁) * ψ(t)
+        @test says(
+            () -> @update!(p, ψ̇(t) == -im * Z₁ * ψ(t)), "already declared", "replace"
+        )
+        @update! p ψ̇(t) == -im * Z₁ * ψ(t), replace
+    end
+    @test length(ts) == 1 && ts[1].matrix == spin_matrices(2)[3]
+    # a real problem keeps its meaning
+    m = 2.0
+    real_one = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        x(0) == 1
+        ẋ(t) == -m * 3 * x(t)
+        x(1) → min
+    end
+    r = [0.0]
+    dynamics(real_one)(r, 0.0, 1.0, nothing, nothing)
+    @test real_one isa Model && r == [-6]
+    @test says(() -> @def(
+        begin
+            t ∈ [0, 1], time
+            x ∈ R, state
+            im * ∂(x)(t) == 2 * x(t)
+            x(1) → min
+        end
+    ), "the state is real")
+end
+
+@testset "initial value" begin
+    e = [1, 1im] / sqrt(2)
+    function start(f, matrix=false)
+        pre = PreModel()
+        @update! pre t ∈ [0, 1], time
+        matrix ? (@update! pre ψ ∈ L(C²), state) : (@update! pre ψ ∈ C², state)
+        f(pre)
+        return initial_state(pre)
+    end
+    @test start(p -> @update! p ψ(0) == e) == e
+    @test start(p -> @update! p e == ψ(0)) == e
+    @test start(p -> @update! p ψ(0) == [0, 1]) == [0, 1]
+    @test start(p -> @update!(p, ψ(0) == I), true) == [1 0; 0 1]
+    I = [0 1; 1 0]                          # a value of the user
+    @test start(p -> @update!(p, ψ(0) == I), true) == [1 0; 0 1]
+    @test start(p -> @update!(p, ψ(0) == $I), true) == I
+    @test says(() -> start(p -> @update! p ψ₁(0) == 1), "as a whole", "ψ(0.0) == e")
+    @test says(() -> start(p -> @update! p ψ(0) == e, start), "label")
+    @test says(() -> start(p -> @update! p ψ(0) == 2e), "norm")
+    @test start() do p
+        @update! p ψ(0) == e
+        @test says(() -> @update!(p, ψ(0) == [1, 0]), "already declared", "replace")
+        @update! p ψ(0) == [1, 0], replace
+    end == [1, 0]
+end
+
+const P₁ = [1 0; 0 0]
+# a problem on one qubit, with a statement more, and a cost
+macro qubit(set, stmts, cost=:(v₁ → min))
+    return esc(quote
+        @def begin
+            v = (τ, v₂) ∈ R², variable
+            t ∈ [0, 5], time
+            ψ ∈ $set, state
+            u ∈ R², control
+            (X, Y, Z) = spin_matrices, operators
+            ψ(0) == q₀
+            ψ̇(t) == -im * (u₁(t) * X₁) * ψ(t)
+            $stmts
+            $(cost isa Symbol ? :(τ → min) : cost)
+        end
+    end)
+end
+
+@testset "costs" begin
+    q₀, φ = [1, 0], [0, 1]
+    qf, u, v = [0.6, 0.8im], [0.3, 0.7], [1.0, 2.0]
+    q = @qubit C² (v₂ ≥ 0) (transfer_infidelity(ψ(5), φ) → min)
+    @test mayer(q) == TransferInfidelity(φ)
+    q = @qubit C² (v₂ ≥ 0) (
+        gate_infidelity(ψ(5), φ; phase=:fixed) + ∫(expectation(ψ(t), P₁)) → min
+    )
+    @test mayer(q) == GateInfidelity(φ; phase=:fixed) && lagrange(q) == Expectation(P₁)
+    phase = :fixed
+    q = @qubit C² (v₂ ≥ 0) (OCM.Quantum.gate_infidelity(ψ(5), φ; phase) → min)
+    @test mayer(q) == GateInfidelity(φ; phase=:fixed)
+    # functions: a factor, another instant, a target that depends on the variable
+    q = @qubit C² (v₂ ≥ 0) (2expectation(ψ(5), P₁) + τ → min)
+    @test !(mayer(q) isa OCM.Quantum.AbstractFunctional) &&
+        mayer(q)(q₀, qf, v) ≈ 2 * 0.36 + 1
+    q = @qubit C² (v₂ ≥ 0) (expectation(ψ(0), P₁) → min)
+    @test mayer(q)(q₀, qf, v) ≈ 1
+    q = @qubit C² (v₂ ≥ 0) (expectation(ψ(5), v₂ * P₁) → min)
+    @test mayer(q)(q₀, qf, v) ≈ 0.72
+    # a function of the user with this name
+    q = let expectation = (q, P) -> 7.0
+        @qubit C² (v₂ ≥ 0) (expectation(ψ(5), P₁) → min)
+    end
+    @test mayer(q)(q₀, qf, v) == 7
+    # integrals
+    q = @qubit C² (v₂ ≥ 0) (∫(u₁(t)^2) + 2∫(u₂(t)) → min)
+    @test !has_lagrange_cost(q) && input_cost(q)(0.0, u, v) ≈ 0.09 + 1.4
+    q = @qubit C² (v₂ ≥ 0) (∫(u₁(t)^2) + ∫(abs2(ψ₂(t))) → min)
+    @test !has_input_cost(q) && lagrange(q)(0.0, qf, u, v) ≈ 0.09 + 0.64
+    # complex values
+    q = @qubit C² (v₂ ≥ 0) (ψ(5)' * P₁ * ψ(5) → min)
+    @test_throws IncorrectArgument mayer(q)(q₀, qf, v)
+    q = @qubit C² (v₂ ≥ 0) (real(ψ(5)' * P₁ * ψ(5)) → min)
+    @test mayer(q)(q₀, qf, v) ≈ 0.36
+    @test says(() -> @qubit(C², v₂ ≥ 0, (abs2(ψ₁(2)) → min)), "interior time")
+end
+
+@testset "constraints" begin
+    q₀, φ = [1, 0], [0, 1]
+    q1, u, v = [0.6, 0.8im], [0.3, 0.7], [1.0, 2.0]
+    kind(qu, l) = OCM.kind_symbol(OCM.declaration_kind(constraint(qu, l)))
+    q = @qubit C² begin
+        transfer_infidelity(ψ(5), φ) ≤ 0.01, final
+        expectation(ψ(2), P₁) ≤ 0.1, interior
+        abs2(ψ₁(2)) + v₂ ≤ 9, again
+        abs2(ψ₂(τ)) ≤ 0.2, free
+        u₁(t)^2 + u₂(t)^2 ≤ 1, input
+        τ^2 + v₂ ≤ 1, static
+        expectation(ψ(t), P₁) ≤ 0.3, path
+        abs2(ψ1(t)) + u₁(t) ≤ 0.1, entry
+        abs2(ψ(0)' * ψ(5)) ≥ 0.9, boundary
+        -1 ≤ u₁(t) ≤ 1, box
+        0 ≤ τ ≤ 5, vbox
+    end
+    @test [kind(q, l) for l in (:final, :interior, :again, :free)] == fill(:point, 4)
+    @test [kind(q, l) for l in (:input, :static, :path, :entry, :boundary, :box, :vbox)] == [:input, :static, :path, :path, :boundary, :control, :variable]
+    @test constraint(q, :final).f == TransferInfidelity(φ) &&
+        constraint(q, :final).time == "tf"
+    @test constraint(q, :interior).f == Expectation(P₁)
+    @test constraint(q, :interior).time == constraint(q, :again).time == "t₁"
+    @test constraint(q, :free).time == "τ"
+    @test length(OCM.interior_points(times(q))) == 2
+    @test value(q, :again, q1, v) ≈ [2.36] && value(q, :free, q1, v) ≈ [0.64]
+    @test value(q, :static, v) == [3] && value(q, :input, 0.0, u, v) ≈ [0.58]
+    @test value(q, :entry, 0.0, q1, u, v) ≈ [0.66]
+    @test value(q, :boundary, q₀, q1, v) ≈ [0.36]
+    # targets
+    q = @qubit C² begin
+        ψ(5) == φ, whole
+        ψ₁(5) == 0, first
+        ψ[1:2](2) == [0, im], interior
+        ψ(5)[2] == 1, second
+        ψ[end](5) == 1, last
+        ψ₁(t) == 0, always
+    end
+    @test constraint(q, :whole).equals == φ && constraint(q, :interior).equals == [0, im]
+    @test constraint(q, :interior).time == "t₁"
+    @test constraint(q, :first).f.rg == 1:1
+    @test constraint(q, :second) == constraint(q, :last)
+    @test kind(q, :always) === :path && value(q, :always, 0.0, q1, u, v) == [0.6, 0]
+    always! = block_function(constraint_block(q, :path))
+    @test allocs(always!, zeros(2), 0.0, q1, u, v) == 0
+    # entries of a matrix
+    q₀ = [1 0; 0 1]
+    q = @qubit L(C²) begin
+        ψ(5) == [0 1; 1 0], whole
+        ψ[1, 2](5) == im, entry
+        ψ[:, 1](5) == [0, 1], column
+        ψ(5)[end, 1] == 1, corner
+        abs2(ψ[2, end](t)) ≤ 0.5, path
+        abs2.(ψ[:, 1](5)) ≤ [1, 1], both
+    end
+    U = [0.6 0.8im; 0.8im 0.6]
+    @test constraint(q, :entry).f.rg == (1:1, 2:2) &&
+        constraint(q, :column).f.rg == (1:2, 1:1)
+    @test constraint(q, :corner).f.rg == (2:2, 1:1)
+    @test value(q, :path, 0.0, U, u, v) ≈ [0.36] && value(q, :both, U, v) ≈ [0.36, 0.64]
+    @test says(() -> @qubit(L(C²), ψ[1](5) == 0), "two indices")
+    @test says(() -> @qubit(L(C²), abs2(ψ[3, 1](5)) ≤ 1), "outside")
+    @test says(() -> @qubit(L(C²), ψ[1, 3](5) == 0), "outside")
+    q₀ = [1, 0]
+    @test says(() -> @qubit(C², ψ[1, 1](5) == 0), "one index")
+    @test says(() -> @qubit(C², ψ(5) == [1, 0, 0]), "2 entries", "3")
+    @test says(() -> @qubit(C², abs2(ψ₁(2)) + abs2(ψ₁(3)) ≤ 1), "several interior times")
+    @test says(() -> @qubit(C², abs2(ψ₁(2)) + abs2(ψ₁(5)) ≤ 1), "several instants")
+    @test says(() -> @qubit(C², abs2(ψ₁(7)) ≤ 1), "outside the interval")
+    @test says(() -> @qubit(C², abs2(ψ₁(2)) + u₁(t) ≤ 1), "mixes the current time")
+    s = 2.0
+    @test says(() -> @qubit(C², abs2(ψ₁(s)) ≤ 1), "outside the block", "\$s")
+    q = @qubit C² (abs2(ψ₁($s)) ≤ 1)
+    @test OCM.time_value(only(OCM.interior_points(times(q))), nothing) == 2
+    q = @qubit C² (real(ψ₁(5)) == 0)
+    @test value(q, :point_1, q1, v) == [0.6]
+    q = @qubit C² (ψ₁(5) + ψ₂(5) == 0)
+    @test_throws IncorrectArgument value(q, :point_1, q1, v)
+end
+
+@testset "errors" begin
+    J, d32 = 1.0, [3, 2]
+    @test says(
+        () -> @terms([2, 2], Z₁Z₂),
+        "the product of operators is written with `*`",
+        "`Z₁*Z₂`",
+    )
+    @test says(() -> @terms([2, 2], J * Z1X2^2), "written with `*`", "`Z1*X2`")
+    @test says(() -> @terms([2, 2], a₁a₂'), "written with `*`", "`a₁*a₂`")
+    @test says(() -> @terms([2, 2], Z₃), "there is no site 3: the problem has 2 sites")
+    @test says(() -> @terms([2, 2], Z[3]), "there is no site 3: the problem has 2 sites")
+    @test says(() -> @terms([2], Z₀), "there is no site 0: the problem has 1 site")
+    @test says(
+        () -> @terms([2, 2], u₁(t) * a₁),
+        "the matrix on site 1 is not Hermitian",
+        "write `u₁(t)*(a₁ + a₁')`",
+    )
+    @test says(() -> @terms([2, 2], J * a₁' * a₂), "on sites (1, 2) is not Hermitian")
+    # each suggestion is accepted, and gives a real coefficient
+    z = 0.5im
+    @test says(() -> @terms([2, 2], u₁(t) * im * a₁), "write `u₁(t)*(im*a₁ + (im*a₁)')`")
+    @test says(() -> @terms([2, 2], u₁(t) * z * a₁), "write `u₁(t)*(z*a₁ + (z*a₁)')`")
+    @test length(hamiltonian_terms(@terms([2, 2], u₁(t) * (im * a₁ + (im * a₁)')))) == 1
+    @test length(hamiltonian_terms(@terms([2, 2], u₁(t) * (z * a₁ + (z * a₁)')))) == 1
+    z₁ = z
+    @test says(() -> @terms([2, 2], u₁(t) * z₁ * a₁), "write `u₁(t)*(z₁*a₁ + (z₁*a₁)')`")
+    @test says(() -> @terms([2, 2], ∑(u₁(t) * z * a[i] for i in 1:2)), "gather the summand")
+    @test says(
+        () -> @terms([2, 2], ∑(u₁(t) * J * a[i] for i in 1:2)), "`u₁(t)*J*(a[i] + (a[i])')`"
+    )
+    @test says(() -> @terms([2, 2], -u₁(t) * a₁), "write `-(u₁(t)*(a₁ + a₁'))`")
+    remove = "remove the factor `im`, or add one"
+    @test says(() -> @terms([2, 2], Z₁ + u₁(t) * im * X₁), remove)
+    @test says(() -> @terms([2, 2], u₁(t) * (a₁ - a₁')), remove)
+    @test says(() -> @terms([2, 2], X₁(t)), "without argument")
+    @test says(
+        () -> @terms([2, 2], LinearAlgebra.exp(u₁(t) * X₁)), "write the Hamiltonian with"
+    )
+    both = "`real(c)*(A + A') + imag(c)*im*(A - A')`"
+    @test says(() -> @terms([2, 2], (u₁(t) + im * u₂(t)) * a₁), both)
+    @test says(() -> @terms([2, 2], u₁(t) * exp(im * t) * a₁), both)
+    @test says(() -> @terms([2, 2], (u₁(t) * a₁)' + u₁(t) * a₁), "gather the summand")
+    rotating = @def begin
+        t ∈ [0, 1], time
+        ψ ∈ C³, state
+        u ∈ R², control
+        a = ladder_matrix, operator
+        ψ(0) == [1, 0, 0]
+        ψ̇(t) == -im * (u₁(t) * (a₁ + a₁') + u₂(t) * im * (a₁ - a₁')) * ψ(t)
+        ∫(u₁(t)^2) → min
+    end
+    A = ladder_matrix(3)
+    @test hamiltonian_matrix(rotating, 0.0, [0.3, 0.4], nothing) ≈
+        (0.3 + 0.4im) * A + (0.3 - 0.4im) * A'
+    complex_one = @update rotating begin
+        ψ̇(t) == -im * (u₁(t) * exp(im * t) * (a₁ + a₁')) * ψ(t), replace
+    end
+    e = thrown(() -> hamiltonian_matrix(complex_one, 0.1, [0.3, 0.4], nothing))
+    @test e isa IncorrectArgument && occursin("exp(im", e.reason)
+    Hfull = diagm(ones(4))
+    @test says(() -> @terms([2, 2], Hfull + X₁), "as in `W[1, 2]`")
+    @test says(
+        () -> @terms([2, 2], exp(u₁(t) * Z₁)),
+        "not a sum of products of a real coefficient and operators",
+    )
+    @test says(() -> @terms([2, 2], Z₁ + u₁(t)), "the summand `u₁(t)` has no operator")
+    @test says(() -> @terms([2, 2], Z₁ + J), "the summand `J` has no operator")
+    @test says(
+        () -> @terms([2, 2], J / 2Z₁ * Z₂),
+        "J/(2Z₁)",
+        "division by an operator",
+        "write `(J/2)*Z₁*Z₂`",
+    )
+    @test says(
+        () -> @terms(d32, W[1, 2]),
+        "the matrix is 4 × 4, and the sites (1, 2) have dimensions (3, 2), hence 6 × 6",
+    )
+    @test says(() -> @terms([2, 2], J * Z), "the operator `Z` has no site", "`Z₁`")
+    @test says(() -> @terms([2, 2], J * Z[1, 2]), "one site")
+    @test says(() -> @terms([2, 2], Z[1.5]), "not integers")
+    @test says(() -> @terms([2, 2], Z₁^-1), "nonnegative integer")
+    @test says(() -> @terms([2, 2], M * Z₁), "not a number", "operator")
+    @test says(() -> @terms([2, 2], abs2(U[1, 1](t)) * Z₁), "contains the state")
+    @test says(() -> @terms([2, 2], ∑(Z[b] for b in 1:v₁)), "range", "`v₁`")
+    @test says(() -> @terms([2, 2], X₁ - X₁ + a₁ - a₁), "has no term")
+    @test says(() -> @terms([2, 2], ∑(Z[b] for b in 1:0)), "has no term")
+    q₀ = [1, 0]
+    @test says(
+        () -> @qubit(C², v₂ ≥ 0, (X₁ * ψ(5) → min)),
+        "operators stand in the Hamiltonian only",
+        "expectation(ψ(t), P)",
+    )
+    @test says(
+        () -> @qubit(C², ψ₁(t) ≤ 0.1),
+        "an entry of the state is complex, and has no order",
+        "write `abs2(ψ₁(t)) ≤",
+    )
+    @test says(() -> @qubit(C², 0 ≤ ψ₁(5) ≤ 0.1), "has no order")
+    @test says(() -> @qubit(C², ψ(5) ≤ [1, 1]), "have no order", "abs2.(ψ(5))")
+    @test says(() -> @qubit(C², ψ₁(0) == 1), "the initial state is given as a whole")
+    one_name() = @def begin
+        t ∈ [0, 1], time
+        U ∈ L(C²), state
+        Z = spin_matrices, operator
+        U̇(t) == -im * Z₁ * U(t)
+        abs2(U[1, 1](1)) → min
+    end
+    @test says(one_name, "1 name is given for 3 matrices")
+    # as many matrices as names
+    σ = spin_matrices(2)
+    from(source) = @def begin
+        t ∈ [0, 1], time
+        U ∈ L(C²), state
+        (X, Y, Z) = source, operators
+        U̇(t) == -im * (X₁ + 2Z₁) * U(t)
+        gate_infidelity(U(1), σ[1] * 2) → min
+    end
+    ref = hamiltonian_terms(from(spin_matrices))
+    @test hamiltonian_terms(from(σ)) == ref == hamiltonian_terms(from(collect(σ)))
+    e = thrown(() -> from(σ[1:2]))
+    @test e isa IncorrectArgument && occursin("3 names are given for 2 matrices", e.reason)
+    @test thrown(() -> from((σ[1], σ[2], ones(2, 3)))) isa IncorrectArgument
+    # a name that is also a value of the user
+    both(f) = says(f, "and also a value defined outside the block", "for the operator")
+    X1 = 3.0
+    @test both(() -> @terms([2, 2], X1 * Z₁))
+    @test both(() -> @terms([2, 2], Z₁ + X1))
+    @test length(hamiltonian_terms(@terms([2, 2], Z1 + X₁))) == 2      # no such value
+    @test hamiltonian_terms(@terms([2, 2], $X1 * Z₁))[1].coefficient == 3
+    @test length(hamiltonian_terms(@terms([2, 2], X[1] * Z₂ + X₂))) == 2
+    # targets: the norm, and the identity
+    goal(φ) = @qubit C² (ψ(5) == φ, goal) (abs2(ψ₁(5)) → min)
+    @test constraint(goal([1, 1] / sqrt(2)), :goal) isa Any
+    @test says(() -> goal([1, 1]), "the target has norm 1.41", "divide it by its norm")
+    @test says(() -> @qubit(C², ψ₁(5) == 2, abs2(ψ₁(5)) → min), "has norm 2.0 on 1 entry")
+    @test says(() -> @qubit(C², ψ₁(t) == 2, abs2(ψ₁(5)) → min), "has norm 2.0 on 1 entry")
+    @test says(() -> @qubit(C², ψ(5) == I, abs2(ψ₁(5)) → min), "not a square matrix")
+    identity(cost) = @def begin
+        t ∈ [0, 1], time
+        U ∈ L(C²), state
+        X = [0 1; 1 0], operator
+        U̇(t) == -im * X₁ * U(t)
+        U(1) == I, goal
+        gate_infidelity(U(1), cost) → min
+    end
+    E = diagm(ones(2))
+    q = identity(LinearAlgebra.I)
+    @test mayer(q) == GateInfidelity(E) && q == identity(E)
+    @test constraint(q, :goal).equals == E
+    q = let I = [0 1; 1 0]                      # a value of the user
+        @def begin
+            t ∈ [0, 1], time
+            U ∈ L(C²), state
+            X = [0 1; 1 0], operator
+            U̇(t) == -im * X₁ * U(t)
+            U(1) == I, goal
+            gate_infidelity(U(1), I) → min
+        end
+    end
+    @test constraint(q, :goal).equals == mayer(q).target == [0 1; 1 0]
+    whole = Number[1, 0im]
+    @test @qubit(C², ψ(t) == whole, abs2(ψ₁(5)) → min) isa quModel
+    J = LinearAlgebra.I
+    e = thrown(() -> @qubit(C², v₂ ≥ 0, expectation(ψ(5), J) → min))
+    @test occursin("the operator must be a matrix", sprint(showerror, e))
+    X0 = 2.0
+    @test says(
+        () -> @terms([2, 2], X0 * Z₁), "site 0, which does not exist", "write `\$X0`"
+    )
+    # operators that are not declared
+    declare = "if `N` is an operator, declare it: `N = …, operator`"
+    @test says(() -> @terms([2, 2], J * N₁), "`N₁` is not defined", declare)
+    @test says(() -> @terms([2, 2], J * N1), "`N1` is not defined", declare)
+    @test says(() -> @terms([2, 2], ∑(N[b] for b in 1:2)), "`N` is not defined", declare)
+    @test says(() -> @terms([2, 2], Z₁ + u₁(t) * (N₁ + N₁')), "`N₁` is not", declare)
+    @test says(() -> @terms([2, 2], 2 * (N[1] + N[2])), "`N` is not defined", declare)
+    @test says(() -> @terms([2, 2], u₁(t) * ∑(N[b] for b in 1:2)), declare)
+    # no advice that would be refused, as the name of an operator has no digit
+    for f in (
+        () -> @terms([2, 2], Z₁ + Z₁N₂),
+        () -> @terms([2, 2], Z₁ + N1[2]),
+        () -> @terms([2, 2], sqrt(N₁) * Z₁),
+    )
+        @test says(f, "cannot be evaluated: UndefVarError")
+    end
+    @test_throws "1 name is given for 2 matrices" operator!(
+        (p=PreModel(); quantum_state!(p, [2], :state); p), :A, [[0 1; 1 0], [1 0; 0 1]]
+    )
+    @test says(() -> @terms([2, 2], not_defined * Z₁), "cannot be evaluated: UndefVarError")
+    @test says(() -> @terms([2, 2], sqrt(-1.0) * Z₁), "cannot be evaluated: DomainError")
+    # `operator` and `operators` are the same word
+    one, several = map((
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                U ∈ L(C²), state
+                (X, Y, Z) = spin_matrices, operator
+                U̇(t) == -im * Z₁ * U(t)
+                abs2(U[1, 1](1)) → min
+            end
+        ),
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                U ∈ L(C²), state
+                (X, Y, Z) = spin_matrices, operators
+                U̇(t) == -im * Z₁ * U(t)
+                abs2(U[1, 1](1)) → min
+            end
+        ),
+    )) do f
+        f()
+    end
+    @test operators(one) == operators(several)
+    @test only(hamiltonian_terms(one)).matrix == only(hamiltonian_terms(several)).matrix
+    # an alias with the name of an operator; several errors at once
+    e = thrown() do
+        @def begin
+            t ∈ [0, 1], time
+            U ∈ L(C²), state
+            (X, Y, Z) = spin_matrices, operators
+            Z₁ = 2
+            U̇(t) == -im * X₁ * U(t)
+            abs2(U[1, 1](1)) → min
+        end
+    end
+    @test e isa ParsingError && occursin("is an operator", only(e.issues).reason)
+    e = thrown(() -> @qubit(
+        C²,
+        begin
+            ψ₁(t) ≤ 0.1
+            ψ₁(0) == 1
+            X₁ ≤ 1
+        end
+    ))
+    @test e isa ParsingError && length(e.issues) == 3
+    # what is missing is a statement
+    e = thrown() do
+        @def begin
+            t ∈ [0, 1], time
+            ψ ∈ C², state
+            abs2(ψ₁(1)) → min
+        end
+    end
+    @test e isa InconsistentModel
+    @test any(i -> occursin("-im * H * ψ(t)", i.suggestion), e.issues)
+end
+
+@testset "operators" begin
+    pre = PreModel()
+    @update! pre begin
+        t ∈ [0, 1], time
+        U ∈ L(C²), state
+        (Sx, Sy, Sz) = spin_matrices, operators
+        n = [0 0; 0 1], operator
+    end
+    @test collect(keys(operators(pre))) == [:Sx, :Sy, :Sz, :n]
+    @test says(() -> @update!(pre, n=([1 0; 0 0], operator)), "already declared", "replace")
+    @update! pre n = [1 0; 0 0], operator, replace
+    @test operators(pre)[:n] == [1 0; 0 0]
+    @update! pre n, remove
+    @test !haskey(operators(pre), :n)
+    @test says(() -> @update!(pre, Z1=([1 0; 0 0], operator)), "contains a digit")
+    @test says(() -> @update!(pre, U=([1 0; 0 0], operator)), "already used")
+    # an update uses the operators of the model
+    @update! pre begin
+        U̇(t) == -im * Sx₁ * U(t)
+        abs2(U[1, 1](1)) → min
+    end
+    qu = build(pre)
+    new = @update qu U̇(t) == -im * (Sx₁ + 2Sz₁) * U(t), replace
+    @test length(hamiltonian_terms(new)) == 2 && length(hamiltonian_terms(qu)) == 1
+end
+
+@testset "indices and factors of a Hamiltonian" begin
+    X = spin_matrices(2)[1]
+    K, k = [1.0, 2.0, 3.0], Ref(1)
+    at(q, t, u, v) = only((a=zeros(1); hamiltonian_coefficients(q)(a, t, u, v); a))
+    # a table read at an index that depends on the problem
+    q = @terms [2] (K[1 + floor(Int, 2t)] * X₁)
+    @test [at(q, t, uᵗ, vᵗ) for t in (0.1, 0.6)] == [1, 2] && !is_autonomous(q)
+    q = @terms [2] (K[1 + floor(Int, v₁)] * X₁)
+    @test at(q, 0.0, uᵗ, [2.5, 0]) == 3
+    # components: the last one, and those that a value of the user gives, read at each call
+    @test at((@terms [2] (v[end] * X₁)), 0.0, uᵗ, vᵗ) == 0.4
+    @test at((@terms [2] (u[end - 1](t) * X₁)), 0.0, uᵗ, vᵗ) == 0.7
+    q = @terms [2] (v[k[]] * u[k[]](t) * X₁)
+    @test at(q, 0.0, uᵗ, vᵗ) ≈ 0.27
+    k[] = 2
+    @test at(q, 0.0, uᵗ, vᵗ) ≈ 0.28
+    @test says(() -> @terms([2], ∑(u[b](t) * X₁ for b in 1:5)), "4 is outside", "1:3")
+    @test says(() -> @terms([2], ∑(v[b] * X₁ for b in 1:5)), "3 is outside", "1:2")
+    # quotients
+    @test at((@terms [2] (X₁ / (v₁ / v₂))), 0.0, uᵗ, vᵗ) ≈ 0.4 / 0.9
+    @test at((@terms [2] (X₁ / (2 / (v₁ / v₂)))), 0.0, uᵗ, vᵗ) ≈ 0.9 / 0.8
+    # a site is not a name of the problem, even if the user has a value with this name
+    v₁, t = 2, 1
+    @test says(() -> @terms([2, 2], X[v₁]), "the site contains `v₁`", "\$v₁")
+    @test says(() -> @terms([2, 2], X[t]), "the site contains `t`")
+    @test says(() -> @terms([2, 2], X[end]), "`end` is not a site")
+    @test only(hamiltonian_terms(@terms [2, 2] X[$v₁])).sites == [2]
+    # a summand whose constants are zero
+    J = [0 1 0; 0 0 1; 0 0 0]
+    q = @terms [2, 2, 2] ∑(
+        0.5 * (J[b, c] * X[b] * X[c] + J[b, c] * Y[b] * Y[c]) for b in 1:3 for
+        c in (b + 1):3
+    )
+    @test [h.sites for h in hamiltonian_terms(q)] == [[1, 2], [2, 3]]
+    # a time whose name ends with a digit
+    q = @def begin
+        t₁ ∈ [0, 1], time
+        U ∈ L(C²), state
+        X = $X, operator
+        U̇(t₁) == -im * (t₁ * X₁) * U(t₁)
+        abs2(U[1, 1](1)) → min
+    end
+    @test coefs(q, 0.3, nothing, nothing) == [0.3] && !is_autonomous(q)
+end
+
+@testset "statements that still hold" begin
+    same(a, b) =
+        hamiltonian_matrix(a, 0.0, nothing, nothing) ==
+        hamiltonian_matrix(b, 0.0, nothing, nothing)
+    q = @def begin
+        t ∈ [0, 2], time
+        ψ ∈ C², state
+        n = [0 0; 0 1], operator
+        ψ(0) == [1, 0]
+        ψ̇(t) == -im * n₁ * ψ(t)
+        abs2(ψ₁(1)) ≤ 0.5, mid
+        abs2(ψ₁(2)) → min
+    end
+    items(q) = [r.item for r in OCM.statements(q)]
+    complete = OCM.has_complete_definition
+    @test complete(q)
+    # the terms were made with the former matrix
+    again = "write the equation again in the same block"
+    @test says(() -> @update(q, n=([5 0; 0 7], operator, replace)), "operator `n`", again)
+    @test says(() -> (@update q begin
+        n, remove
+    end), "written with the operator `n`", again)
+    r = @update q begin
+        n = [5 0; 0 7], operator, replace
+        ψ̇(t) == -im * n₁ * ψ(t), replace
+    end
+    @test !same(q, r) && complete(r) && operators(r)[:n] == [5 0; 0 7]
+    # the same matrix, or an operator that the equation does not use
+    same_matrix = operators(q)[:n]
+    @test complete(@update q n = same_matrix, operator, replace)
+    r = @update q m = [0 1; 1 0], operator
+    r = @update r m = [1 0; 0 1], operator, replace
+    @test complete(@update r m, remove)
+    # with the setters, the terms hold their matrices
+    r = rebuild(p -> operator!(p, :n, [5 0; 0 7]; replace=true), q)
+    @test same(q, r) && !complete(r) && !((:dynamics,) in items(r))
+    @test !complete(@update r abs2(ψ₂(1)) ≤ 0.9, other)
+    # another interval: `ψ₁(1)` would be the final state
+    r = @update q t ∈ [0, 1], time, replace
+    @test !((:constraint, :mid) in items(r)) && !complete(r)
+    # the interior time remains without its constraint
+    @test !complete(@update q mid, remove)
+    # names of the interior times: not those of other components
+    q = @def begin
+        v = (t₁, t₂) ∈ R², variable
+        t ∈ [0, 5], time
+        ψ ∈ C², state
+        X = [0 1; 1 0], operator
+        ψ(0) == [1, 0]
+        ψ̇(t) == -im * X₁ * ψ(t)
+        abs2(ψ₁(2)) ≤ 1, a
+        abs2(ψ₁(t₁)) ≤ 1, b
+        abs2(ψ₁(t₂)) ≤ 1, c
+        t₁ + t₂ → min
+    end
+    @test [constraint(q, l).time for l in (:a, :b, :c)] == ["t₃", "t₁", "t₂"]
+    @test complete(q)
+    # a name given by hand is not in the statements
+    pre = PreModel()
+    @update! pre begin
+        t ∈ [0, 5], time
+        ψ ∈ C², state
+        X = [0 1; 1 0], operator
+        ψ(0) == [1, 0]
+    end
+    time_point!(pre, "half"; t=2)
+    @update! pre begin
+        ψ̇(t) == -im * X₁ * ψ(t)
+        abs2(ψ₁(2)) ≤ 1, a
+        abs2(ψ₁(5)) → min
+    end
+    @test constraint(build(pre), :a).time == "half" && !complete(pre)
+end
+
+end # module
