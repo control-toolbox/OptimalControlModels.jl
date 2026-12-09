@@ -7,7 +7,7 @@
 #   control and the variable, in every place where they can be written;
 # - formulas: those of test_onepass_exa.jl and test_dynamics_exa.jl;
 # - problems: a problem written with vectors and by components;
-# - issues: one case for each issue about the syntax. See legacy.md, §9.
+# - issues: one case for each issue about the syntax.
 module CTParserCoverage
 
 using Test

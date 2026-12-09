@@ -4,10 +4,11 @@ jb's general preferences (`jbcaillau/claude`, `PREFERENCES.md`) apply first. Thi
 
 ## Source of truth
 
+- The plans and logs of the development are private since 2026-12-09 (jb): `docs/PLAN.md`, `docs/PLAN-abstract.md`, `docs/legacy.md` and `docs/dev-note.md` of the team's private companion repository (see the project memory), never in this repository. Below, `PLAN.md` and `legacy.md` mean those files.
 - `PLAN.md` is the plan. Follow its phases in order (§10), and its strong rules at all times: no dependency on any control-toolbox package; nothing about solving methods, solvers, discretisation, AD or optimisation modellers anywhere in the package; extensibility by new types and methods.
 - **OCM leads, the rest adapts (jb, 2026-12-06).** OCM does what is right for OCM (for example dimension-1 arguments passed as scalars), even where CTModels or CTParser differ: they will be updated and partly replaced by OCM. Any adaptation needed to integrate OCM with OptimalControl.jl is done in the OptimalControl.jl / control-toolbox hierarchy, never in OCM, so that OCM stays clean and solver agnostic. Never bend OCM to match an existing control-toolbox convention.
-- `legacy.md` lists every difference with CTModels in the description of problems, with its reason (jb, 2026-12-06). A change that adds, removes or alters one updates it in the same PR. A feature of CTModels is never kept for legacy reasons alone.
-- The development notes log everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with reason and rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes), findings worth keeping. An entry that changes the plan also updates `PLAN.md` in the same PR, with a pointer to the entry. They are private since 2026-12-09 (jb): `docs/dev-note.md` of the team's private companion repository (see the project memory), never in this repository.
+- `legacy.md` lists every difference with CTModels in the description of problems, with its reason (jb, 2026-12-06). A change that adds, removes or alters one updates it at the same time. A feature of CTModels is never kept for legacy reasons alone.
+- The development notes log everything discussed during development, dated, newest first: decisions that make the plan more precise or deviate from it (with reason and rejected option), questions to jb and the answers (or the recommended option taken after 15 minutes), findings worth keeping. An entry that changes the plan also updates `PLAN.md` at the same time, with a pointer to the entry.
 
 ## Autonomous mode
 
