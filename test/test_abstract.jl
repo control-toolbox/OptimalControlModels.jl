@@ -601,7 +601,7 @@ end
     @test dyn(ocp, 0.0, [5.0, 0.0], 0.0, 1.0) == [2.5, 0.0]
 end
 
-@testset "reserved words after an alias" begin
+@testset "operators without a quantum state" begin
     M, operator = 2.0, 3.0
     e = @thrown @def begin
         t ∈ [0, 1], time
@@ -615,7 +615,8 @@ end
         ẋ(t) == x(t)
     end
     @test e isa ParsingError && length(e.issues) == 6
-    @test all(occursin("reserved for a later extension", r) for r in reasons(e))
+    @test all(occursin("operator", r) for r in reasons(e))
+    @test occursin("no quantum state", reasons(e)[1])
     @test occursin("`\$operator`", e.issues[1].suggestion)
     @test occursin("`\$operators`", e.issues[2].suggestion)
     # ordinary names elsewhere: a value, a label, the first element
@@ -633,7 +634,7 @@ end
     @test dyn(ocp, 0.0, 1.0, nothing, nothing) == [9]
     @test constraint_labels(ocp) == [:operator, :operators]
     e = @thrown @update ocp a = M, operator
-    @test e isa ParsingError && occursin("reserved", only(reasons(e)))
+    @test e isa ParsingError && occursin("no quantum state", only(reasons(e)))
 end
 
 @testset "no mark after an alias" begin

@@ -85,6 +85,17 @@ display, which writes `x(t)` but `v`.
 """
 is_time_dependent(::AbstractArgument) = false
 
+"Whether the values of the argument are complex numbers. Those of the constraints are real."
+is_complex(::AbstractArgument) = false
+
+"""
+    implicit_names(a, names)
+
+Those of `names` that are names of components of `a` without being in `argument_names(a)`. An
+argument with too many components to list them has a method.
+"""
+implicit_names(::Any, names) = String[]
+
 const _SUBSCRIPTS = ('₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉')
 
 _subscript(k::Integer) = join(_SUBSCRIPTS[d + 1] for d in reverse(digits(k)))

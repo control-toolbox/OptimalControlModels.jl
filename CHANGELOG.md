@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ New Features
 
+**Quantum models**, in the submodule `OptimalControlModels.Quantum`. They are not in v0.1.0, and are planned for the next version.
+
+- **Problems covered**: a complex state on a product of sites, which follows the Schrödinger equation with a Hamiltonian given by its local terms; infidelities of a gate and of a transfer, expectation of an operator, integral cost on the control; constraints of kinds `:input`, `:static` and `:point`, with strict targets.
+- **The same ways to write a problem**: the functional API, `@def`, `@update` and `@update!` give a `quModel`, whose getters keep the sites and the terms.
+- **Test problems** in `Quantum.QuantumTestKit`.
+
 First release: the description of optimal control problems through a functional API.
 
 - **Writing a problem**: a `PreModel`, its setters (`time!`, `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`, `time_dependence!`, `definition!`), then `build`, which reports all the inconsistencies at once; `validate` lists them without building.

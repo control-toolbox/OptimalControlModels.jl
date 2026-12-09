@@ -1,4 +1,5 @@
 using OptimalControlModels
+using OptimalControlModels.Quantum
 using OptimalControlModels: Basics, Arguments, Times
 # public, not exported
 using OptimalControlModels:
@@ -20,15 +21,21 @@ end
     @testset "Basics" include("test_basics.jl")
     @testset "Arguments" include("test_arguments.jl")
     @testset "Times" include("test_times.jl")
+    @testset "Operators" include("test_operators.jl")
     @testset "Setters" include("test_setters.jl")
     @testset "Constraints" include("test_constraints.jl")
     @testset "Models" include("test_models.jl")
+    @testset "Quantum models" include("test_quantum.jl")
+    @testset "Quantum costs and constraints" include("test_quantum_constraints.jl")
     @testset "Editing" include("test_editing.jl")
     @testset "Display" include("test_display.jl")
     @testset "TestKit" include("test_testkit.jl")
     @testset "API" include("test_api.jl")
     @testset "Abstract syntax" include("test_abstract.jl")
     @testset "Abstract updates" include("test_update.jl")
+    @testset "Abstract syntax of quantum models" include("test_quantum_abstract.jl")
+    @testset "Records and display of quantum models" include("test_quantum_records.jl")
+    @testset "TestKit of quantum models" include("test_quantum_testkit.jl")
     @testset "CTParser coverage" include("ctparser/coverage.jl")
     @testset "Extension" include("test_extension.jl")
     @testset "Interface" include("test_interface.jl")

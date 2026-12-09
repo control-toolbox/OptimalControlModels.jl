@@ -8,9 +8,11 @@ using DocStringExtensions
 using OrderedCollections: OrderedDict
 using ..Basics
 using ..Arguments
+using ..Arguments: implicit_names
 using ..Times
 using ..Dynamics
 using ..Objective
+using ..Objective: cost_term, is_cost
 
 export current_definition
 export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
@@ -34,6 +36,38 @@ abstract type AbstractDefinition end
 
 "No abstract definition."
 struct EmptyDefinition <: AbstractDefinition end
+
+"The definition, once a setter has declared or removed the interior time `name`."
+without_time(d::AbstractDefinition, name::String) = d
+
+"""
+$(TYPEDEF)
+
+A part of a problem that a `Model` does not have, stored in a pre-model under a key. A subtype
+implements `copy`, `==` and `hash`, and, as needed, `part_names` and `part_issues`.
+"""
+abstract type AbstractPart end
+
+"The names that the part declares, as `name => origin` pairs."
+part_names(::AbstractPart) = Pair{String,String}[]
+
+"Inconsistencies between the part and the state of the pre-model, a vector of `Issue`."
+part_issues(::AbstractPart, state) = Issue[]
+
+"""
+    is_part(::Val{key}, state)
+
+Whether `key` is that of a part of the problems with this state, so that it cannot be the key of an
+extension argument.
+"""
+is_part(@nospecialize(k::Val), @nospecialize(state)) = false
+
+"""
+    check_dynamics(state, d, setter)
+
+Throws when the form of dynamics `d` (`nothing` for a function) cannot be that of the state.
+"""
+check_dynamics(@nospecialize(state), @nospecialize(d), setter::String) = nothing
 
 """
 $(TYPEDEF)
@@ -78,7 +112,7 @@ mutable struct PreModel
     "time argument"
     time::Union{Nothing,TimeArgument}
     "state"
-    state::Union{Nothing,StateArgument}
+    state::Union{Nothing,AbstractArgument}
     "control"
     control::Union{Nothing,ControlArgument}
     "variable"
@@ -97,6 +131,8 @@ mutable struct PreModel
     time_dependence::Union{Nothing,TimeDependence}
     "abstract definition"
     definition::AbstractDefinition
+    "parts of other types of problems, by key (see `AbstractPart`)"
+    parts::OrderedDict{Symbol,AbstractPart}
 end
 
 """
@@ -118,6 +154,7 @@ function PreModel()
         Set{Symbol}(),
         nothing,
         EmptyDefinition(),
+        OrderedDict{Symbol,AbstractPart}(),
     )
 end
 
@@ -134,7 +171,7 @@ function is_declared(pre::PreModel, what::Symbol)
         return !(current_definition(pre.definition, pre) isa EmptyDefinition)
     what in (:state, :control, :variable, :dynamics, :objective, :time_dependence) &&
         return !isnothing(getfield(pre, what))
-    return haskey(pre.extensions, what)
+    return haskey(pre.extensions, what) || haskey(pre.parts, what)
 end
 
 """
@@ -175,6 +212,9 @@ function declared_names(pre::PreModel; except::Union{Nothing,Symbol}=nothing)
         for nm in argument_names(a)
             push!(names, nm => string(k))
         end
+    end
+    for (k, p) in pre.parts
+        except === k || append!(names, part_names(p))
     end
     return names
 end
@@ -221,6 +261,9 @@ function _check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, sett
     )
     # clashes with what is already declared
     taken = Dict(declared_names(pre; except=what))
+    if what !== :state
+        foreach(nm -> taken[nm] = "state", implicit_names(pre.state, new))
+    end
     for nm in new
         if haskey(taken, nm)
             throw(
@@ -251,7 +294,7 @@ end
 
 # A callback must be callable: numbers, arrays, strings and symbols are rejected (a
 # function forgotten, or arguments in the wrong order).
-function _check_callback(f, what::String, setter::String)
+function _check_callback(@nospecialize(f), what::String, setter::String)
     f isa Union{Number,AbstractArray,AbstractString,Symbol,Nothing} && throw(
         IncorrectArgument(
             "$what must be a function, got a $(typeof(f))";
@@ -325,6 +368,9 @@ const _RESERVED = (
     :definition,
     :constraints,
 )
+function _is_reserved(pre::PreModel, key::Symbol)
+    return key in _RESERVED || haskey(pre.parts, key) || is_part(Val(key), pre.state)
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -337,7 +383,7 @@ the problem. The keys of the base parts (`:state`, `:time`, …) are reserved.
 """
 function argument!(pre::PreModel, key::Symbol, a::AbstractArgument; replace::Bool=false)
     setter = "argument!(pre, :$key)"
-    key in _RESERVED && throw(
+    _is_reserved(pre, key) && throw(
         IncorrectArgument(
             ":$key is reserved for a part of the problem";
             suggestion="use the setter of that part, or another key",
@@ -368,7 +414,7 @@ Remove the extension argument `key`. What refers to it is checked again by `buil
 """
 function remove_argument!(pre::PreModel, key::Symbol)
     setter = "remove_argument!(pre, :$key)"
-    key in _RESERVED && throw(
+    _is_reserved(pre, key) && throw(
         IncorrectArgument(
             ":$key is not an extension argument";
             suggestion=if key === :control
@@ -437,6 +483,7 @@ function remove_time_point!(pre::PreModel, name::Union{String,Symbol})
         ),
     )
     pre.times = Times._without_point(reg, s)
+    pre.definition = without_time(pre.definition, nm)
     return nothing
 end
 
@@ -450,6 +497,8 @@ function _copy_declarations(ds::OrderedDict{Symbol,Any})
     end
     return new
 end
+
+copy_parts(ps) = OrderedDict{Symbol,AbstractPart}(k => copy(p) for (k, p) in ps)
 
 # the type of a declaration, one for each function, is hidden from the caller
 _store!(ds, k::Symbol, @nospecialize(d)) = (ds[k]=d; nothing)
@@ -476,6 +525,7 @@ function Base.copy(pre::PreModel)
         copy(pre.default_labels),
         pre.time_dependence,
         pre.definition,
+        copy_parts(pre.parts),
     )
 end
 
@@ -716,6 +766,7 @@ function time_point!(
         FreeTime(nm, Int(ind))
     end
     pre.times = Times._with_point(reg, p)
+    pre.definition = without_time(pre.definition, nm)
     return nothing
 end
 
@@ -727,6 +778,7 @@ Declare the full dynamics: `f!(dx, t, x, u, v)` writes ``f(t, x, u, v)`` into `d
 function dynamics!(pre::PreModel, f!; replace::Bool=false)
     _check_once(pre, :dynamics, replace, "dynamics!")
     _check_callback(f!, "the dynamics", "dynamics!")
+    check_dynamics(pre.state, nothing, "dynamics!")
     pre.dynamics = FullDynamics(f!)
     return nothing
 end
@@ -754,6 +806,7 @@ or `FullDynamics(f!)`).
 """
 function dynamics!(pre::PreModel, d::AbstractDynamics; replace::Bool=false)
     _check_once(pre, :dynamics, replace, "dynamics!")
+    check_dynamics(pre.state, d, "dynamics!")
     pre.dynamics = copy(d)   # the caller's object is not shared
     return nothing
 end
@@ -772,6 +825,7 @@ function dynamics!(
     setter = "dynamics!"
     _check_callback(f!, "the dynamics", setter)
     _require(pre, :state, setter, "the rows are checked against its dimension")
+    check_dynamics(pre.state, nothing, setter)
     r = Dynamics._rows(rg)
     n = dimension(pre.state::StateArgument)
     isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
@@ -838,25 +892,44 @@ function objective!(
     mayer=nothing,
     lagrange=nothing,
     replace::Bool=false,
+    others...,
 )
     setter = "objective!"
     _check_once(pre, :objective, replace, setter)
     criterion = _criterion(criterion, setter)
+    suggestion = cost_suggestion(pre.state)
+    for k in keys(others)
+        is_cost(Val(k)) ||
+            throw(IncorrectArgument("unknown keyword $k"; suggestion, context=setter))
+    end
     isnothing(mayer) &&
         isnothing(lagrange) &&
-        throw(
-            IncorrectArgument(
-                "no cost given"; suggestion="give mayer, lagrange, or both", context=setter
-            ),
-        )
+        all(isnothing, values(others)) &&
+        throw(IncorrectArgument("no cost given"; suggestion, context=setter))
     isnothing(mayer) || _check_callback(mayer, "mayer", setter)
     isnothing(lagrange) || _check_callback(lagrange, "lagrange", setter)
+    more = _other_terms(others, setter)
     ts = (
         (isnothing(mayer) ? () : (MayerTerm(mayer),))...,
         (isnothing(lagrange) ? () : (LagrangeTerm(lagrange),))...,
+        more...,
     )
     pre.objective = ObjectiveFunction(criterion, ts)
     return nothing
+end
+
+"The costs that `objective!` takes, for its messages. Depends on the type of the state."
+cost_suggestion(state) = "give mayer, lagrange, or both"
+
+# the terms given by the keywords of `is_cost`
+function _other_terms(others, setter)
+    out = Any[]
+    for (k, f) in pairs(others)
+        isnothing(f) && continue
+        _check_callback(f, string(k), setter)
+        push!(out, cost_term(Val(k), f))
+    end
+    return out
 end
 
 """
