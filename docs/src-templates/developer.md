@@ -85,7 +85,7 @@ constraint_block(ocp2, :interior).times
 
 Writing this example showed three gaps of the interfaces, filled before it: the setter
 `time_point!` (and the getters `time_point`, `time_points`), `declaration_keywords`, and
-the public helper `check_bounds` (see `dev-note.md`).
+the public helper `check_bounds`.
 
 **Checking the callbacks.** `TestKit.check_conventions(ocp)` calls every callback of a
 model once at a sample point. It visits every cost term and every constraint block
