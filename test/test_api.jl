@@ -23,7 +23,7 @@
             @test ok
         end
     end
-    # Model, name, … are exported (D-A undone, dev-note 2026-12-06, P3)
+    # Model, name, … are exported
     @test Base.isexported(OCM, :Model) && Base.isexported(OCM, :name)
     @test Base.ispublic(OCM, :box_argument)
 end

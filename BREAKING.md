@@ -4,4 +4,4 @@ This file lists the breaking changes of OptimalControlModels, with the code to c
 
 ## Non-breaking note (Unreleased)
 
-- **First release**: there is no earlier stable version, so nothing breaks. No migration required. For programs that move from CTModels, see [legacy.md](legacy.md).
+- **First release**: there is no earlier stable version, so nothing breaks. No migration required.

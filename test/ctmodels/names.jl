@@ -1,7 +1,7 @@
 # Every name exported by the problem-description modules of CTModels v0.21.4 (Components,
 # Building, Models), and where it is in OCM. CTModels is not a dependency: the list is a copy.
 
-# Same name, same role. The form of the results can differ: see legacy.md.
+# Same name, same role. The form of the results can differ.
 const CT_SAME = [
     # traits and types
     :TimeDependence,
@@ -140,7 +140,7 @@ const CT_ABSENT = [
     :interpolation => "solution",
     :costate => "solution",
     :time_grid => "solution",
-    # nothing about solving (PLAN.md, strong rule 2)
+    # nothing about solving
     :get_build_examodel => "solving",
     # computed from the getters by the packages that need them
     :hamiltonian => "necessary conditions",
