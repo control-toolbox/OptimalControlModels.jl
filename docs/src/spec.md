@@ -3,7 +3,7 @@
 This page is the specification of OptimalControlModels.jl (OCM). It fixes the problem
 class, the data model, the setters and their rules, the editing operations, the getters,
 the errors and the public API. The implementation follows it; any deviation is first
-recorded in the development notes (`dev-note.md`) and then here.
+recorded in the development notes of the team and then here.
 
 OCM *describes* optimal control problems: a model holds the mathematics of a problem
 (functions, dimensions, bounds, times, names and labels) and nothing else. Nothing in
@@ -558,7 +558,7 @@ implemented in the first release.
 
 ## Decisions
 
-Decisions that make the plan more precise are logged in `dev-note.md`; those that shape
+Decisions that make the plan more precise are logged in the development notes; those that shape
 this page are the following.
 
 1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (the plan's
