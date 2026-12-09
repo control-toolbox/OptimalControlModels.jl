@@ -1,6 +1,6 @@
 **Abstract syntax in OptimalControlModels.jl — design and implementation plan**
 
-Status: approved by jb (2026-12-07); the decisions are in §13.
+Status: approved by jb (2026-12-07); the decisions are in §13. The pointers to `dev-note.md` refer to the development notes, kept privately by the team since 2026-12-09.
 
 This plan adds to OCM a parser from the abstract syntax (https://control-toolbox.org/OptimalControl.jl/dev/modelling/abstract-syntax) to the functional API. It is designed from a blank page: CTParser.jl was read as a checklist of features and mistakes, not as a starting point. The strong rules of `PLAN.md` hold without exception.
 

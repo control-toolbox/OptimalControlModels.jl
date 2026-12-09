@@ -163,7 +163,7 @@ The repository exists (control-toolbox/OptimalControlModels.jl). Its `docs/src/`
 | Phase | Deliverable | Exit criterion |
 | --- | --- | --- |
 | 0 | This plan approved; repo created by jb | done |
-| 1 | Specification page (`docs/src/spec.md`), docs skeleton in the OptimalControl.jl style, `dev-note.md` | spec reviewed by jb |
+| 1 | Specification page (`docs/src/spec.md`), docs skeleton in the OptimalControl.jl style, development notes | spec reviewed by jb |
 | 2 | `Base` (aliases, exceptions, traits), `Arguments`, `Times` | unit tests |
 | 3 | `Dynamics`, `Objective`, `PreModels` setters without constraints | tests of setter rules (order, once only, names) |
 | 4 | `Constraints`: kind interface and the five kinds, box merging | tests per kind, including merging and labels |
@@ -176,7 +176,7 @@ The repository exists (control-toolbox/OptimalControlModels.jl). Its `docs/src/`
 
 Phase 4 is the core of the design and should be reviewed before phases 5 to 7 build on it. The test problems of phase 8 can be written alongside phases 2 to 4.
 
-**Development notes.** Phase 1 creates `dev-note.md` at the root of the repo. It records everything discussed during development, dated and newest first: decisions that make the plan more precise or deviate from it (with the reason and the option rejected), questions asked to jb and their answers (or the recommended option taken after 15 minutes without answer), and findings worth keeping. When an entry changes the plan itself, `PLAN.md` is updated in the same PR and points to the entry.
+**Development notes.** Phase 1 created `dev-note.md` at the root of the repo; since 2026-12-09 the team keeps it privately, outside this repository (jb), and the pointers "dev-note <date>" of this plan refer to it. It records everything discussed during development, dated and newest first: decisions that make the plan more precise or deviate from it (with the reason and the option rejected), questions asked to jb and their answers (or the recommended option taken after 15 minutes without answer), and findings worth keeping. When an entry changes the plan itself, `PLAN.md` is updated in the same PR and points to the entry.
 
 ## 11. Extensibility check
 
@@ -201,7 +201,7 @@ Phase 4 is the core of the design and should be reviewed before phases 5 to 7 bu
 6. Repeated box constraints are merged (intersection, warning at build, label aliases; dev-note 2026-12-06, P6).
 7. Julia 1.10 (LTS) and later; `public` declared through `Compat.@compat`.
 8. Documentation in the OptimalControl.jl style (DocumenterVitepress).
-9. Everything discussed during development is logged in `dev-note.md`.
+9. Everything discussed during development is logged in the development notes, kept privately by the team since 2026-12-09.
 10. The submodule of aliases, exceptions and traits is `OCM.Basics`, not `OCM.Base`, which would shadow Julia's `Base` (dev-note 2026-12-06, D1).
 11. `time_dependence!` is required before `build`, with no default (dev-note 2026-12-06, D2).
 12. The kind-interface method `finalize` is named `assemble`, to avoid `Base.finalize` (dev-note 2026-12-06, D3).
