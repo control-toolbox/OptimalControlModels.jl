@@ -27,4 +27,4 @@ First release: the description of optimal control problems through a functional 
 
 ### ✅ Compatibility
 
-- **No breaking changes**: first release. See [BREAKING.md](BREAKING.md). The differences with CTModels are in [legacy.md](legacy.md).
+- **No breaking changes**: first release. See [BREAKING.md](BREAKING.md).
