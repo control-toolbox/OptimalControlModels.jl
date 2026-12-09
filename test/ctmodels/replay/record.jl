@@ -89,7 +89,7 @@ end
 for d in ("building", "components", "models", "integration", "display"),
     f in readdir(joinpath(SUITE, d))
 
-    f in ("test_hamiltonians.jl", "test_build_examodel.jl") && continue   # legacy.md, §6
+    f in ("test_hamiltonians.jl", "test_build_examodel.jl") && continue
     endswith(f, ".jl") || continue
     FILE[] = joinpath(d, f)
     src = read(joinpath(SUITE, d, f), String)

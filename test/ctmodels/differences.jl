@@ -1,6 +1,5 @@
 # What CTModels v0.21.4 accepts or returns, and OCM does not, or not in the same way. These
-# tests describe the current behaviour of OCM: a change here is a change of contract. The
-# reasons are in legacy.md.
+# tests describe the current behaviour of OCM: a change here is a change of contract.
 
 @testset "accepted by CTModels, rejected by OCM" begin
     # a variable of dimension 0 (CTModels: the same as no variable)
