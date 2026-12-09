@@ -1,4 +1,4 @@
-# CTModels' names and call forms, translated to OCM as legacy.md says. Only names, orders of
+# CTModels' names and call forms, translated to OCM. Only names, orders of
 # arguments and forms of results are translated: no check and no computation is added.
 using OptimalControlModels: OptimalControlModels
 const O = OptimalControlModels
@@ -340,7 +340,7 @@ module Building
     )
         @eval $f(p::PreModel, a...; kw...) = O.$f(raw(p), a...; kw...)
     end
-    variable!(p::PreModel, q::Int, a...) = q == 0 ? nothing : O.variable!(raw(p), q, a...)   # legacy.md, §3
+    variable!(p::PreModel, q::Int, a...) = q == 0 ? nothing : O.variable!(raw(p), q, a...)
     build(p::PreModel; kw...) = O.build(raw(p); kw...)
     for f in (:state_dimension, :control_dimension, :variable_dimension)
         @eval Models.$f(p::PreModel) = O.$f(raw(p))
