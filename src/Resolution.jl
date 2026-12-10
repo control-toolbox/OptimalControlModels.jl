@@ -28,7 +28,7 @@ struct ResolutionFailure <: Exception
     reason::String
     suggestion::String
 end
-_fail(reason; suggestion="") = throw(ResolutionFailure(reason, suggestion))
+fail_resolution(reason; suggestion="") = throw(ResolutionFailure(reason, suggestion))
 
 # ---------------------------------------------------------------------------------------
 # Names of the problem
@@ -77,7 +77,7 @@ end
 "Add the automatic names `x₁` and `x1` of an argument, which never hide a declared name."
 function automatic_meanings!(names, what::Symbol, @nospecialize(a::AbstractArgument))
     n = dimension(a)
-    for i in 1:n, s in (string(i), Arguments._subscript(i))
+    for i in 1:n, s in (string(i), Arguments.subscript(i))
         get!(names, Symbol(name(a), s), (what, n == 1 ? 0 : i))
     end
     return nothing
@@ -98,7 +98,7 @@ part_meaning(p::AbstractPart, n::Symbol) = part_lookup(p, n)
 Throws for a name that cannot stand in a formula: by default, one of an extension argument.
 """
 function misplaced(::Val{what}, tab, s::Site) where {what}
-    return _fail(
+    return fail_resolution(
         "`$(s.name)` is in the extension argument `$what`, which is not part of the abstract syntax";
         suggestion="use the functional API for this function",
     )
@@ -168,7 +168,7 @@ function lookup(tab::NameTable, n::Symbol)
 end
 lookup(tab::NameTable, n) = nothing
 
-_means(tab::NameTable, n) = something(lookup(tab, n), (:none, 0))
+meaning_of(tab::NameTable, n) = something(lookup(tab, n), (:none, 0))
 
 """
 $(TYPEDSIGNATURES)
@@ -188,7 +188,7 @@ function _written(p, v)
     return isnothing(v) || i > dimension(v) ? name(p) : String(components(v)[i])
 end
 
-function _names_of_problem(tab::NameTable, e)
+function names_of_problem(tab::NameTable, e)
     return [s for s in free_names(e) if !isnothing(lookup(tab, s))]
 end
 
@@ -294,7 +294,7 @@ function _check_group(r::Resolved, tab, s::Site)
     else
         "`($a)` after a formula is read as its time, and this formula is already at another time"
     end
-    return _fail(reason; suggestion="for a product, write `*` before `($a)`")
+    return fail_resolution(reason; suggestion="for a product, write `*` before `($a)`")
 end
 
 _instant_of(::Selector) = nothing
@@ -305,15 +305,15 @@ _instant_of(::StateInterior) = :interior
 _instant_of(::Component{S}) where {S} = _instant_of(S())
 
 function _selector!(r::Resolved, tab, s::Site)
-    what, i = _means(tab, s.name)
+    what, i = meaning_of(tab, s.name)
     use, S = if what === :time
-        s.kind in (:bare, :member) || _fail(
+        s.kind in (:bare, :member) || fail_resolution(
             "`$(s.name)` is the time, not a function";
             suggestion="write `\$$(s.name)` for a function of yours with this name",
         )
         :time, AtTime
     elseif what === :variable
-        s.kind in (:bare, :member) || _fail(
+        s.kind in (:bare, :member) || fail_resolution(
             "`$(s.name)` is in the variable, which does not depend on the time";
             suggestion="write `$(s.name)`, or `\$$(s.name)` for a function of yours with this name",
         )
@@ -330,10 +330,10 @@ function _selector!(r::Resolved, tab, s::Site)
             _check_entries(r, tab, s, e)
             return S()
         end
-        s.indices > 1 && _fail("`$(text(e))`: the $what has one index")
+        s.indices > 1 && fail_resolution("`$(text(e))`: the $what has one index")
         if s.rowthunk > 0
             n = i == 0 ? tab.dims[what] : 1
-            rg = _call(r.captured.thunks[s.rowthunk], s.row, n)
+            rg = call_reported(r.captured.thunks[s.rowthunk], s.row, n)
             _checked_rows(rg, n, e; empty=true)
         end
     end
@@ -346,13 +346,13 @@ function _is_matrix(tab)
 end
 
 function _check_entries(r::Resolved, tab, s::Site, e)
-    s.indices == 2 || _fail(
+    s.indices == 2 || fail_resolution(
         "`$(text(e))`: the state is a matrix, whose entries have two indices";
         suggestion="write `$(s.name)[i, j]`, or `$(s.name)[:, j]` for a column",
     )
     s.rowthunk > 0 || return nothing
     size = array_size(tab.state::AbstractArgument)
-    rgs = _call(r.captured.thunks[s.rowthunk], s.row, size)
+    rgs = call_reported(r.captured.thunks[s.rowthunk], s.row, size)
     for (rg, n) in zip(rgs, size)
         rg isa Colon || _checked_rows(rg, n, e; empty=true)
     end
@@ -361,11 +361,11 @@ end
 
 function _at(r::Resolved, tab, s::Site, what)
     c = r.captured
-    s.kind === :bare && _fail(
+    s.kind === :bare && fail_resolution(
         "the $what `$(s.name)` is used without a time";
-        suggestion="write `$(s.name)($(_time_name(tab)))`, or `\$$(s.name)` for a value of yours with this name",
+        suggestion="write `$(s.name)($(time_variable_name(tab)))`, or `\$$(s.name)` for a value of yours with this name",
     )
-    s.kind === :other && _fail("the $what `$(s.name)` has one argument, a time")
+    s.kind === :other && fail_resolution("the $what `$(s.name)` has one argument, a time")
     where = _instant(tab, c, s)
     where === :now && return what === :state ? (:state, StateNow) : (:control, ControlNow)
     if what === :state
@@ -378,21 +378,21 @@ function _at(r::Resolved, tab, s::Site, what)
         end
     end
     written = "`$(s.name)($(text(s.arg)))`"
-    what === :control && _fail(
-        "$written: the control is evaluated at the time `$(_time_name(tab))` only";
+    what === :control && fail_resolution(
+        "$written: the control is evaluated at the time `$(time_variable_name(tab))` only";
         suggestion=if _is_indexed(c.expr, s.name)
-            "evaluate it at `$(_time_name(tab))`"
+            "evaluate it at `$(time_variable_name(tab))`"
         else
-            "write `$(s.name)($(_time_name(tab)))`"
+            "write `$(s.name)($(time_variable_name(tab)))`"
         end,
     )
-    where === :outside && _fail(
-        "$written: `$(_outside(tab, s.arg))` is a variable outside the block, not in a statement that declares the time `$(_time_name(tab))`";
-        suggestion="write `$(s.name)($(_time_name(tab)))` for the current time, or `$(s.name)($(text(Expr(:$, s.arg))))` for the value",
+    where === :outside && fail_resolution(
+        "$written: `$(_outside(tab, s.arg))` is a variable outside the block, not in a statement that declares the time `$(time_variable_name(tab))`";
+        suggestion="write `$(s.name)($(time_variable_name(tab)))` for the current time, or `$(s.name)($(text(Expr(:$, s.arg))))` for the value",
     )
     t0, tf = tab.ends
-    return _fail(
-        "$written: the state is evaluated at the time `$(_time_name(tab))`, at the initial time or at the final time";
+    return fail_resolution(
+        "$written: the state is evaluated at the time `$(time_variable_name(tab))`, at the initial time or at the final time";
         suggestion="they are `$t0` and `$tf`; interior points are not part of the abstract syntax",
     )
 end
@@ -403,15 +403,15 @@ function _interior_time(tab, c::Captured, s::Site)
     isnothing(i) || return (nothing, i)
     written = "`$(s.name)($(text(s.arg)))`"
     form = "an interior time is a number, or one component of the variable"
-    (s.thunk > 0 && isempty(_names_of_problem(tab, s.arg))) ||
-        _fail("$written: `$(text(s.arg))` is not a time"; suggestion=form)
-    t = _call(c.thunks[s.thunk], s.arg)
+    (s.thunk > 0 && isempty(names_of_problem(tab, s.arg))) ||
+        fail_resolution("$written: `$(text(s.arg))` is not a time"; suggestion=form)
+    t = call_reported(c.thunks[s.thunk], s.arg)
     (t isa Real && !(t isa Bool) && isfinite(t)) ||
-        _fail("$written: `$(text(s.arg))` is not a time"; suggestion=form)
+        fail_resolution("$written: `$(text(s.arg))` is not a time"; suggestion=form)
     p0, pf = tab.times
     before = is_fixed(p0) && t < time_value(p0, nothing)
     after = is_fixed(pf) && t > time_value(pf, nothing)
-    (before || after) && _fail(
+    (before || after) && fail_resolution(
         "$written: $t is outside the interval of the time, from `$(tab.ends[1])` to `$(tab.ends[2])`",
     )
     return (t, nothing)
@@ -422,7 +422,7 @@ function _is_indexed(e::Expr, name)
     return (e.head === :ref && e.args[1] === name) || any(a -> _is_indexed(a, name), e.args)
 end
 
-function _time_name(tab)
+function time_variable_name(tab)
     for (s, (what, _)) in tab.names
         what === :time && return s
     end
@@ -433,10 +433,10 @@ end
 # that has the value of an end time by chance, as `t = 1.0` when the time is `s ∈ [0, 1]`
 function _instant(tab, c::Captured, s::Site)
     isnothing(tab.times) &&
-        _fail("the time is not declared"; suggestion="add `t ∈ [t0, tf], time`")
+        fail_resolution("the time is not declared"; suggestion="add `t ∈ [t0, tf], time`")
     s.thunk == 0 && return :other        # depends on a local name
     a = s.arg
-    a isa Symbol && _means(tab, a)[1] === :time && return :now
+    a isa Symbol && meaning_of(tab, a)[1] === :time && return :now
     p0, pf = tab.times
     i = _variable_index(tab, c, s)
     if !isnothing(i)
@@ -444,12 +444,12 @@ function _instant(tab, c::Captured, s::Site)
         is_free(pf) && time_index(pf) == i && return :final
         return :other
     end
-    isempty(_names_of_problem(tab, a)) || return :other
-    t = _call(c.thunks[s.thunk], a)
+    isempty(names_of_problem(tab, a)) || return :other
+    t = call_reported(c.thunks[s.thunk], a)
     (t isa Real && !(t isa Bool)) || return :other
-    at = if is_fixed(p0) && _same_time(p0, t)
+    at = if is_fixed(p0) && same_time(p0, t)
         :initial
-    elseif is_fixed(pf) && _same_time(pf, t)
+    elseif is_fixed(pf) && same_time(pf, t)
         :final
     else
         has_interior_times(tab.state) || return :other
@@ -473,7 +473,7 @@ end
 _is_exported(n::Symbol) = Base.isexported(Base, n) || Base.isexported(Core, n)
 
 # the registry holds the times converted to one float type
-function _same_time(p, t)
+function same_time(p, t)
     v = time_value(p, nothing)
     return try
         v == t || v == oftype(v, t)
@@ -487,7 +487,7 @@ end
 function _variable_index(tab, c::Captured, s::Site)
     a = s.arg
     if a isa Symbol
-        what, i = _means(tab, a)
+        what, i = meaning_of(tab, a)
         what === :variable || return nothing
         return if i > 0
             i
@@ -496,21 +496,21 @@ function _variable_index(tab, c::Captured, s::Site)
         else
             nothing
         end
-    elseif s.index > 0 && _means(tab, a.args[1]) == (:variable, 0)
-        isempty(_names_of_problem(tab, a.args[2])) || return nothing
-        i = _call(c.thunks[s.index], a.args[2], tab.dims[:variable])
+    elseif s.index > 0 && meaning_of(tab, a.args[1]) == (:variable, 0)
+        isempty(names_of_problem(tab, a.args[2])) || return nothing
+        i = call_reported(c.thunks[s.index], a.args[2], tab.dims[:variable])
         return i isa Integer ? Int(i) : nothing
     end
     return nothing
 end
 
 # the value of a thunk; an error of the user's code is reported with the expression
-function _call(@nospecialize(f), e, args...)
+function call_reported(@nospecialize(f), e, args...)
     return try
         f(args...)
     catch err
         err isa InterruptException && rethrow()
-        _fail("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
+        fail_resolution("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
     end
 end
 
@@ -525,9 +525,10 @@ The value of an expression that reads nothing of the problem (`what` says what i
 the message otherwise). A vector literal gives a vector.
 """
 function constant(r::Resolved, what::String)
-    is_of_problem(r) && _fail("$what `$(text(r.captured.expr))` depends on the problem")
+    is_of_problem(r) &&
+        fail_resolution("$what `$(text(r.captured.expr))` depends on the problem")
     S = Tuple(r.selectors)
-    v = _call(r.captured.f, r.captured.expr, S, nothing)
+    v = call_reported(r.captured.f, r.captured.expr, S, nothing)
     return r.captured.literal ? [v...] : v
 end
 
@@ -576,20 +577,20 @@ function reference(tab::NameTable, r::Resolved)
     what = only(_use(sel))
     of_state = what in (:state, :initial, :final, :interior)
     n = tab.dims[of_state ? :state : what]
-    i = _means(tab, s.name)[2]
+    i = meaning_of(tab, s.name)[2]
     if of_state && i == 0 && _is_matrix(tab)
         size = array_size(tab.state::AbstractArgument)
         ranged || return Reference(what, nothing, prod(size))
-        isempty(_names_of_problem(tab, Expr(:tuple, base.args[2:end]...))) || return nothing
+        isempty(names_of_problem(tab, Expr(:tuple, base.args[2:end]...))) || return nothing
         return Reference(what, _entries(r, base, size), prod(size))
     end
     if ranged
         # `q[1](t)` with a component `q`, or rows that depend on the problem: a formula
-        (i == 0 && isempty(_names_of_problem(tab, base.args[2]))) || return nothing
-        rg = _call(r.captured.range, base.args[2], n)
+        (i == 0 && isempty(names_of_problem(tab, base.args[2]))) || return nothing
+        rg = call_reported(r.captured.range, base.args[2], n)
         rg isa Colon && return Reference(what, nothing, n)
         rg isa Union{Integer,AbstractVector{<:Integer}} ||
-            _fail("`$(text(base.args[2]))` is not a set of components")
+            fail_resolution("`$(text(base.args[2]))` is not a set of components")
         return Reference(what, _checked_rows(rg, n, base), n)
     end
     return Reference(what, i == 0 ? nothing : i, n)
@@ -597,13 +598,14 @@ end
 
 # the rows and the columns of `U[i, j]`
 function _entries(r::Resolved, e, size)
-    length(e.args) == 3 ||
-        _fail("`$(text(e))`: the state is a matrix, whose entries have two indices")
-    rgs = _call(r.captured.range, e, size)
+    length(e.args) == 3 || fail_resolution(
+        "`$(text(e))`: the state is a matrix, whose entries have two indices"
+    )
+    rgs = call_reported(r.captured.range, e, size)
     return map(rgs, size) do rg, n
         rg isa Colon && return 1:n
         rg isa Union{Integer,AbstractVector{<:Integer}} ||
-            _fail("`$(text(e))` is not a set of entries")
+            fail_resolution("`$(text(e))` is not a set of entries")
         return _checked_rows(rg, n, e)
     end
 end
@@ -611,12 +613,14 @@ end
 # in a formula, `x[2:end](t)` can be empty
 function _checked_rows(rg, n, e; empty=false)
     if rg isa AbstractVector{Bool}
-        length(rg) == n ||
-            _fail("`$(text(e))`: a mask of length $(length(rg)) for $n components")
+        length(rg) == n || fail_resolution(
+            "`$(text(e))`: a mask of length $(length(rg)) for $n components"
+        )
         rg = findall(rg)
     end
-    empty || !isempty(rg) || _fail("`$(text(e))` selects no component")
-    all(i -> 1 ≤ i ≤ n, rg) || _fail("`$(text(e))` is outside the components 1:$n")
+    empty || !isempty(rg) || fail_resolution("`$(text(e))` selects no component")
+    all(i -> 1 ≤ i ≤ n, rg) ||
+        fail_resolution("`$(text(e))` is outside the components 1:$n")
     return rg
 end
 
@@ -641,7 +645,7 @@ function time_bound(tab::NameTable, r::Resolved)
         isnothing(ref.rg) && ref.n == 1 && return nothing, 1
         ref.rg isa Integer && return nothing, Int(ref.rg)
     end
-    return _fail(
+    return fail_resolution(
         "`$(text(r.captured.expr))` is not a bound of the time";
         suggestion="a bound is a number, or one component of the variable",
     )
@@ -729,25 +733,25 @@ _read(::Variable) = :variable, 0
 _read(::Component{S,I}) where {S,I} = first(_read(S())), I
 
 @inline function (p::PathFunction{W})(r, t, x, u, v, ext...) where {W}
-    return _write!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))
+    return write_values!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))
 end
 @inline (p::PathValue)(t, x, u, v, ext...) = p.f(p.s, PathPoint(t, x, u, v))
 @inline function (p::EndpointFunction{W})(r, x0, xf, v, ext...) where {W}
-    return _write!(r, p.f(p.s, EndPoints(x0, xf, v)), Val(W))
+    return write_values!(r, p.f(p.s, EndPoints(x0, xf, v)), Val(W))
 end
 @inline (p::EndpointValue)(x0, xf, v, ext...) = p.f(p.s, EndPoints(x0, xf, v))
 
-@noinline function _length_error(n, m, ::Val{W}) where {W}
+@noinline function length_error(n, m, ::Val{W}) where {W}
     throw(DimensionMismatch("`$W`: the expression has $m values, $n are expected"))
 end
 
-@inline function _write!(r, y::Tuple, w)
-    length(r) == length(y) || _length_error(length(r), length(y), w)
+@inline function write_values!(r, y::Tuple, w)
+    length(r) == length(y) || length_error(length(r), length(y), w)
     ntuple(i -> (r[firstindex(r) + i - 1]=y[i]; nothing), Val(length(y)))
     return nothing
 end
-@inline function _write!(r, y::Number, w)
-    length(r) == 1 || _length_error(length(r), 1, w)
+@inline function write_values!(r, y::Number, w)
+    length(r) == 1 || length_error(length(r), 1, w)
     r[firstindex(r)] = y
     return nothing
 end
@@ -755,8 +759,8 @@ end
     size = join(Base.size(y), "×")
     throw(DimensionMismatch("`$W`: the expression is a $size array, not a vector"))
 end
-@inline function _write!(r, y, w)
-    length(r) == length(y) || _length_error(length(r), length(y), w)
+@inline function write_values!(r, y, w)
+    length(r) == length(y) || length_error(length(r), length(y), w)
     y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, w)
     r .= y
     return nothing

@@ -518,7 +518,7 @@ _sample(d::Integer, a=0.5) =
 # unwritten.
 function _try_inplace(issues, what, f!, d, args...)
     buf = fill(NaN, d + 2)
-    _try(issues, what, () -> f!(view(buf, 2:(d + 1)), args...)) || return nothing
+    try_check(issues, what, () -> f!(view(buf, 2:(d + 1)), args...)) || return nothing
     bad = findall(isnan, view(buf, 2:(d + 1)))
     isempty(bad) || push!(
         issues,
@@ -530,7 +530,7 @@ function _try_inplace(issues, what, f!, d, args...)
     return nothing
 end
 
-function _try(issues, what, f)
+function try_check(issues, what, f)
     try
         f()
     catch e
@@ -554,11 +554,11 @@ method.
 """
 sample_arguments(::AbstractShape, ocp::AbstractModel) = nothing
 function sample_arguments(::PathShape, ocp::AbstractModel)
-    s = _samples(ocp)
+    s = samples(ocp)
     return (s.t, s.x, s.u, s.v, s.e...)
 end
 function sample_arguments(::EndpointShape, ocp::AbstractModel)
-    s = _samples(ocp)
+    s = samples(ocp)
     return (s.x0, s.xf, s.v, s.e...)
 end
 """
@@ -594,7 +594,7 @@ end
 "A value of the state; `a` tells apart those at several instants."
 state_sample(ocp::AbstractModel, a) = _sample(state_dimension(ocp), a)
 
-function _samples(ocp::AbstractModel)
+function samples(ocp::AbstractModel)
     m, q = control_dimension(ocp), variable_dimension(ocp)
     e = Tuple(_sample(dimension(a)) for a in values(extension_arguments(ocp)))
     return (
@@ -650,14 +650,14 @@ function check_conventions(ocp::AbstractModel)
     end
     check_dynamics!(issues, ocp, path)
     for (i, term) in enumerate(terms(objective(ocp)))
-        what = _term_name(term, i)
+        what = term_name(term, i)
         fs = _hook(issues, "term_callback of the $what", () -> term_callback(term))
         fs isa _Failed && continue
         isnothing(fs) && (_not_checked(issues, what, :term_callback); continue)
         f, shape = fs
         args = _arguments(issues, what, shape, ocp)
         isnothing(args) && continue
-        _try(
+        try_check(
             issues,
             what,
             () -> (
@@ -724,9 +724,9 @@ function _arguments(issues, what, shape, ocp)
     return args
 end
 
-_term_name(::MayerTerm, i) = "Mayer cost"
-_term_name(::LagrangeTerm, i) = "Lagrange cost"
-_term_name(t::AbstractObjectiveTerm, i) = "cost term $i ($(nameof(typeof(t))))"
+term_name(::MayerTerm, i) = "Mayer cost"
+term_name(::LagrangeTerm, i) = "Lagrange cost"
+term_name(t::AbstractObjectiveTerm, i) = "cost term $i ($(nameof(typeof(t))))"
 
 # The kind symbol when the block has the default layout, the type name otherwise.
 function _block_name(block)

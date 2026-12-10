@@ -20,10 +20,10 @@ using ..Operators
 using ..PreModels
 using ..Constraints: constraint!
 using ..QuantumSetters
-using ..TestKit: TestKit, TestProblem, _samples, _try
+using ..TestKit: TestKit, TestProblem, samples, try_check
 using ..TestKit:
     TestKit,
-    _term_name,
+    term_name,
     block_callbacks,
     check_dynamics!,
     getter_modules,
@@ -203,20 +203,20 @@ end
 TestKit.state_sample(qu::quModel, a) = initial_state(qu)        # columns of norm 1
 
 function TestKit.sample_arguments(::InputShape, ocp::AbstractModel)
-    s = _samples(ocp)
+    s = samples(ocp)
     return (s.t, s.u, s.v, s.e...)
 end
 function TestKit.sample_arguments(::StaticShape, ocp::AbstractModel)
-    s = _samples(ocp)
+    s = samples(ocp)
     return (s.v, s.e...)
 end
 function TestKit.sample_arguments(::PointShape, ocp::AbstractModel)
-    s = _samples(ocp)
+    s = samples(ocp)
     return (s.xf, s.v, s.e...)
 end
 
 TestKit.term_callback(t::InputCostTerm) = (t.l, InputShape())
-TestKit._term_name(::InputCostTerm, i) = "integral cost on the control"
+TestKit.term_name(::InputCostTerm, i) = "integral cost on the control"
 
 function TestKit.block_callbacks(b::PointBlock)
     return [
@@ -231,7 +231,7 @@ function TestKit.check_dynamics!(issues, qu::quModel, (t, q, args...))
         a = term.coefficient
         a isa Real && continue
         what = "coefficient of the term :$(term.label)"
-        _try(issues, what, () -> a(t, args...) isa Real || _not_real(issues, what)) &&
+        try_check(issues, what, () -> a(t, args...) isa Real || _not_real(issues, what)) &&
             _check_uses(issues, what, qu, term, names, (t, args...))
     end
     return nothing

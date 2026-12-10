@@ -16,7 +16,7 @@ using ..Schrodinger
 using ..Schrodinger: check_norms, hermitian, initial_issues, terms_issues
 using ..Models: Models, dynamics_setter, state_issues
 using ..PreModels
-using ..PreModels: AbstractPart, _check_declared, _check_name, _check_once, _check_new_names
+using ..PreModels: AbstractPart, check_declared, check_name, check_once, check_new_names
 using ..PreModels: PreModels, cost_suggestion, is_part, part_issues, part_names
 using ..Arguments: implicit_names
 using OrderedCollections: OrderedDict
@@ -155,14 +155,14 @@ function quantum_state!(
     replace::Bool=false,
 )
     setter = "quantum_state!"
-    _check_once(pre, :state, replace, setter)
+    check_once(pre, :state, replace, setter)
     d = _site_dimensions(dims, setter)
     n = prod(d)
     S, k = _shape(shape, n, setter)
     nm = string(name)
-    _check_name(nm, "state", setter)
+    check_name(nm, "state", setter)
     a = QuantumState{S}(nm, d, k, _entries(components, S, nm, n, setter))
-    _check_new_names(pre, argument_names(a), :state, setter)
+    check_new_names(pre, argument_names(a), :state, setter)
     for k in keys(pre.extensions)
         is_part(Val(k), a) && throw(
             IncorrectArgument(
@@ -201,7 +201,7 @@ function _entries(components, S, nm, n, setter)
         ),
     )
     e = String[string(c) for c in components]
-    foreach(c -> _check_name(c, "entry of the state", setter), e)
+    foreach(c -> check_name(c, "entry of the state", setter), e)
     length(e) == n || throw(
         IncorrectArgument(
             "$(length(e)) names are given for the $n entries of the state";
@@ -210,7 +210,7 @@ function _entries(components, S, nm, n, setter)
         ),
     )
     # the default names are not stored
-    return all(i -> e[i] == string(nm, Arguments._subscript(i)), 1:n) ? nothing : e
+    return all(i -> e[i] == string(nm, Arguments.subscript(i)), 1:n) ? nothing : e
 end
 
 # ---------------------------------------------------------------------------------------
@@ -227,7 +227,7 @@ propagator, and is its default. Requires `quantum_state!`.
 function initial_state!(pre::PreModel, E; replace::Bool=false)
     setter = "initial_state!"
     a = _quantum_state(pre, setter)
-    _check_once(pre, :initial_state, replace, setter)
+    check_once(pre, :initial_state, replace, setter)
     V = _initial_array(E, setter)
     issues = initial_issues(V, a)
     isempty(issues) || throw(
@@ -248,7 +248,7 @@ Remove the initial value of the state. That of a propagator is then the identity
 the other shapes of a quantum state need a new one.
 """
 function remove_initial_state!(pre::PreModel)
-    _check_declared(pre, :initial_state, "remove_initial_state!")
+    check_declared(pre, :initial_state, "remove_initial_state!")
     delete!(pre.parts, :initial_state)
     return nothing
 end
@@ -284,7 +284,7 @@ end
 
 function _check_operator_name(nm::Symbol, setter)
     s = string(nm)
-    _check_name(s, "operator", setter)
+    check_name(s, "operator", setter)
     # a reserved word is an identifier, but is not read as a name
     is_name = Base.isidentifier(nm) && Meta.parse(s; raise=false) === nm && !all(==('_'), s)
     (is_name && !(nm in (:im, :I, :∑, :sum))) || throw(
@@ -354,7 +354,7 @@ function _operators!(pre::PreModel, names::Vector{Symbol}, sources, replace, set
                 ),
             )
     end
-    _check_new_names(pre, string.(names), :operators, setter)
+    check_new_names(pre, string.(names), :operators, setter)
     for (nm, f) in zip(names, sources)
         ops[nm] = f
     end

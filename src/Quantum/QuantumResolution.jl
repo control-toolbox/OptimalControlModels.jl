@@ -12,10 +12,11 @@ using ..QuantumSetters: OperatorTable
 using ..Syntax: EndPoints, PathPoint, Site
 using ..QuantumSyntax: OnePoint
 using ..Resolution
-using ..Resolution: @statement_function, _fail, _length_error, _means, _time_name
+using ..Resolution:
+    @statement_function, fail_resolution, length_error, meaning_of, time_variable_name
 using ..Resolution:
     Resolution,
-    _write!,
+    write_values!,
     array_size,
     automatic_meanings!,
     checked_values,
@@ -70,9 +71,9 @@ end
 
 function Resolution.misplaced(::Val{:operator}, tab, s::Site)
     x = isnothing(tab.state) ? "x" : name(tab.state)
-    return _fail(
+    return fail_resolution(
         "`$(s.name)` is an operator, and operators stand in the Hamiltonian, or in the second argument of `expectation`";
-        suggestion="write `expectation($x($(_time_name(tab))), P)`, where `P` is made of operators, with the sums inside, or write `\$$(s.name)` for a value of yours with this name",
+        suggestion="write `expectation($x($(time_variable_name(tab))), P)`, where `P` is made of operators, with the sums inside, or write `\$$(s.name)` for a value of yours with this name",
     )
 end
 
@@ -111,7 +112,7 @@ function joined_operators(tab::NameTable, n::Symbol)
         end
     end
     push!(pieces, letters * digits)
-    ok = all(p -> _means(tab, Symbol(p))[1] === :operator, pieces) && !isempty(digits)
+    ok = all(p -> meaning_of(tab, Symbol(p))[1] === :operator, pieces) && !isempty(digits)
     return ok && length(pieces) > 1 ? pieces : nothing
 end
 
@@ -125,14 +126,14 @@ end
 @statement_function PointFunction "Function of the state at one instant, in place: `d!(r, q, v)`."
 
 @inline function (p::InputFunction{W})(r, t, u, v, ext...) where {W}
-    return _write!(r, p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
+    return write_values!(r, p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
 end
 @inline (p::InputValue)(t, u, v, ext...) = p.f(p.s, PathPoint(t, nothing, u, v))
 @inline function (p::StaticFunction{W})(r, v, ext...) where {W}
-    return _write!(r, p.f(p.s, EndPoints(nothing, nothing, v)), Val(W))
+    return write_values!(r, p.f(p.s, EndPoints(nothing, nothing, v)), Val(W))
 end
 @inline function (p::PointFunction{W})(r, q, v, ext...) where {W}
-    return _write!(r, p.f(p.s, OnePoint(q, v)), Val(W))
+    return write_values!(r, p.f(p.s, OnePoint(q, v)), Val(W))
 end
 
 # The captured expression of a quantum problem: a complex value is an error, also when its
@@ -168,9 +169,9 @@ struct Parts{Y}
     y::Y
 end
 @inline (g::ComplexParts)(s, z) = Parts(g.f(s, z))
-@inline function Resolution._write!(r, p::Parts, w)
+@inline function Resolution.write_values!(r, p::Parts, w)
     k = length(p.y)
-    length(r) == 2k || _length_error(length(r), 2k, w)
+    length(r) == 2k || length_error(length(r), 2k, w)
     for (i, z) in enumerate(p.y)
         r[firstindex(r) + i - 1] = real(z)
         r[firstindex(r) + k + i - 1] = imag(z)

@@ -23,23 +23,23 @@ using ..Syntax:
     StateFinal,
     StateInterior,
     Variable,
-    _base,
-    _capture,
-    _close_end,
-    _components,
-    _derivative,
-    _explicit_keyword,
-    _fail,
-    _is_role,
-    _iscall,
-    _no_interpolation,
-    _open_end,
-    _show_interpolated,
-    _slot!,
-    _small!,
-    _strip,
-    _strip_block,
-    _word_after,
+    base_name,
+    capture_expr,
+    close_end,
+    read_components,
+    derivative_of,
+    explicit_keyword,
+    fail_syntax,
+    is_role_word,
+    is_call,
+    no_interpolation,
+    open_end,
+    show_interpolated,
+    slot!,
+    small!,
+    strip_expr,
+    strip_block,
+    word_after,
     bound_names,
     free_names,
     substitute,
@@ -59,7 +59,7 @@ using ..Syntax:
     value
 
 export SchrodingerForm, FunctionalCall, OperatorArgument, OnePoint
-export Node, Factor, Placed, Sum, Product, Power, Adjoint, Each, expression
+export Node, Factor, Placed, Sum, Product, Power, Adjoint, Each
 
 const COMPLEX_SETS = ('C', 'ℂ')
 const SUMS = (:∑, :sum)
@@ -122,10 +122,10 @@ function Syntax.read_call(::FunctionalName, e, c::Capture, functions, show)
     isnothing(k) && return nothing
     kws = Any[]
     for a in filter(is_keyword, e.args[2:end])
-        append!(kws, a.head === :parameters ? map(_explicit_keyword, a.args) : Any[a])
+        append!(kws, a.head === :parameters ? map(explicit_keyword, a.args) : Any[a])
     end
     keywords = Expr(:tuple, Expr(:parameters, kws...))
-    value = _small!(functions, Expr(:tuple, f, Expr(:tuple, others...), keywords))
+    value = small!(functions, Expr(:tuple, f, Expr(:tuple, others...), keywords))
     return FunctionalCall(
         n, k, show(Expr(:tuple, others..., map(a -> a.args[end], kws)...)), value
     )
@@ -152,7 +152,7 @@ function Syntax.read_space(
 )
     set = membership.args[3]
     _is_complex(set) || return nothing
-    role === :state || _fail(
+    role === :state || fail_syntax(
         "`$(text(set))` is a complex set, and the $role is real";
         suggestion=if role === :time
             "write `$name ∈ [t0, tf], time`"
@@ -172,16 +172,16 @@ end
 function _quantum_state(r::Reader, name, membership, replace; given)
     set = membership.args[3]
     space, shape = set, QuoteNode(:state)
-    if _iscall(set, :L)
+    if is_call(set, :L)
         length(set.args) == 2 || _bad_space(set)
         space, shape = set.args[2], QuoteNode(:propagator)
-    elseif _iscall(set, :^) && length(set.args) == 3 && !_is_line(set.args[2])
-        space, shape = set.args[2], _capture(r, substitute(set.args[3], r.aliases))
+    elseif is_call(set, :^) && length(set.args) == 3 && !_is_line(set.args[2])
+        space, shape = set.args[2], capture_expr(r, substitute(set.args[3], r.aliases))
     end
     dims = Any[]
     _spaces!(dims, space, set)
-    comps = given ? _components(r, membership) : Symbol[]
-    parts = Any[shape, (_capture(r, substitute(d, r.aliases)) for d in dims)...]
+    comps = given ? read_components(r, membership) : Symbol[]
+    parts = Any[shape, (capture_expr(r, substitute(d, r.aliases)) for d in dims)...]
     return Draft(:quantum_state; name, components=comps, parts, replace)
 end
 
@@ -191,10 +191,10 @@ _is_line(e) = e in (:C, :ℂ)
 function _spaces!(dims, e, set)
     if _is_line(e)
         push!(dims, 1)
-    elseif _iscall(e, :⊗)
+    elseif is_call(e, :⊗)
         foreach(a -> _spaces!(dims, a, set), e.args[2:end])
-    elseif _iscall(e, :^) && length(e.args) == 3 && _is_line(e.args[2])
-        _iscall(e.args[3], :×) && _bad_space(set)
+    elseif is_call(e, :^) && length(e.args) == 3 && _is_line(e.args[2])
+        is_call(e.args[3], :×) && _bad_space(set)
         push!(dims, e.args[3])
     else
         d = e isa Symbol ? superscript_dimension(e, COMPLEX_SETS) : nothing
@@ -204,7 +204,7 @@ function _spaces!(dims, e, set)
     return dims
 end
 function _bad_space(set)
-    return _fail(
+    return fail_syntax(
         "the set `$(text(set))` is not understood";
         suggestion="write `C² ⊗ C²` or `C^[2, 2]` for a state, `L(C² ⊗ C²)` for a propagator, `(C² ⊗ C²)^k` for `k` states",
     )
@@ -213,22 +213,23 @@ end
 # `(X, Y, Z) = spin_matrices, operators`
 Syntax.is_role(::OperatorRole) = true
 function Syntax.read_role(::OperatorRole, r::Reader, a, t)
-    word = _word_after(_is_role, t)
+    word = word_after(is_role_word, t)
     marks = t.args[2:end]
     replace = length(marks) == 2 && marks[2] === :replace
-    (marks[1] === word && (length(marks) == 1 || replace)) || _fail(
+    (marks[1] === word && (length(marks) == 1 || replace)) || fail_syntax(
         "`$(join(text.(marks), ", "))` is not understood after the source of an operator";
         suggestion="write `Z = e, operator`, and possibly `replace`; `\$$word` is a value defined outside the block",
     )
     names = a isa Expr && a.head === :tuple ? a.args : Any[a]
-    all(n -> n isa Symbol, names) || _fail("`$(text(a))` is not the name of an operator")
-    _no_interpolation(r, "the name of an operator", names...)
+    all(n -> n isa Symbol, names) ||
+        fail_syntax("`$(text(a))` is not the name of an operator")
+    no_interpolation(r, "the name of an operator", names...)
     source = substitute(t.args[1], r.aliases)
     draft = Draft(
         :operators;
         name=word,
         components=Symbol[names...],
-        parts=Any[_capture(r, source)],
+        parts=Any[capture_expr(r, source)],
         replace,
     )
     return draft, Expr(:(=), a, Expr(:tuple, source, marks...))
@@ -379,7 +380,7 @@ function Syntax.bind(s::SchrodingerForm, fs, missing)
     )
 end
 
-_shown(r::Reader, e) = _strip(_show_interpolated(r, e))
+_shown(r::Reader, e) = strip_expr(show_interpolated(r, e))
 
 # `∑` is the sum of Julia
 _julia_sums(e) = e
@@ -390,7 +391,7 @@ function _julia_sums(e::Expr)
     return Expr(e.head, args...)
 end
 function _is_sum(e)
-    return _iscall(e, SUMS) &&
+    return is_call(e, SUMS) &&
            length(e.args) == 2 &&
            e.args[2] isa Expr &&
            e.args[2].head in (:generator, :flatten)
@@ -405,17 +406,17 @@ end
 
 # an index, for `n = (values of the local names, value of end)`
 function _index!(r::Reader, i, locals)
-    i isa Number && return _small!(r.functions, i)
-    e = _close_end(i, :($(r.functions.n)[2]))
-    isempty(locals) && return _small!(r.functions, e)
+    i isa Number && return small!(r.functions, i)
+    e = close_end(i, :($(r.functions.n)[2]))
+    isempty(locals) && return small!(r.functions, e)
     values = Expr(:(=), Expr(:tuple, locals...), :($(r.functions.n)[1]))
-    return _small!(r.functions, Expr(:let, Expr(:block, values), e))
+    return small!(r.functions, Expr(:let, Expr(:block, values), e))
 end
 
 # whether an index can be read when the block is run: no name of the user, which can change
 _is_static(e, locals) = e isa Integer || e === :end || e === :begin || e in locals
 function _is_static(e::Expr, locals)
-    return _iscall(e, (:+, :-, :*, :÷, :div, :mod, :mod1)) &&
+    return is_call(e, (:+, :-, :*, :÷, :div, :mod, :mod1)) &&
            all(a -> _is_static(a, locals), e.args[2:end])
 end
 
@@ -432,7 +433,7 @@ function _factor(r::Reader, e, locals, has_function=true)
         elseif has_function
             code = Expr(:->, Expr(:tuple, c.S, c.z), Expr(:block, r.line, body))
             isempty(locals) || (code = Expr(:->, Expr(:tuple, locals...), code))
-            _slot!(r.functions, code)
+            slot!(r.functions, code)
         end
         sites = map(c.sites) do s
             s.kind === :group || push!(r.functions.names, s.name)
@@ -441,11 +442,13 @@ function _factor(r::Reader, e, locals, has_function=true)
         captured = Captured(
             _shown(r, e), sites, c.thunks, f, false, nothing, nothing, Set{Symbol}()
         )
-        value = e isa Number ? f : _small!(r.functions, _with_locals(r, x, locals))
+        value = e isa Number ? f : small!(r.functions, _with_locals(r, x, locals))
         index = nothing
         if e isa Expr && e.head === :call && length(e.args) == 2
             x = e.args[1]
-            if _base(x) isa Symbol && length(x.args) == 2 && _is_static(x.args[2], locals)
+            if base_name(x) isa Symbol &&
+                length(x.args) == 2 &&
+                _is_static(x.args[2], locals)
                 index = _index!(r, x.args[2], locals)
             end
         end
@@ -460,14 +463,14 @@ _ends_with_digit(e::Symbol) = isnumeric(last(string(e)))
 _may_have_operator(e, locals) = false
 _may_have_operator(e::Symbol, locals) = !(e in locals) && _ends_with_digit(e)
 function _may_have_operator(e::Expr, locals)
-    b = _base(e)
+    b = base_name(e)
     b isa Symbol && return !(b in locals)
     _is_sum(e) && return _may_have_operator(_body(e.args[2]), locals)
     return _is_opened(e) && any(a -> _may_have_operator(a, locals), _operands(e))
 end
 function _is_opened(e::Expr)
-    return _iscall(e, (:+, :-, :*, :/)) ||
-           (_iscall(e, :^) && length(e.args) == 3) ||
+    return is_call(e, (:+, :-, :*, :/)) ||
+           (is_call(e, :^) && length(e.args) == 3) ||
            e.head === Symbol("'") ||
            e.head === :block
 end
@@ -498,33 +501,33 @@ end
 
 # the tree of `e`; `inside` a product, a sum can also be a factor without operator
 function _node(r::Reader, e, locals, inside::Bool)
-    e isa Expr && e.head === :block && (e = _strip(e))
+    e isa Expr && e.head === :block && (e = strip_expr(e))
     _may_have_operator(e, locals) || return _factor(r, e, locals)
-    if e isa Symbol || _base(e) isa Symbol
+    if e isa Symbol || base_name(e) isa Symbol
         idx = e isa Symbol ? Any[] : e.args[2:end]
         values = Any[_index!(r, i, locals) for i in idx]
         names = mapreduce(free_names, union, idx; init=Set{Symbol}())
         setdiff!(names, locals, (:end, :begin))
         static = all(i -> _is_static(i, locals), idx)
         factor = _factor(r, e, locals, !static)
-        name = e isa Symbol ? e : _base(e)
-        return Placed(name, values, names, static, any(_open_end, idx), factor)
+        name = e isa Symbol ? e : base_name(e)
+        return Placed(name, values, names, static, any(open_end, idx), factor)
     end
     shown = _shown(r, e)
     whole() = inside ? _factor(r, e, locals) : nothing
-    if _iscall(e, (:+, :-)) && !_is_negation(e)
+    if is_call(e, (:+, :-)) && !_is_negation(e)
         terms = Tuple{Bool,Node}[]
         _sum!(terms, r, e, locals, inside, true)
         return Sum(shown, terms, whole())
-    elseif _is_negation(e) && _is_sum_of_terms(_strip(e.args[2]))
+    elseif _is_negation(e) && _is_sum_of_terms(strip_expr(e.args[2]))
         terms = Tuple{Bool,Node}[]
         _sum!(terms, r, e.args[2], locals, inside, false)
         return Sum(shown, terms, whole())
-    elseif _iscall(e, (:*, :/)) || _is_negation(e)
+    elseif is_call(e, (:*, :/)) || _is_negation(e)
         factors = Tuple{Bool,Node}[]
         positive = _product!(factors, r, e, locals, true)
         return Product(shown, positive, factors)
-    elseif _iscall(e, :^)
+    elseif is_call(e, :^)
         base = _node(r, e.args[2], locals, true)
         return Power(shown, base, _factor(r, e.args[3], locals), whole())
     elseif e.head === Symbol("'")
@@ -535,15 +538,15 @@ function _node(r::Reader, e, locals, inside::Bool)
     inner = Symbol[setdiff(locals, new); new]
     names = setdiff(free_names(_with_body(g, nothing)), locals)
     list = Expr(:comprehension, _with_body(g, Expr(:tuple, inner...)))
-    iterator = _small!(r.functions, _with_locals(r, list, locals))
+    iterator = small!(r.functions, _with_locals(r, list, locals))
     return Each(shown, iterator, names, _node(r, _body(g), inner, inside), whole())
 end
 
-_is_negation(e) = _iscall(e, :-) && length(e.args) == 2
-_is_sum_of_terms(e) = _iscall(e, (:+, :-)) && !_is_negation(e)
+_is_negation(e) = is_call(e, :-) && length(e.args) == 2
+_is_sum_of_terms(e) = is_call(e, (:+, :-)) && !_is_negation(e)
 
 function _sum!(terms, r, e, locals, inside, positive)
-    e isa Expr && e.head === :block && (e = _strip(e))
+    e isa Expr && e.head === :block && (e = strip_expr(e))
     if _is_sum_of_terms(e)
         for (k, a) in enumerate(e.args[2:end])
             p = e.args[1] === :- && k == 2 ? !positive : positive
@@ -559,16 +562,16 @@ end
 
 # returns the sign
 function _product!(factors, r, e, locals, multiplies)
-    e isa Expr && e.head === :block && (e = _strip(e))
-    if _iscall(e, :*)
+    e isa Expr && e.head === :block && (e = strip_expr(e))
+    if is_call(e, :*)
         signs = map(a -> _product!(factors, r, a, locals, multiplies), e.args[2:end])
         return iseven(count(!, signs))
-    elseif _iscall(e, :/) && length(e.args) == 3
+    elseif is_call(e, :/) && length(e.args) == 3
         sign = _product!(factors, r, e.args[2], locals, multiplies)
         # the denominator is kept whole
         push!(factors, (!multiplies, _node(r, e.args[3], locals, true)))
         return sign
-    elseif _is_negation(e) && !_is_sum_of_terms(_strip(e.args[2]))
+    elseif _is_negation(e) && !_is_sum_of_terms(strip_expr(e.args[2]))
         return !_product!(factors, r, e.args[2], locals, multiplies)
     end
     push!(factors, (multiplies, _node(r, e, locals, true)))
@@ -607,8 +610,8 @@ function Syntax.read_argument(::Val{:expectation}, r::Reader, f, args, bound)
     x = x isa Expr && x.head === :call ? x.args[1] : x
     x = x isa Symbol && !(x in bound) ? x : nothing
     node = _may_have_operator(a, Symbol[]) ? _node(r, a, Symbol[], true) : nothing
-    value = _small!(r.functions, _julia_sums(a))
-    return OperatorArgument(x, _shown(r, a), f, _small!(r.functions, f), value, node)
+    value = small!(r.functions, _julia_sums(a))
+    return OperatorArgument(x, _shown(r, a), f, small!(r.functions, f), value, node)
 end
 
 function Syntax.read_dynamics(::Val{:*}, r::Reader, d::Derivative, right)
@@ -617,7 +620,7 @@ end
 
 # `d(t) == first * h * last`, or `unit * d(t) == h * last`: the form, or nothing in a vector
 function _schrodinger(r::Reader, d::Derivative, unit, right)
-    (_iscall(right, :*) && length(right.args) ≥ 3) || return Any[]
+    (is_call(right, :*) && length(right.args) ≥ 3) || return Any[]
     args = right.args[2:end]
     x = args[end]
     (x isa Expr && x.head === :call && length(x.args) == 2) || return Any[]
@@ -630,7 +633,7 @@ function _schrodinger(r::Reader, d::Derivative, unit, right)
         e = length(between) == 1 ? only(between) : Expr(:call, :*, between...)
         _node(r, e, Symbol[], false)
     end
-    return Any[SchrodingerForm(d, constant(unit), constant(one), h, _capture(r, x))]
+    return Any[SchrodingerForm(d, constant(unit), constant(one), h, capture_expr(r, x))]
 end
 
 # `im * U̇(t) == H * U(t)`
@@ -639,14 +642,14 @@ function Syntax.read_equation(::Val{:*}, r::Reader, written, x, label, replace)
     length(l.args) ≥ 3 || return nothing
     d = l.args[end]
     unit = length(l.args) == 3 ? l.args[2] : Expr(:call, l.args[1:(end - 1)]...)
-    is_explicit = d isa Expr && d.head === :call && _iscall(d.args[1], DERIVATIVES)
-    d = _derivative(r, d)
+    is_explicit = d isa Expr && d.head === :call && is_call(d.args[1], DERIVATIVES)
+    d = derivative_of(r, d)
     isnothing(d) && return nothing
-    form = _schrodinger(r, d, substitute(unit, r.aliases), _strip_block(x.args[3]))
+    form = _schrodinger(r, d, substitute(unit, r.aliases), strip_block(x.args[3]))
     isempty(form) && return nothing
     # `im * ∂(U)(t)` is nothing else
-    left = is_explicit ? nothing : _capture(r, x.args[2])
-    parts = Any[left, _capture(r, x.args[3]), form...]
+    left = is_explicit ? nothing : capture_expr(r, x.args[2])
+    parts = Any[left, capture_expr(r, x.args[3]), form...]
     return Draft(:unit_equation; parts, label, replace)
 end
 

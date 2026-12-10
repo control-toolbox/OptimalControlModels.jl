@@ -96,9 +96,9 @@ argument with too many components to list them has a method.
 """
 implicit_names(::Any, names) = String[]
 
-const _SUBSCRIPTS = ('₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉')
+const SUBSCRIPTS = ('₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉')
 
-_subscript(k::Integer) = join(_SUBSCRIPTS[d + 1] for d in reverse(digits(k)))
+subscript(k::Integer) = join(SUBSCRIPTS[d + 1] for d in reverse(digits(k)))
 
 """
 $(TYPEDSIGNATURES)
@@ -117,7 +117,7 @@ function default_components(name::AbstractString, n::Integer)
         ),
     )
     n == 1 && return [String(name)]
-    return [string(name, _subscript(k)) for k in 1:n]
+    return [string(name, subscript(k)) for k in 1:n]
 end
 
 """

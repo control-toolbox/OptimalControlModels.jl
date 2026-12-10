@@ -18,11 +18,11 @@ using ..Functionals
 using ..PreModels
 using ..Constraints
 using ..Models
-using ..Models: Callback, _number_type, _term_or_throw, _value
+using ..Models: Callback, number_type, term_or_throw, constraint_value
 using ..Models:
     Models,
-    _callbacks,
-    _has_time,
+    collect_callbacks,
+    has_time,
     compared_parts,
     constraint_function,
     control_dependence,
@@ -56,7 +56,8 @@ $(TYPEDEF)
 Immutable description of an optimal control problem on a closed quantum system, built by
 `build` from a `PreModel` whose state is a quantum one. It is read with the getters of a
 `Model`, except those on the components of a real state, and with getters of its own. As for
-a `Model`, the type parameters are not part of the API.
+a `Model`, the type parameters are not part of the API. The lowercase prefix `qu` is kept for
+consistency with quOC.jl.
 
 $(TYPEDFIELDS)
 """
@@ -127,15 +128,17 @@ Models.parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} 
 # Build
 # ---------------------------------------------------------------------------------------
 
-function Models._callbacks(d::SchrodingerDynamics)
+function Models.collect_callbacks(d::SchrodingerDynamics)
     fs = (t.coefficient for t in d.terms if !(t.coefficient isa Number))
     return Callback[Callback(f, true, false) for f in fs]
 end
-Models._callbacks(@nospecialize(t::InputCostTerm)) = Callback[Callback(t.l, true, false)]
-function Models._callbacks(@nospecialize(d::PointDeclaration))
+function Models.collect_callbacks(@nospecialize(t::InputCostTerm))
+    return Callback[Callback(t.l, true, false)]
+end
+function Models.collect_callbacks(@nospecialize(d::PointDeclaration))
     return Callback[Callback(d.f, false, false)]
 end
-Models._has_time(::StaticConstraint) = false
+Models.has_time(::StaticConstraint) = false
 
 function Models.freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, def)
     decl = copy(pre.dynamics::SchrodingerDynamics)
@@ -167,7 +170,7 @@ function Models.freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, 
         dyn,
         pre.objective,
         blocks,
-        PreModels._copy_declarations(pre.constraints),
+        PreModels.copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         def,
@@ -194,7 +197,7 @@ _is_identity(E::Array) = all(k -> E[k] == (k[1] == k[2]), CartesianIndices(E))
 function Models.constraint_function(
     ::PointConstraint, d::PointDeclaration, ocp::AbstractModel
 )
-    return _value(in_place(d.f), d, ocp)
+    return constraint_value(in_place(d.f), d, ocp)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -229,7 +232,7 @@ end
 has_input_cost(ocp::AbstractModel) = has_term(ocp.objective, InputCostTerm)
 "The integrand `l(t, u, v)` of the integral cost without the state."
 function input_cost(ocp::AbstractModel)
-    return _term_or_throw(find_term(ocp.objective, InputCostTerm), "input").l
+    return term_or_throw(find_term(ocp.objective, InputCostTerm), "input").l
 end
 
 "The dimensions of the sites, a vector. For a pre-model without quantum state, `nothing`."
@@ -285,7 +288,7 @@ arguments come last. For tests and small cases: its size is that of the whole sp
 """
 function hamiltonian_matrix(qu::quModel, args::Vararg{Any,N}) where {N}
     a! = hamiltonian_coefficients(qu)
-    R = float(promote_type(constant_type(a!), map(_number_type, args)...))
+    R = float(promote_type(constant_type(a!), map(number_type, args)...))
     a = Vector{R}(undef, length(qu.terms))
     a!(a, args...)
     return _matrix(qu.terms, a, qu.state.dims)

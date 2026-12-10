@@ -353,8 +353,8 @@ end
     # the default names are recognised, not stored
     a = QuantumState{:state}("q", fill(2, 40), 1, nothing)
     @test OCM.Quantum.component_index(a, "q₁₂") == 12
-    @test OCM.Quantum.component_index(a, "q" * OCM.Arguments._subscript(2^40)) == 2^40
-    for nm in ("q", "q₀", "q₀₁", "q1", "p₁", "q" * OCM.Arguments._subscript(2^40 + 1))
+    @test OCM.Quantum.component_index(a, "q" * OCM.Arguments.subscript(2^40)) == 2^40
+    for nm in ("q", "q₀", "q₀₁", "q1", "p₁", "q" * OCM.Arguments.subscript(2^40 + 1))
         @test isnothing(OCM.Quantum.component_index(a, nm))
     end
     @test OCM.argument_names(a) == ["q"]

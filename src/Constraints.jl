@@ -495,7 +495,7 @@ function check_bounds(lb, ub, context)
     return l, u
 end
 
-function _range(rg, n, context)
+function checked_range(rg, n, context)
     r = rg isa Integer ? (Int(rg):Int(rg)) : rg
     r isa AbstractVector{<:Integer} || throw(
         IncorrectArgument(
@@ -577,7 +577,7 @@ function declare(kind::AbstractBoxKind, pre::PreModel; rg=nothing, lb=nothing, u
         throw(IncorrectArgument(reason; suggestion, context=ctx))
     end
     n = _argument_dimension(pre, box_argument(kind))
-    r = isnothing(rg) ? nothing : _range(rg, n, ctx)
+    r = isnothing(rg) ? nothing : checked_range(rg, n, ctx)
     l, u = check_bounds(lb, ub, ctx)
     d = isnothing(r) ? n : length(r)
     length(l) == d || throw(
@@ -600,12 +600,12 @@ function declare(
 )
     ctx = "constraint!(pre, :$(kind_symbol(kind)))"
     check_function(kind, f, pre, ctx)
-    l, u = _function_bounds(f, lb, ub, codim_f, ctx)
+    l, u = function_bounds(f, lb, ub, codim_f, ctx)
     return NonlinearDeclaration(kind, f, l, u)
 end
 
 # the bounds of the values of a function, checked with the function
-function _function_bounds(f, lb, ub, codim_f, ctx)
+function function_bounds(f, lb, ub, codim_f, ctx)
     isnothing(f) && throw(
         IncorrectArgument(
             "f is required";
@@ -860,7 +860,7 @@ function empty_block(kind::AbstractNonlinearKind)
     )
 end
 
-function _eltype(decls)
+function bounds_eltype(decls)
     return isempty(decls) ? Float64 : promote_type((eltype(last(d).lb) for d in decls)...)
 end
 
@@ -876,7 +876,7 @@ function assemble(kind::AbstractConstraintKind, decls, pre::PreModel)
 end
 
 function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::PreModel)
-    T = _eltype(decls)
+    T = bounds_eltype(decls)
     a = argument(pre, box_argument(kind))::AbstractArgument   # kind_issues checked it
     n = dimension(a)
     pos = Dict{Int,Int}()
@@ -909,7 +909,7 @@ function assemble(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::Pre
 end
 
 function assemble(kind::AbstractNonlinearKind, decls::AbstractVector{<:Pair}, pre::PreModel)
-    T = _eltype(decls)
+    T = bounds_eltype(decls)
     lb, ub, labs = T[], T[], Vector{Symbol}[]
     ranges, fs = UnitRange{Int}[], Any[]
     rows = Dict{Symbol,Vector{Int}}()
@@ -962,7 +962,7 @@ function kind_issues(kind::AbstractBoxKind, decls::AbstractVector{<:Pair}, pre::
         return push!(issues, Issue(reason; suggestion, context="constraints"))
     end
     n = _argument_dimension(pre, box_argument(kind))
-    T = _eltype(decls)
+    T = bounds_eltype(decls)
     lo, hi, who = Dict{Int,T}(), Dict{Int,T}(), Dict{Int,Vector{Symbol}}()
     for (label, d) in decls
         r = constraint_range(d, n)
