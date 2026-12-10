@@ -3,7 +3,7 @@ Text display of pre-models and models, in mathematical form.
 """
 module Display
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDSIGNATURES
 using Compat: @compat
 using ..Basics
 using ..Arguments

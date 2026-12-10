@@ -5,12 +5,12 @@ return a new model with a constraint added, removed or updated, or with any edit
 """
 module Editing
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDSIGNATURES
 using ..Basics
 using ..PreModels
 using ..Constraints
 using ..Models
-import ..Basics: map_functions
+using ..Basics: Basics, map_functions
 
 export remove_constraint!,
     update_constraint!,
@@ -166,7 +166,7 @@ $(TYPEDSIGNATURES)
 A new model with each callback `f` of `ocp` replaced by `w(f)`: `map_functions!` through
 `rebuild`. `ocp` is unchanged.
 """
-map_functions(w, ocp::AbstractModel) = rebuild(pre -> map_functions!(w, pre), ocp)
+Basics.map_functions(w, ocp::AbstractModel) = rebuild(pre -> map_functions!(w, pre), ocp)
 
 # Labels and kinds may be given as strings, as names and time points are.
 function remove_constraint!(pre::PreModel, label::AbstractString)

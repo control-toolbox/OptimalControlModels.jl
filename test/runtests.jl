@@ -44,6 +44,7 @@ end
     @testset "Setter inputs" include("test_inputs.jl")
     @testset "Reports" include("test_reports.jl")
     @testset "CTModels coverage" include("ctmodels/coverage.jl")
+    @testset "Meta" include("test_meta.jl")
     @testset "Aqua" begin
         Aqua.test_all(OptimalControlModels)
     end

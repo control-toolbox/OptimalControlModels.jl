@@ -4,9 +4,9 @@ points, in an immutable registry of named time points.
 """
 module Times
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
-import ..Basics: name
+using ..Basics: Basics, name
 
 export AbstractTimePoint, FixedTime, FreeTime, TimeRegistry
 export time_value,
@@ -20,7 +20,7 @@ Abstract type of a named time point. Concrete points are `FixedTime` (a value) a
 """
 abstract type AbstractTimePoint end
 
-name(p::AbstractTimePoint) = p.name
+Basics.name(p::AbstractTimePoint) = p.name
 
 """
 $(TYPEDEF)

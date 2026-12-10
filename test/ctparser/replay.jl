@@ -27,14 +27,14 @@ for f in names(O)
 end
 
 module CTBase
-    import ..O
+    using ..Replay: O
     const ParsingError = O.ParsingError
     const IncorrectArgument = O.IncorrectArgument
     const PreconditionError = O.PreconditionError
 end
 const CTModels = Replay
 module CTParser
-    import ..Replay
+    using ..Replay: Replay
     const var"@def" = getfield(Replay, Symbol("@def"))
 end
 # the value of what a rejected statement assigns: every assertion on it fails

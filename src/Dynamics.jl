@@ -4,12 +4,12 @@ rows, assembled at build into one in-place function.
 """
 module Dynamics
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
 
 export AbstractDynamics, FullDynamics, PartialDynamics, Stacked
 export dynamics_parts, assemble_dynamics, dynamics_issues
-import ..Basics: map_functions
+using ..Basics: Basics, map_functions
 
 """
 $(TYPEDEF)
@@ -97,11 +97,11 @@ struct PartialDynamics <: AbstractDynamics
     end
 end
 
-map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
-function map_functions(w, d::PartialDynamics)
+Basics.map_functions(w, d::FullDynamics) = FullDynamics(w(d.f!))
+function Basics.map_functions(w, d::PartialDynamics)
     return PartialDynamics([rg => w(f) for (rg, f) in d.parts])
 end
-function map_functions(w, d::AbstractDynamics)
+function Basics.map_functions(w, d::AbstractDynamics)
     return throw(
         IncorrectArgument(
             "map_functions has no method for the dynamics form $(typeof(d))";

@@ -12,7 +12,7 @@ An `:equation` that can be a Schrödinger equation has a `SchrodingerForm` after
 """
 module QuantumSyntax
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS
 using ..Syntax
 using ..Syntax:
     Capture,
@@ -46,7 +46,8 @@ using ..Syntax:
     superscript_dimension,
     text,
     walk
-import ..Syntax:
+using ..Syntax:
+    Syntax,
     bind,
     is_role,
     read_argument,
@@ -69,8 +70,8 @@ struct OnePoint{Q,V}
     q::Q
     v::V
 end
-@inline value(::Variable, z::OnePoint) = z.v
-@inline value(::Union{StateFinal,StateInterior}, z::OnePoint) = z.q
+@inline Syntax.value(::Variable, z::OnePoint) = z.v
+@inline Syntax.value(::Union{StateFinal,StateInterior}, z::OnePoint) = z.q
 
 # ---------------------------------------------------------------------------------------
 # Functionals
@@ -94,7 +95,7 @@ struct FunctionalCall
     value::Any
 end
 
-function bind(c::FunctionalCall, fs, missing)
+function Syntax.bind(c::FunctionalCall, fs, missing)
     return FunctionalCall(c.name, c.site, c.expr, bind(c.value, fs, missing))
 end
 
@@ -103,7 +104,7 @@ const FunctionalName = Union{
 }
 
 # `gate_infidelity(x(a), V; phase)`
-function read_call(::FunctionalName, e, c::Capture, functions, show)
+function Syntax.read_call(::FunctionalName, e, c::Capture, functions, show)
     f = e.args[1]
     n = f isa Symbol ? f : f.args[2].value
     is_keyword(a) = a isa Expr && a.head in (:parameters, :kw)
@@ -146,7 +147,7 @@ function _is_complex(e::Expr)
 end
 
 # `L(space)`, `space^k` or `space`
-function read_space(
+function Syntax.read_space(
     ::Union{Val{:C},Val{:ℂ}}, r::Reader, name, membership, role, replace; given::Bool
 )
     set = membership.args[3]
@@ -162,7 +163,7 @@ function read_space(
     return _quantum_state(r, name, membership, replace; given)
 end
 
-function read_space(
+function Syntax.read_space(
     ::Val{:Complex}, r::Reader, name, membership, role, replace; given::Bool
 )
     return _bad_space(membership.args[3])
@@ -210,8 +211,8 @@ function _bad_space(set)
 end
 
 # `(X, Y, Z) = spin_matrices, operators`
-is_role(::OperatorRole) = true
-function read_role(::OperatorRole, r::Reader, a, t)
+Syntax.is_role(::OperatorRole) = true
+function Syntax.read_role(::OperatorRole, r::Reader, a, t)
     word = _word_after(_is_role, t)
     marks = t.args[2:end]
     replace = length(marks) == 2 && marks[2] === :replace
@@ -344,35 +345,35 @@ struct SchrodingerForm
     last::Captured
 end
 
-function bind(f::Factor, fs, missing)
+function Syntax.bind(f::Factor, fs, missing)
     c, v, i = (bind(x, fs, missing) for x in (f.captured, f.value, f.index))
     return Factor(c, v, f.locals, i)
 end
-function bind(n::Placed, fs, missing)
+function Syntax.bind(n::Placed, fs, missing)
     indices = Any[bind(i, fs, missing) for i in n.indices]
     return Placed(
         n.name, indices, n.names, n.is_static, n.has_end, bind(n.factor, fs, missing)
     )
 end
 _bind_all(xs, fs, missing) = Tuple{Bool,Node}[(b, bind(x, fs, missing)) for (b, x) in xs]
-function bind(n::Sum, fs, missing)
+function Syntax.bind(n::Sum, fs, missing)
     return Sum(n.expr, _bind_all(n.terms, fs, missing), bind(n.factor, fs, missing))
 end
-function bind(n::Product, fs, missing)
+function Syntax.bind(n::Product, fs, missing)
     return Product(n.expr, n.positive, _bind_all(n.factors, fs, missing))
 end
-function bind(n::Power, fs, missing)
+function Syntax.bind(n::Power, fs, missing)
     b, e, f = (bind(x, fs, missing) for x in (n.base, n.exponent, n.factor))
     return Power(n.expr, b, e, f)
 end
-function bind(n::Adjoint, fs, missing)
+function Syntax.bind(n::Adjoint, fs, missing)
     return Adjoint(n.expr, bind(n.of, fs, missing), bind(n.factor, fs, missing))
 end
-function bind(n::Each, fs, missing)
+function Syntax.bind(n::Each, fs, missing)
     it, b, f = (bind(x, fs, missing) for x in (n.iterator, n.body, n.factor))
     return Each(n.expr, it, n.names, b, f)
 end
-function bind(s::SchrodingerForm, fs, missing)
+function Syntax.bind(s::SchrodingerForm, fs, missing)
     return SchrodingerForm(
         (bind(getfield(s, f), fs, missing) for f in fieldnames(SchrodingerForm))...
     )
@@ -595,12 +596,12 @@ struct OperatorArgument
     "its tree, or `nothing` when no operator can stand in it"
     node::Union{Nothing,Node}
 end
-function bind(a::OperatorArgument, fs, missing)
+function Syntax.bind(a::OperatorArgument, fs, missing)
     f, v, n = (bind(x, fs, missing) for x in (a.f, a.value, a.node))
     return OperatorArgument(a.state, a.expr, a.name, f, v, n)
 end
 
-function read_argument(::Val{:expectation}, r::Reader, f, args, bound)
+function Syntax.read_argument(::Val{:expectation}, r::Reader, f, args, bound)
     a, x = args[end], args[1]
     # `ψ(t)`, or `ψ` in a group
     x = x isa Expr && x.head === :call ? x.args[1] : x
@@ -610,7 +611,7 @@ function read_argument(::Val{:expectation}, r::Reader, f, args, bound)
     return OperatorArgument(x, _shown(r, a), f, _small!(r.functions, f), value, node)
 end
 
-function read_dynamics(::Val{:*}, r::Reader, d::Derivative, right)
+function Syntax.read_dynamics(::Val{:*}, r::Reader, d::Derivative, right)
     return _schrodinger(r, d, nothing, right)
 end
 
@@ -633,7 +634,7 @@ function _schrodinger(r::Reader, d::Derivative, unit, right)
 end
 
 # `im * U̇(t) == H * U(t)`
-function read_equation(::Val{:*}, r::Reader, written, x, label, replace)
+function Syntax.read_equation(::Val{:*}, r::Reader, written, x, label, replace)
     l = written.args[2]
     length(l.args) ≥ 3 || return nothing
     d = l.args[end]
