@@ -4,7 +4,7 @@ The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosys
 
 | **Category** | **Badge** |
 |:----------------------|:----------|
-| **Documentation** | [![Dev Docs](https://img.shields.io/badge/docs-dev-8A2BE2.svg)](https://control-toolbox.org/OptimalControlModels.jl/dev/) [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/control-toolbox/OptimalControlModels.jl) |
+| **Documentation** | [![Stable Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://control-toolbox.org/OptimalControlModels.jl/stable/) [![Dev Docs](https://img.shields.io/badge/docs-dev-8A2BE2.svg)](https://control-toolbox.org/OptimalControlModels.jl/dev/) [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/control-toolbox/OptimalControlModels.jl) |
 | **CI / Build** | [![Build Status](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/control-toolbox/OptimalControlModels.jl/actions/workflows/CI.yml?query=branch%3Amain) |
 | **Test Coverage** | [![Coverage](https://codecov.io/gh/control-toolbox/OptimalControlModels.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/control-toolbox/OptimalControlModels.jl) |
 | **Release / Version** | [![Release](https://img.shields.io/github/v/release/control-toolbox/OptimalControlModels.jl.svg?include_prereleases)](https://github.com/control-toolbox/OptimalControlModels.jl/releases) |
@@ -17,11 +17,11 @@ The **control-toolbox** ecosystem brings together [Julia](https://julialang.org)
 
 ## Installation
 
-The package is not registered yet. To install it, open Julia's interactive session (REPL), press <kbd>]</kbd> to use the package mode, then add the package:
+To install OptimalControlModels.jl, open Julia's interactive session (REPL), press <kbd>]</kbd> to use the package mode, then add the package:
 
 ```julia
 julia> ]
-pkg> add https://github.com/control-toolbox/OptimalControlModels.jl
+pkg> add OptimalControlModels
 ```
 
 > [!TIP]
@@ -69,7 +69,7 @@ ocp = @def begin
 end
 ```
 
-For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/dev/): getting started, tutorial, editing and reading models, specification, abstract syntax, developer guide.
+For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/): getting started, tutorial, editing and reading models, specification, abstract syntax, developer guide.
 
 ## Testing
 

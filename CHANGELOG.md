@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation pages**: the specification states its design decisions on its own terms; every table column states its alignment (`SITE19`); code lines stay within 75 characters (`SITE9`).
 - **The error table of the specification** lists `NotImplemented` and the `DimensionMismatch` of the functions made from statements.
 - **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
+- **Installation from the General registry**: the README, the home page and the getting-started page install the package with `Pkg.add("OptimalControlModels")`; the README links the stable documentation.
 
 ### ✅ Compatibility
 

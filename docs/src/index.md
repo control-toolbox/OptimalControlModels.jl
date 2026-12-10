@@ -36,12 +36,12 @@ features:
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/control-toolbox/OptimalControlModels.jl")
+Pkg.add("OptimalControlModels")
 ```
 
 ## Status
 
-The package is under development, towards v0.1. Start with
+Version 0.1. Start with
 [Getting started](getting-started.md), then the [tutorial](tutorial.md); the
 [specification](spec.md) describes every convention and rule of the functional API, and
 [Abstract syntax](abstract.md) those of `@def` and `@update`.
