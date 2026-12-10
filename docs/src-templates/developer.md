@@ -54,7 +54,10 @@ With this module loaded, the new kind is used like the built-in ones:
 
 ```@example dev
 using OptimalControlModels
-include(joinpath(pkgdir(OptimalControlModels), "test", "extensions", "InteriorPointConstraints.jl"))
+include(joinpath(
+    pkgdir(OptimalControlModels),
+    "test", "extensions", "InteriorPointConstraints.jl",
+))
 
 pre = PreModel()
 variable!(pre, 2, "w", ["tf", "τ"])
@@ -65,8 +68,11 @@ state!(pre, 2)
 control!(pre, 1)
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
 objective!(pre, :min; mayer=(x0, xf, v) -> v[1])
-constraint!(pre, :interior; time=:t1, f=(val, xτ, v) -> (val[1] = xτ[1]; nothing),
-            lb=0, ub=0, label=:pass)
+constraint!(
+    pre, :interior; time=:t1,
+    f=(val, xτ, v) -> (val[1] = xτ[1]; nothing),
+    lb=0, ub=0, label=:pass,
+)
 time_dependence!(pre; autonomous=true)
 ocp = build(pre)
 ```
@@ -98,8 +104,12 @@ checked, never skipped silently. The interior-point kind adds two methods
 
 ```julia
 function block_callbacks(b::InteriorBlock)
-    return [("interior constraint :$l", b.functions[l], length(b.rows[l]), InteriorShape())
-            for l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))]
+    labels = sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))
+    return [
+        ("interior constraint :$l", b.functions[l], length(b.rows[l]),
+         InteriorShape())
+        for l in labels
+    ]
 end
 
 function sample_arguments(::InteriorShape, ocp::Model)

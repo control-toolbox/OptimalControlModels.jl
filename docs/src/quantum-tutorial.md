@@ -80,7 +80,8 @@ transfer = @def begin
     -1 ≤ u₁(t) ≤ 1
     -1 ≤ u₂(t) ≤ 1
     abs2(ψ₂(0.5)) ≤ 0.5, middle
-    transfer_infidelity(ψ(tf), e[:, 3]) + ∫(0.1 * (u₁(t)^2 + u₂(t)^2)) → min
+    transfer_infidelity(ψ(tf), e[:, 3]) +
+        ∫(0.1 * (u₁(t)^2 + u₂(t)^2)) → min
 end
 ```
 
@@ -129,14 +130,16 @@ shorter(p) = @def begin
     X = Sx, operator
     W = heisenberg, operator
     ψ(0) == basis_state(fill(2, p), zeros(Int, p))
-    ψ̇(t) == -im * (∑(W[a, a+1] for a in 1:p-1) + ∑(u[a](t)*X[a] for a in 1:p)) * ψ(t)
+    ψ̇(t) == -im * (∑(W[a, a+1] for a in 1:p-1) +
+                   ∑(u[a](t)*X[a] for a in 1:p)) * ψ(t)
     transfer_infidelity(ψ(1), basis_state(fill(2, p), ones(Int, p))) → min
 end
 
 u = [0.1, 0.2, 0.3]
 H₁ = hamiltonian_matrix(chain(3), 0.0, u, nothing)
 H₂ = hamiltonian_matrix(shorter(3), 0.0, u, nothing)
-length(hamiltonian_terms(chain(3))), length(hamiltonian_terms(shorter(3))), H₁ ≈ H₂
+length(hamiltonian_terms(chain(3))),
+length(hamiltonian_terms(shorter(3))), H₁ ≈ H₂
 ```
 
 ## With the functional API
@@ -155,7 +158,10 @@ initial_state!(pre, [1, 0])
 hamiltonian_term!(pre, 1, Sz, 0.3; label=:drift)
 hamiltonian_term!(pre, 1, Sx, (t, u, v) -> u; uses=:control, label=:drive)
 constraint!(pre, :control; lb=-1, ub=1)
-objective!(pre, :min; mayer=TransferInfidelity([0, 1]), input=(t, u, v) -> 0.1u^2)
+objective!(
+    pre, :min;
+    mayer=TransferInfidelity([0, 1]), input=(t, u, v) -> 0.1u^2,
+)
 time_dependence!(pre; autonomous=true)
 qubit = build(pre)
 ```

@@ -1,0 +1,12 @@
+[default]
+locale = "en"
+
+[files]
+extend-exclude = [
+    "*.json",
+    "*.toml",
+    "*.svg",
+    "test/snapshots/**",
+    ".ct-conventions/",
+    ".ct-agents/",
+]

@@ -21,8 +21,11 @@ state!(pre, 2, "x", ["q", "v"])
 control!(pre, 1)
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
 objective!(pre, :min; lagrange=(t, x, u, v) -> u^2 / 2)
-constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
-            lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+constraint!(
+    pre, :boundary;
+    f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
+    lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints,
+)
 time_dependence!(pre; autonomous=true)
 ocp = build(pre)
 ```
@@ -30,7 +33,8 @@ ocp = build(pre)
 The model is immutable; read it with the getters:
 
 ```@example first
-state_dimension(ocp), control_dimension(ocp), criterion(ocp), has_lagrange_cost(ocp)
+state_dimension(ocp), control_dimension(ocp),
+criterion(ocp), has_lagrange_cost(ocp)
 ```
 
 ```@example first

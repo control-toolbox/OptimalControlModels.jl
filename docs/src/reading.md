@@ -21,7 +21,10 @@ control!(pre, 2, "u", ["u₁", "u₂"])
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = t * x + u[1] - u[2]; nothing))
 objective!(pre, :max; mayer=(x0, xf, v) -> xf - v,
            lagrange=(t, x, u, v) -> -(u[1]^2 + u[2]^2))
-constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1, label=:x0)
+constraint!(
+    pre, :boundary;
+    f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1, label=:x0,
+)
 constraint!(pre, :control; lb=[0, 0], ub=[1, 1], label=:u_box)
 constraint!(pre, :variable; lb=0.5, ub=2, label=:tf_box)
 time_dependence!(pre; autonomous=false)
@@ -42,7 +45,8 @@ dx
 ```
 
 ```@example read
-criterion(ocp), mayer(ocp)(1.0, 2.0, 1.5), lagrange(ocp)(0.5, 2.0, [0.3, 0.1], 1.5)
+criterion(ocp), mayer(ocp)(1.0, 2.0, 1.5),
+lagrange(ocp)(0.5, 2.0, [0.3, 0.1], 1.5)
 ```
 
 The dimensions are type parameters of the arguments, so `state_dimension(ocp)` and the
@@ -131,7 +135,8 @@ expression(ocp2)
 with the functional API:
 
 ```@example read
-has_abstract_definition(ocp2), has_abstract_definition(ocp), expression(ocp)
+has_abstract_definition(ocp2), has_abstract_definition(ocp),
+expression(ocp)
 ```
 
 ## Before trusting a model

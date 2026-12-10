@@ -36,8 +36,11 @@ constraints bound components of an argument; nonlinear constraints bound the val
 function, here of endpoint shape.
 
 ```@example tour
-constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
-            lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0])
+constraint!(
+    pre, :boundary;
+    f=(r, x0, xf, v) -> (r[1:2] .= x0; r[3:4] .= xf; nothing),
+    lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0],
+)
 constraint!(pre, :control; lb=-1, ub=1, label=:u_box)
 constraint!(pre, :variable; lb=0.05)
 time_dependence!(pre; autonomous=true)
@@ -83,7 +86,9 @@ time!(pre; t0=0, tf=1)
 state!(pre, 1)
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = v * x; nothing))
 objective!(pre, :min; mayer=(x0, xf, v) -> (xf - 2)^2)
-constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1)
+constraint!(
+    pre, :boundary; f=(r, x0, xf, v) -> (r[1] = x0; nothing), lb=1, ub=1,
+)
 time_dependence!(pre; autonomous=true)
 ocp = build(pre)
 ```
@@ -116,7 +121,9 @@ pre = PreModel()
 time!(pre; t0=0, tf=1)
 state!(pre, 3)
 control!(pre, 2)
-dynamics!(pre, 1:2, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u[1]; nothing))
+dynamics!(
+    pre, 1:2, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u[1]; nothing),
+)
 dynamics!(pre, 3, (dx, t, x, u, v) -> (dx[1] = u[2]; nothing))
 objective!(pre, :min; lagrange=(t, x, u, v) -> sum(abs2, u))
 constraint!(pre, :state; lb=[-10, -10, -10], ub=[10, 10, 10], label=:x_box)
