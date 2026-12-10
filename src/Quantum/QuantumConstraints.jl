@@ -16,7 +16,7 @@ using ..Schrodinger: _size_text, check_reachable, identity_target
 using ..Functionals
 using ..PreModels
 using ..Constraints
-using ..Constraints: _eltype, _function_bounds, _range
+using ..Constraints: bounds_eltype, function_bounds, checked_range
 using ..Constraints:
     Constraints,
     accepted_keywords,
@@ -251,7 +251,7 @@ function Constraints.declare(
             context=ctx,
         ),
     )
-    l, u = _function_bounds(f, lb, ub, codim_f, ctx)
+    l, u = function_bounds(f, lb, ub, codim_f, ctx)
     f isa AbstractFunctional &&
         length(l) != 1 &&
         throw(
@@ -342,7 +342,7 @@ function _checked_range(rg, a::QuantumState{:state}, ctx)
             context=ctx,
         ),
     )
-    return _range(rg, dimension(a), ctx)
+    return checked_range(rg, dimension(a), ctx)
 end
 function _checked_range(rg, a::QuantumState, ctx)
     rg isa Tuple{Any,Any} || throw(
@@ -352,7 +352,7 @@ function _checked_range(rg, a::QuantumState, ctx)
             context=ctx,
         ),
     )
-    return (_range(rg[1], dimension(a), ctx), _range(rg[2], a.columns, ctx))
+    return (checked_range(rg[1], dimension(a), ctx), checked_range(rg[2], a.columns, ctx))
 end
 
 _target_size(::Nothing, a) = state_size(a)
@@ -484,7 +484,7 @@ end
 function Constraints.assemble(
     kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::PreModel
 )
-    T = _eltype(decls)
+    T = bounds_eltype(decls)
     lb, ub, labels = T[], T[], Vector{Symbol}[]
     rows, times = Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}()
     fs = Dict{Symbol,Any}()

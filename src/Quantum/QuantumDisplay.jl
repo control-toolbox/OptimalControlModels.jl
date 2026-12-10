@@ -16,12 +16,18 @@ using ..QuantumModels
 using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..Hamiltonians: Coefficient
 using ..Display:
-    DisplayNames, argument_name, _bounds_text, _count, _fmt, _rows_text, _superscript
+    DisplayNames,
+    argument_name,
+    bounds_text,
+    count_text,
+    number_text,
+    rows_text,
+    superscript
 using ..Display:
     Display,
-    _argument_line,
-    _cs,
-    _function_name,
+    argument_line,
+    component_strings,
+    function_name,
     callback_text,
     declaration_text,
     dynamics_text,
@@ -43,7 +49,7 @@ function Display.missing_setters(::QuantumState, pre::PreModel)
     return is_declared(pre, :initial_state) ? String[] : ["initial_state!"]
 end
 
-Display._cs(::QuantumState) = String[]          # not used, and there can be many of them
+Display.component_strings(::QuantumState) = String[]          # not used, and there can be many of them
 
 function Display.shape_arguments(::InputShape, nm::DisplayNames)
     t = argument_name(nm, :time)
@@ -58,8 +64,8 @@ function Display.shape_arguments(::StaticShape, nm::DisplayNames)
     return join(append!(args, first.(nm.extensions)), ", ")
 end
 
-Display._function_name(::InputConstraint) = "c"
-Display._function_name(::StaticConstraint) = "h"
+Display.function_name(::InputConstraint) = "c"
+Display.function_name(::StaticConstraint) = "h"
 
 # a functional of the state, written `q`
 _functional_text(F::AbstractFunctional, q) = "$(nameof(typeof(F)))($q)"
@@ -75,8 +81,8 @@ _point_text(F::AbstractFunctional, q, others) = _functional_text(F, q)
 _point_text(r::FunctionalRow, q, others) = _functional_text(r.functional, q)
 
 _entries_text(::StateEntries{Nothing}, x) = x
-_entries_text(s::StateEntries, x) = "$x[$(_rows_text(s.rg))]"
-_entries_text(s::StateEntries{<:Tuple}, x) = "$x[$(join(map(_rows_text, s.rg), ", "))]"
+_entries_text(s::StateEntries, x) = "$x[$(rows_text(s.rg))]"
+_entries_text(s::StateEntries{<:Tuple}, x) = "$x[$(join(map(rows_text, s.rg), ", "))]"
 
 function _point_text(s::StateEntries, q, others)
     return "real and imaginary parts of $(_entries_text(s, q))"
@@ -98,9 +104,9 @@ function Display.show_math(io::IO, ::PointConstraint, block::PointBlock, nm::Dis
                 "$formula fixed ($(length(r)) real rows)"
             end
         elseif !isnothing(formula)
-            _bounds_text(block.lb[r], block.ub[r], formula)
+            bounds_text(block.lb[r], block.ub[r], formula)
         else
-            _bounds_text(block.lb[r], block.ub[r], _point_text(f, "$x($t)", others))
+            bounds_text(block.lb[r], block.ub[r], _point_text(f, "$x($t)", others))
         end
         print(io, "\n      ", rpad(":" * string(l), w), "  ", text)
     end
@@ -109,18 +115,18 @@ end
 
 function Display.declaration_text(d::PointDeclaration)
     isnothing(d.equals) || return _target_text(d.f, "state", d.time, dimension(d))
-    return _bounds_text(d.lb, d.ub, _point_text(d.f, "state($(d.time))", String[]))
+    return bounds_text(d.lb, d.ub, _point_text(d.f, "state($(d.time))", String[]))
 end
 
 # the set of the states, as in the abstract syntax
 function _space(a::QuantumState)
-    return join(("C" * (d == 1 ? "" : _superscript(d)) for d in a.dims), " ⊗ ")
+    return join(("C" * (d == 1 ? "" : superscript(d)) for d in a.dims), " ⊗ ")
 end
 _set(a::QuantumState{:propagator}) = "L($(_space(a)))"
 _set(a::QuantumState{:state}) = _space(a)
 _set(a::QuantumState{:states}) = "($(_space(a)))^$(a.columns)"
 
-function Display._argument_line(io, label, a::QuantumState, timed, t)
+function Display.argument_line(io, label, a::QuantumState, timed, t)
     print(io, "\n  ", rpad(label, 11), name(a), "($t) ∈ ", _set(a))
     isnothing(a.entries) || print(io, ", components ", join(a.entries, ", "))
     return nothing
@@ -161,7 +167,7 @@ end
 function Display.dynamics_text(d::SchrodingerDynamics, nm::DisplayNames, n)
     x, t = argument_name(nm, :state), argument_name(nm, :time)
     k = count(is_drift, d.terms)
-    s = "d$x/d$t = -i H $x, with $(_count(length(d.terms), "term")) in H ($k drift)"
+    s = "d$x/d$t = -i H $x, with $(count_text(length(d.terms), "term")) in H ($k drift)"
     n = length(d.terms)
     shown = first(d.terms, n > MAX_TERMS ? MAX_TERMS - 1 : n)
     w = maximum(h -> length(":$(h.label)"), shown; init=0)
@@ -178,7 +184,7 @@ const MAX_TERMS = 12        # above, the list is cut
 # then those of the problem.
 function _coefficient_text(h::HamiltonianTerm, nm::DisplayNames)
     a = h.coefficient
-    a isa Real && return _fmt(a)
+    a isa Real && return number_text(a)
     a isa Coefficient && haskey(nm.formulas, (:dynamics,)) && return string(a.text)
     isnothing(h.uses) && return "a($(shape_arguments(InputShape(), nm)))"
     # what it uses only
@@ -218,7 +224,7 @@ function Base.show(io::IO, a::QuantumState)
     return print(io, "QuantumState(", name(a), " ∈ ", _set(a), ")")
 end
 function Base.show(io::IO, d::SchrodingerDynamics)
-    print(io, "SchrodingerDynamics(", _count(length(d.terms), "term"), ")")
+    print(io, "SchrodingerDynamics(", count_text(length(d.terms), "term"), ")")
     return nothing
 end
 function Base.show(io::IO, t::HamiltonianTerm)
@@ -226,12 +232,12 @@ function Base.show(io::IO, t::HamiltonianTerm)
     return nothing
 end
 function Base.show(io::IO, f::SchrodingerFunction)
-    print(io, "SchrodingerFunction(", _count(length(f.matrices), "term"), ")")
+    print(io, "SchrodingerFunction(", count_text(length(f.matrices), "term"), ")")
     return nothing
 end
 function Base.show(io::IO, c::Coefficients)
     k = sum(g -> length(g.indices), c.groups; init=0)
-    print(io, "Coefficients(", _count(k, "term"), ")")
+    print(io, "Coefficients(", count_text(k, "term"), ")")
     return nothing
 end
 

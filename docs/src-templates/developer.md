@@ -186,3 +186,55 @@ through every edit.
 adds a method to `OptimalControlModels.current_definition(d, pre)`, which returns what still
 holds of `d`; `build` and the getters call it. The setters thus know nothing of the
 definitions.
+
+## Adding a domain submodule
+
+A *domain submodule* adds a new kind of problem, with its own state, model type and
+statements of `@def`: `OptimalControlModels.Quantum` is one, for closed quantum systems.
+Unlike the extensions above, it lives in the package, in `src/<Domain>/`, and is proposed
+from a fork of the repository (see `CONTRIBUTING.md`: an issue first, then a pull request).
+
+A domain uses the public API and the **domain interface**, the internal names of the core
+listed in `OptimalControlModels.DOMAIN_INTERFACE`: *hooks*, functions to which a domain adds
+methods, and *helpers*, which it calls. The domain interface is not public: it may change
+in any release, and every change is recorded in `CHANGELOG.md` and `BREAKING.md` with the
+code to change, so that the maintainer of a fork can follow. The domain submodules of the
+repository change in the same pull request. A test (`test/test_meta.jl`) checks that every
+internal name used in `src/<Domain>/` and in `test/domains/` is in the domain interface: a
+new submodule is checked as soon as its pull request is opened.
+
+The pieces of a domain, with Quantum as the worked example:
+
+1. **The state**, a subtype of `AbstractArgument` with `dimension`, `components` and
+   `argument_names` (`QuantumState` in `src/Quantum/Schrodinger.jl`, complex:
+   `Arguments.is_complex`), and its setter (`quantum_state!` in
+   `src/Quantum/QuantumSetters.jl`), which uses the checks `check_once`, `check_name` and
+   `check_new_names` of `PreModels`.
+2. **The model type**, a subtype of `AbstractModel` with the fields of a `Model`, made by
+   `build` through a method of `Models.freeze` on the type of the state, with the traits and
+   `Models.own_parts` (the parts of the pre-model that the model keeps, so that
+   `build(PreModel(ocp)) == ocp`) and, if needed, `Models.compared_parts` (`quModel` in
+   `src/Quantum/QuantumModels.jl`).
+3. **The statements of `@def`.** At expansion, `Syntax.read_space` (a set, as `C²`),
+   `Syntax.read_role` (a word after an expression) and `Syntax.read_equation` give a `Draft`
+   of the statement (`src/Quantum/QuantumSyntax.jl`); at run time,
+   `Abstract.apply_statement!(Val(role), pre, s, tab)` calls the setter, reading the values
+   with `resolve` and `constant` of `Resolution` (`src/Quantum/QuantumAbstract.jl`, and
+   `src/Quantum/QuantumResolution.jl` for the formulas of the domain).
+4. **The display**: `Display.title` and `Display.state_lines`, and the other hooks of
+   `Display` (`src/Quantum/QuantumDisplay.jl`).
+5. **The test kit**: `TestKit.sample_arguments`, `TestKit.check_dynamics!` and the test
+   problems of the domain (`src/Quantum/QuantumTestKit.jl`).
+6. **The precompilation workload** of the domain (`src/Quantum/QuantumWorkload.jl`).
+
+A minimal domain, problems whose state is a real square matrix, is in
+`test/domains/MatrixDomain.jl`, written outside the package with the public API and the
+domain interface only, and tested with the rest. Copy it to start a domain:
+
+```julia
+<!-- MATRIX_DOMAIN_CODE -->
+```
+
+### The domain interface
+
+<!-- DOMAIN_INTERFACE_TABLE -->

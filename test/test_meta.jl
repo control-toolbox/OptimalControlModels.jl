@@ -57,3 +57,40 @@ const IMPORT = r"(^|;|\bbegin\b|\bquote\b|@eval)\s*import\s"
     @test occursin(IMPORT, "x = 1;" * " import Y")
     @test !occursin(IMPORT, "# the import layer")
 end
+
+include("domain_scan.jl")
+
+@testset "domain submodules use the public API and the domain interface" begin
+    VERSION < v"1.11" && return @test_skip false    # `public` is read from Julia 1.11 on
+    root = pkgdir(OptimalControlModels)
+    uses = domain_uses(root)
+    listed = domain_interface()
+    bad = sort!([
+        "$mx in $(join(unique(fs), ", "))" for
+        (mx, fs) in uses if internal_name(mx) && !(mx in listed)
+    ])
+    isempty(bad) ||
+        @error "internal names of the core used by a domain submodule: add them to " *
+            "OptimalControlModels.DOMAIN_INTERFACE, or use the public API" bad
+    @test isempty(bad)
+    # the names of an internal module are listed or qualified, never hidden
+    hidden = hidden_imports(root)
+    isempty(hidden) || @error "bare `using` or `as` of an internal module in a domain: " *
+        "list the names taken (`using ..Resolution: resolve`) or qualify them" hidden
+    @test isempty(hidden)
+    # each name of the domain interface is internal and used by a domain
+    for mx in listed
+        @test internal_name(mx)
+        @test haskey(uses, mx)
+    end
+    (; hooks, helpers) = OptimalControlModels.DOMAIN_INTERFACE
+    @test isempty(intersect(hooks, helpers))
+    @test issorted(collect(hooks)) && issorted(collect(helpers))
+    # the guard itself
+    @test !internal_name("Syntax.not_a_name")                # a word of a comment
+    @test !internal_name("Constraints.check_bounds")         # public
+    @test internal_name("Constraints._missing_method")       # internal
+    @test internal_name("Resolution.resolve")                # exported by an internal module
+    @test code_text("x = 1 # Resolution.resolve\n\"\"\"Syntax.walk\"\"\"") == "x = 1 \n\"\""
+    @test code_text("a = \"#\"; # c") == "a = \"#\"; "
+end

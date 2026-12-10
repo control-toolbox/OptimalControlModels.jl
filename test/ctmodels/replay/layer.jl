@@ -18,7 +18,7 @@ module Traits
     control_dependence(x) = typeof(O.control_dependence(x))
     time_dependence(x) = typeof(O.time_dependence(x))
 end
-ctindices(i) = O.Arguments._subscript(i)
+ctindices(i) = O.Arguments.subscript(i)
 end
 module CTModels
 using Main: O

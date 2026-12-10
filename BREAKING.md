@@ -12,3 +12,71 @@ These change the behaviour of the beta versions (v0.0.x); no stable version is a
 
 - **Missing methods of an extension interface** throw a `NotImplemented` instead of an `IncorrectArgument`. Code that catches them changes `e isa IncorrectArgument` into `e isa NotImplemented` (or `e isa OCMException` for both).
 - **`IncorrectArgument` has five fields**: `reason`, `got`, `expected`, `suggestion`, `context`. The keyword constructor `IncorrectArgument(reason; suggestion, context)` is unchanged; a call of the positional constructor with three strings becomes `IncorrectArgument(reason; suggestion, context)`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): the internal names of the core below lose their `_`. Rename them in `src/<Domain>/`, for example `using ..PreModels: _check_once` becomes `using ..PreModels: check_once`, and `Resolution._fail(...)` becomes `Resolution.fail_resolution(...)`. A domain lists what it takes from the internal modules `Syntax`, `Resolution`, `Definitions` and `Abstract` (`using ..Resolution: resolve, constant`), and uses only the names of `OptimalControlModels.DOMAIN_INTERFACE` besides the public API.
+
+| Module | Before | After |
+| :--- | :--- | :--- |
+| `Abstract` | `_bound` | `resolved_bound` |
+| `Abstract` | `_check_derivatives` | `check_derivatives` |
+| `Abstract` | `_constraint!` | `statement_constraint!` |
+| `Abstract` | `_declare!` | `declare_statement!` |
+| `Abstract` | `_formula` | `resolved_formula` |
+| `Abstract` | `_is_outside` | `is_outside` |
+| `Abstract` | `_sides` | `split_sides` |
+| `Arguments` | `_SUBSCRIPTS` | `SUBSCRIPTS` |
+| `Arguments` | `_subscript` | `subscript` |
+| `Constraints` | `_eltype` | `bounds_eltype` |
+| `Constraints` | `_function_bounds` | `function_bounds` |
+| `Constraints` | `_range` | `checked_range` |
+| `Definitions` | `_current` | `current_argument` |
+| `Definitions` | `_records` | `statement_records` |
+| `Definitions` | `_symbols!` | `symbols!` |
+| `Display` | `_argument_line` | `argument_line` |
+| `Display` | `_bounds_text` | `bounds_text` |
+| `Display` | `_count` | `count_text` |
+| `Display` | `_cs` | `component_strings` |
+| `Display` | `_fmt` | `number_text` |
+| `Display` | `_function_name` | `function_name` |
+| `Display` | `_rows_text` | `rows_text` |
+| `Display` | `_superscript` | `superscript` |
+| `Models` | `_callbacks` | `collect_callbacks` |
+| `Models` | `_has_time` | `has_time` |
+| `Models` | `_number_type` | `number_type` |
+| `Models` | `_term_or_throw` | `term_or_throw` |
+| `Models` | `_value` | `constraint_value` |
+| `PreModels` | `_check_declared` | `check_declared` |
+| `PreModels` | `_check_name` | `check_name` |
+| `PreModels` | `_check_new_names` | `check_new_names` |
+| `PreModels` | `_check_once` | `check_once` |
+| `PreModels` | `_copy_declarations` | `copy_declarations` |
+| `Resolution` | `_call` | `call_reported` |
+| `Resolution` | `_fail` | `fail_resolution` |
+| `Resolution` | `_length_error` | `length_error` |
+| `Resolution` | `_means` | `meaning_of` |
+| `Resolution` | `_names_of_problem` | `names_of_problem` |
+| `Resolution` | `_same_time` | `same_time` |
+| `Resolution` | `_time_name` | `time_variable_name` |
+| `Resolution` | `_write!` | `write_values!` |
+| `Syntax` | `_base` | `base_name` |
+| `Syntax` | `_capture` | `capture_expr` |
+| `Syntax` | `_close_end` | `close_end` |
+| `Syntax` | `_components` | `read_components` |
+| `Syntax` | `_derivative` | `derivative_of` |
+| `Syntax` | `_explicit_keyword` | `explicit_keyword` |
+| `Syntax` | `_fail` | `fail_syntax` |
+| `Syntax` | `_is_role` | `is_role_word` |
+| `Syntax` | `_iscall` | `is_call` |
+| `Syntax` | `_no_interpolation` | `no_interpolation` |
+| `Syntax` | `_open_end` | `open_end` |
+| `Syntax` | `_show_interpolated` | `show_interpolated` |
+| `Syntax` | `_slot!` | `slot!` |
+| `Syntax` | `_small!` | `small!` |
+| `Syntax` | `_strip` | `strip_expr` |
+| `Syntax` | `_strip_block` | `strip_block` |
+| `Syntax` | `_word_after` | `word_after` |
+| `TestKit` | `_samples` | `samples` |
+| `TestKit` | `_term_name` | `term_name` |
+| `TestKit` | `_try` | `try_check` |
+| `Times` | `_renamed` | `renamed_points` |
+
+- **`QuantumSyntax.expression`** is no longer exported: write `QuantumSyntax.expression(n)`.

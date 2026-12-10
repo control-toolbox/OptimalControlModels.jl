@@ -9,11 +9,11 @@ using LinearAlgebra: I, UniformScaling
 using Unicode: Unicode
 using ..Basics
 using ..Arguments
-using ..Arguments: _subscript
+using ..Arguments: subscript
 using ..Times
-using ..Times: _renamed
+using ..Times: renamed_points
 using ..PreModels
-using ..PreModels: _check_once
+using ..PreModels: check_once
 using ..Schrodinger
 using ..Schrodinger: identity_target
 using ..Functionals
@@ -21,7 +21,7 @@ using ..QuantumSetters
 using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..QuantumConstraints
 using ..QuantumConstraints: check_path_target, with_time
-using ..Syntax
+using ..Syntax: Captured, Statement
 using ..Syntax:
     Prepared,
     StateFinal,
@@ -33,22 +33,38 @@ using ..Syntax:
     text,
     undotted
 using ..QuantumSyntax
-using ..Resolution
-using ..Resolution: _call, _fail, _names_of_problem, _same_time, _time_name
+using ..Resolution:
+    EndpointFunction,
+    EndpointValue,
+    NameTable,
+    PathFunction,
+    PathValue,
+    ResolutionFailure,
+    Resolved,
+    constant,
+    is_of_problem,
+    lookup,
+    meaning,
+    reference,
+    reference_length,
+    resolve
+using ..Resolution:
+    call_reported, fail_resolution, names_of_problem, same_time, time_variable_name
 using ..QuantumResolution
 using ..QuantumResolution: ComplexParts, _numbered
 using ..Hamiltonians
-using ..Definitions: _records, current_item, statement_times, statements
-using ..Definitions: Definitions, _current, _symbols!, gives_interior_times, is_written
+using ..Definitions: statement_records, current_item, statement_times, statements
+using ..Definitions:
+    Definitions, current_argument, symbols!, gives_interior_times, is_written
 using ..Abstract:
     Declared,
-    _bound,
-    _check_derivatives,
-    _constraint!,
-    _declare!,
-    _formula,
-    _is_outside,
-    _sides
+    resolved_bound,
+    check_derivatives,
+    statement_constraint!,
+    declare_statement!,
+    resolved_formula,
+    is_outside,
+    split_sides
 using ..Abstract:
     Abstract,
     apply_statement!,
@@ -87,7 +103,7 @@ function Abstract.removable(::QuantumState)
     return "constraints, the control, the variable and the operators"
 end
 function Abstract.remove_name!(::Val{:operator}, pre::PreModel, n::Symbol, i::Int)
-    i == 0 || _fail(
+    i == 0 || fail_resolution(
         "`$n` cannot be removed";
         suggestion="an operator is removed by its name, without site",
     )
@@ -102,8 +118,9 @@ function Abstract.apply_statement!(
         shape.value
     else
         x = constant(resolve(tab, shape), "the number of states")
-        x isa Integer ||
-            _fail("the number of states `$(text(shape.expr))` is `$(repr(x))`")
+        x isa Integer || fail_resolution(
+            "the number of states `$(text(shape.expr))` is `$(repr(x))`"
+        )
         x
     end
     dims = Int[]
@@ -112,7 +129,7 @@ function Abstract.apply_statement!(
         ok =
             d isa Integer ||
             (d isa Union{Tuple,AbstractVector} && all(i -> i isa Integer, d))
-        ok || _fail(
+        ok || fail_resolution(
             "the dimension `$(text(c.expr))` is `$(repr(d))`, not an integer nor a vector of integers",
         )
         append!(dims, d)
@@ -125,7 +142,7 @@ end
 function Abstract.apply_statement!(
     ::Val{:operators}, pre::PreModel, s::Statement, tab::NameTable
 )
-    tab.state isa QuantumState || _fail(
+    tab.state isa QuantumState || fail_resolution(
         "the word `$(s.name)` after an expression declares an operator, and the problem has no quantum state";
         suggestion="declare it, as in `ψ ∈ C², state`; for an alias, rename the word, or write `\$$(s.name)` for a value defined outside the block",
     )
@@ -148,7 +165,7 @@ function Abstract.check_applied(
         return nothing
     end
     # not `statements(pre)`, where they are no longer
-    for r in _records(pre.definition)
+    for r in statement_records(pre.definition)
         (r.item[1] in (:dynamics, :objective, :constraint) && !(r.item in items)) ||
             continue
         current_item(pre, r.item) == r.made || continue
@@ -161,7 +178,7 @@ function Abstract.check_applied(
             base = m[1][2] == 0 ? n : Symbol(_numbered(string(n))[1])
             (base in changed && meaning(tab, n) != m) || continue
             what, again = _written_with(Val(r.item[1]), tab, r.item)
-            _fail(
+            fail_resolution(
                 "$what is written with the operator `$base`";
                 suggestion="write $again again in the same block: $(_rewritten(tab, r.item))",
             )
@@ -175,7 +192,7 @@ _written_with(::Val{:constraint}, tab, item) = "the constraint `$(item[2])`", "i
 function _rewritten(tab::NameTable, item)
     item[1] === :objective && return "`… → min, replace`"
     item[1] === :constraint && return "`…, $(item[2]), replace`"
-    x, t = _state_name(tab), _time_name(tab)
+    x, t = _state_name(tab), time_variable_name(tab)
     return "`$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t), replace`"
 end
 
@@ -198,7 +215,7 @@ function Abstract.name_times!(@nospecialize(a::QuantumState), pre::PreModel, kep
         push!(taken, names[nm])
     end
     all(p -> p[1] == p[2], names) && return nothing
-    pre.times = _renamed(reg, names)
+    pre.times = renamed_points(reg, names)
     for (l, d) in collect(pre.constraints)
         (d isa PointDeclaration && haskey(names, d.time)) || continue
         pre.constraints[l] = with_time(d, names[d.time])
@@ -214,7 +231,7 @@ function Abstract.apply_statement!(
 )
     tab.state isa QuantumState ||
         !isnothing(s.parts[1]) ||
-        _fail(
+        fail_resolution(
             "the factor `im` before a derivative is for the Schrödinger equation, and the state is real";
             suggestion="write `∂(x)(t) == …`, with the names of the state and of the time",
         )
@@ -227,18 +244,18 @@ function Abstract.equation!(
     form = length(s.parts) > 2 ? s.parts[3] : nothing
     d = isnothing(form) ? s.derivative : form.derivative
     if !isnothing(d) && !_is_name(tab, s.parts[1], d)
-        ref = _is_outside(tab, d.target) ? nothing : reference(tab, resolve(tab, d.target))
-        (!isnothing(ref) && ref.what === :state) || _fail(
+        ref = is_outside(tab, d.target) ? nothing : reference(tab, resolve(tab, d.target))
+        (!isnothing(ref) && ref.what === :state) || fail_resolution(
             "the left-hand side is not the derivative of the state at the current time";
             suggestion=_equation(tab),
         )
-        isnothing(ref.rg) || _fail(
+        isnothing(ref.rg) || fail_resolution(
             "the Schrödinger equation is written for the whole state, not for some entries";
             suggestion=_equation(tab),
         )
         return _schrodinger!(pre, s, tab, form)
     end
-    _check_derivatives(tab, s.parts[1], s.parts[2])
+    check_derivatives(tab, s.parts[1], s.parts[2])
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
     # `I` is the identity in the initial value of the state
     for (x, y) in ((left, right), (right, left))
@@ -246,14 +263,14 @@ function Abstract.equation!(
         (isnothing(ref) || ref.what !== :initial) && continue
         return _initial_state!(pre, s, tab, ref, y)
     end
-    e, b = _sides(tab, left, right, "==")
+    e, b = split_sides(tab, left, right, "==")
     ref = reference(tab, e)
     if !isnothing(ref) && ref.what in (:state, :final, :interior)
         φ = _is_undefined_identity(b) ? I : constant(b, "the value")
         return _target!(pre, s, tab, e, ref, φ)
     end
-    v = _bound(b, "the value")
-    return _constraint!(pre, s, tab, e, v, v)
+    v = resolved_bound(b, "the value")
+    return statement_constraint!(pre, s, tab, e, v, v)
 end
 
 # `I`, when the user has no value with this name
@@ -272,13 +289,14 @@ end
 
 _state_name(tab::NameTable) = name(tab.state::QuantumState)
 function _equation(tab::NameTable)
-    x, t = _state_name(tab), _time_name(tab)
+    x, t = _state_name(tab), time_variable_name(tab)
     return "write `$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t)`"
 end
 
 function _schrodinger!(pre::PreModel, s::Statement, tab::NameTable, form)
-    isnothing(s.label) ||
-        _fail("the dynamics cannot have a label"; suggestion="remove `$(s.label)`")
+    isnothing(s.label) || fail_resolution(
+        "the dynamics cannot have a label"; suggestion="remove `$(s.label)`"
+    )
     _check_form(s, tab, form)
     terms, undefined = hamiltonian_terms_of(pre, tab, form.hamiltonian)
     if s.replace
@@ -286,7 +304,7 @@ function _schrodinger!(pre::PreModel, s::Statement, tab::NameTable, form)
             remove_hamiltonian_term!(pre, last(pre.dynamics.terms).label)
         end
     else
-        _check_once(pre, :dynamics, false, "dynamics!")
+        check_once(pre, :dynamics, false, "dynamics!")
     end
     uses = Set{Symbol}()
     for (k, t) in enumerate(terms)
@@ -297,44 +315,44 @@ function _schrodinger!(pre::PreModel, s::Statement, tab::NameTable, form)
         )
         union!(uses, t.uses)
     end
-    h = expression(form.hamiltonian)
+    h = QuantumSyntax.expression(form.hamiltonian)
     return Declared((:dynamics,), [:f => h], uses, undefined)
 end
 
 # `-im * H * ψ(t)`, or `H * ψ(t)` when the factor `im` is on the left
 function _check_form(s::Statement, tab::NameTable, form)
     e = s.parts[2].expr
-    x = "$(_state_name(tab))($(_time_name(tab)))"
+    x = "$(_state_name(tab))($(time_variable_name(tab)))"
     e isa Expr &&
         e.head === :call &&
         e.args[1] in (:+, :-) &&
         length(e.args) > 2 &&
-        _fail(
+        fail_resolution(
             "the right-hand side of the Schrödinger equation is a product, not a sum";
             suggestion="gather the terms: `-im * (H₀ + H₁) * $x`",
         )
-    isnothing(form) && _fail(
+    isnothing(form) && fail_resolution(
         "the right-hand side is not that of the Schrödinger equation";
         suggestion=_equation(tab),
     )
     r = resolve(tab, form.last)
     (
         length(r.selectors) ≥ 1 && r.selectors[1] isa StateNow && isnothing(form.last.range)
-    ) || _fail("the last factor is not the state `$x`"; suggestion=_equation(tab))
+    ) || fail_resolution("the last factor is not the state `$x`"; suggestion=_equation(tab))
     if isnothing(form.unit)
         _is_value(tab, form.first, -im) || _check_scaled(tab, form, e, x)
-        _is_value(tab, form.first, -im) || _fail(
+        _is_value(tab, form.first, -im) || fail_resolution(
             "the factor `-im` of the Schrödinger equation is missing";
             suggestion=_equation(tab),
         )
     else
-        _is_value(tab, form.unit, im) || _fail(
+        _is_value(tab, form.unit, im) || fail_resolution(
             "the factor of the derivative is not `im`";
             suggestion=_equation(tab) * ", with the real factors in `H`",
         )
     end
     isnothing(form.hamiltonian) &&
-        _fail("the Hamiltonian is missing"; suggestion=_equation(tab))
+        fail_resolution("the Hamiltonian is missing"; suggestion=_equation(tab))
     return nothing
 end
 
@@ -342,8 +360,8 @@ end
 function _check_scaled(tab, form, e, x)
     z = _value(tab, form.first)
     scaled = z isa Complex ? iszero(real(z)) && imag(z) < 0 : z isa Real && :im in e.args
-    scaled && _fail(
-        "the first factor is `$(text(expression(form.first)))`, not `-im`";
+    scaled && fail_resolution(
+        "the first factor is `$(text(QuantumSyntax.expression(form.first)))`, not `-im`";
         suggestion="put the real factor in the Hamiltonian: `-im * (c*H) * $x`",
     )
     return nothing
@@ -362,10 +380,12 @@ end
 
 function _initial_state!(pre::PreModel, s::Statement, tab::NameTable, ref, value::Resolved)
     x, t0 = _state_name(tab), tab.ends[1]
-    isnothing(ref.rg) ||
-        _fail("the initial state is given as a whole"; suggestion="write `$x($t0) == e`")
-    isnothing(s.label) ||
-        _fail("the initial state cannot have a label"; suggestion="remove `$(s.label)`")
+    isnothing(ref.rg) || fail_resolution(
+        "the initial state is given as a whole"; suggestion="write `$x($t0) == e`"
+    )
+    isnothing(s.label) || fail_resolution(
+        "the initial state cannot have a label"; suggestion="remove `$(s.label)`"
+    )
     E = value.captured.expr === :I ? I : constant(value, "the initial state")
     initial_state!(pre, E; replace=s.replace)
     return Declared((:initial_state,), Pair{Symbol,Any}[], Set([:initial]), Set{Symbol}())
@@ -377,10 +397,10 @@ function _target!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, ref,
         isnothing(ref.rg) &&
         (φ = identity_target(φ, tab.state, "target"))
     φ isa Union{Number,AbstractArray{<:Number}} ||
-        _fail("the value is a `$(typeof(φ))`, not an array of numbers")
+        fail_resolution("the value is a `$(typeof(φ))`, not an array of numbers")
     n = reference_length(ref)
-    length(φ) == n || _fail(
-        "`$(text(_formula(e)))` has $n entr$(n == 1 ? "y" : "ies"), and the value $(length(φ))",
+    length(φ) == n || fail_resolution(
+        "`$(text(resolved_formula(e)))` has $n entr$(n == 1 ? "y" : "ies"), and the value $(length(φ))",
     )
     kind, kw = if ref.what === :state
         z = vec(collect(φ))
@@ -391,8 +411,8 @@ function _target!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, ref,
     else
         :point, (; time=_instant_name!(pre, tab, e), rg=ref.rg, equals=φ)
     end
-    label = _declare!(pre, s, kind, kw)
-    return Declared((:constraint, label), [:f => _formula(e)], e.uses, e.undefined)
+    label = declare_statement!(pre, s, kind, kw)
+    return Declared((:constraint, label), [:f => resolved_formula(e)], e.uses, e.undefined)
 end
 
 function _complex(r::Resolved)
@@ -411,9 +431,9 @@ function Abstract.check_constraint(
     @nospecialize(a::QuantumState), s::Statement, e::Resolved, ref
 )
     (s.role === :inequality && !isnothing(ref) && ref.what in _STATES) || return nothing
-    x = text(_formula(e))
+    x = text(resolved_formula(e))
     n = reference_length(ref)
-    return _fail(
+    return fail_resolution(
         if n == 1
             "an entry of the state is complex, and has no order"
         else
@@ -445,8 +465,8 @@ function _functional(tab::NameTable, r::Resolved, instants...)
             !(r.selectors[k] isa Prepared) ||
             return r.selectors[k].value
     end
-    isempty(_names_of_problem(tab, c.expr)) || return nothing
-    f, args, kws = _call(c.value, r.captured.expr)
+    isempty(names_of_problem(tab, c.expr)) || return nothing
+    f, args, kws = call_reported(c.value, r.captured.expr)
     own, F = FUNCTIONALS[c.name]
     f === own || return nothing         # a function of the user with this name
     has_target = c.name !== :expectation
@@ -493,13 +513,13 @@ function Abstract.nonlinear_constraint!(
         return :static, (; f=StaticFunction(e, txt), lb, ub)
     end
     if :interior in uses && !isdisjoint(uses, (:initial, :final))
-        _fail(
-            "`$(text(_formula(e)))` contains the state at several instants";
+        fail_resolution(
+            "`$(text(resolved_formula(e)))` contains the state at several instants";
             suggestion="with an interior time, a constraint has one instant",
         )
     elseif uses == Set((:initial,))
-        _fail(
-            "`$(text(_formula(e)))` is constant: the state is known at the initial time";
+        fail_resolution(
+            "`$(text(resolved_formula(e)))` is constant: the state is known at the initial time";
             suggestion="remove the constraint, or write it at another time",
         )
     elseif :initial in uses
@@ -513,8 +533,8 @@ end
 # interior time.
 function _instant_name!(pre::PreModel, tab::NameTable, e::Resolved)
     :interior in e.uses || return "tf"
-    length(e.interior) == 1 || _fail(
-        "`$(text(_formula(e)))` contains the state at several interior times";
+    length(e.interior) == 1 || fail_resolution(
+        "`$(text(resolved_formula(e)))` contains the state at several interior times";
         suggestion="a constraint has one instant",
     )
     t, i = only(e.interior)
@@ -523,7 +543,7 @@ function _instant_name!(pre::PreModel, tab::NameTable, e::Resolved)
         same = if isnothing(t)
             is_free(p) && time_index(p) == i
         else
-            is_fixed(p) && _same_time(p, t)
+            is_fixed(p) && same_time(p, t)
         end
         same && return name(p)
     end
@@ -536,15 +556,15 @@ end
 # Records
 # ---------------------------------------------------------------------------------------
 
-Definitions._current(::Val{:initial_state}, pre) = declared_initial_state(pre)
-function Definitions._current(::Val{:operators}, pre, names)
+Definitions.current_argument(::Val{:initial_state}, pre) = declared_initial_state(pre)
+function Definitions.current_argument(::Val{:operators}, pre, names)
     ops = operator_sources(pre)
     all(n -> haskey(ops, n), names) || return nothing
     return Any[ops[n] for n in names]
 end
 
 # the rest is in a part
-Definitions._symbols!(out, f::SchrodingerForm) = _symbols!(out, f.derivative)
+Definitions.symbols!(out, f::SchrodingerForm) = symbols!(out, f.derivative)
 
 Definitions.is_written(::FixedInitialState, items) = (:initial_state,) in items
 function Definitions.is_written(t::OperatorTable, items)
@@ -565,7 +585,7 @@ function instant_name(pre::PreModel, tab::NameTable, i, taken)
     end
     k = 1
     while true
-        nm = string("t", _subscript(k))
+        nm = string("t", subscript(k))
         nm in taken || !isnothing(lookup(tab, Symbol(nm))) || return nm
         k += 1
     end
