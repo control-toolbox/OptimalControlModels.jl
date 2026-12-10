@@ -4,9 +4,9 @@ using OptimalControlModels
 using OptimalControlModels.Quantum
 using LinearAlgebra: LinearAlgebra, diagm, kron, norm
 using Test
+# the helpers of runtests.jl, which runs this file
+using Main: allocs, reasons
 const OCM = OptimalControlModels
-
-allocs(f::F, args::Vararg{Any,N}) where {F,N} = (f(args...); @allocated f(args...))
 
 function thrown(f)
     return try
@@ -48,6 +48,40 @@ value(qu, label, args...) = vcat(constraint_function(qu, label)(args...))
 
 const ω, A, B, Ω, T = 0.3, 1.2, 0.4, 1.0, 4.0
 const CNOT = [1 0 0 0; 0 1 0 0; 0 0 0 1; 0 0 1 0]
+
+# The coefficient of a term is the product of its factors, written as a recursion on a
+# tuple (`Hamiltonians._times`): it stays inferred and allocation-free with many factors.
+@testset "coefficients with many factors" begin
+    qu = @def begin
+        t ∈ [0, 1], time
+        ψ ∈ C², state
+        u ∈ R², control
+        (X, Y, Z) = spin_matrices, operators
+        H =
+            Z₁ +
+            u₁(t) *
+            u₂(t) *
+            u₁(t) *
+            u₂(t) *
+            u₁(t) *
+            u₂(t) *
+            u₁(t) *
+            u₂(t) *
+            u₁(t) *
+            u₂(t) *
+            u₁(t) *
+            u₂(t) *
+            X₁
+        ψ(0) == [1, 0]
+        ψ̇(t) == -im * H * ψ(t)
+        ∫(u₁(t)^2) → min
+    end
+    c = hamiltonian_coefficients(qu)
+    a, u = zeros(2), [0.9, 1.1]
+    @inferred c(a, 0.0, u, nothing)
+    @test a ≈ [1.0, (0.9 * 1.1)^6] || a ≈ [(0.9 * 1.1)^6, 1.0]
+    @test allocs(c, a, 0.0, u, nothing) == 0
+end
 
 @testset "the example of the page, in both forms" begin
     qu = @def begin
@@ -966,10 +1000,8 @@ end
     @test OCM.has_complete_definition(q)
     q = @pair(v * expectation(ψ(1), a₁ * a₂' + a₁' * a₂ + 1) - 2expectation(ψ(1), Y₂) → min)
     @test value(q) ≈ 3 * (mean(kron(b, b') + kron(b', b)) + 1) - 2 * mean(kron(E, σy))
-    allocs(g, e, q) = @allocated g(e, q, 3.0)
     g = mayer(q)
-    allocs(g, e, qf)
-    @test allocs(g, e, qf) == 0
+    @test allocs(g, e, qf, 3.0) == 0
     @test @inferred(g(e, qf, 3.0)) isa Float64
     # a matrix is checked once, when the block is run
     q = @pair(2expectation(ψ(1), Mz) → min)
@@ -1127,7 +1159,6 @@ struct OtherFunctional <: OCM.Quantum.AbstractFunctional end
     @test sprint(show, OCM.statements(q)[1]) == "StatementRecord(v ∈ R, variable)"
     @test sprint(show, hamiltonian_terms(q)[2].coefficient) == "Coefficient(u(t))"
     @test sprint(show, OCM.objective(q)) == "ObjectiveFunction(minimise InputCostTerm)"
-    reasons(pre) = [i.reason for i in validate(pre)]
     pre = PreModel(q)
     control!(pre, 2; replace=true)
     @test "`u(t)` was written for a control of dimension 1, which now has dimension 2" in

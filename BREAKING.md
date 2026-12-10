@@ -12,6 +12,7 @@ These change the behaviour of the beta versions (v0.0.x); no stable version is a
 
 - **Missing methods of an extension interface** throw a `NotImplemented` instead of an `IncorrectArgument`. Code that catches them changes `e isa IncorrectArgument` into `e isa NotImplemented` (or `e isa OCMException` for both).
 - **`IncorrectArgument` has five fields**: `reason`, `got`, `expected`, `suggestion`, `context`. The keyword constructor `IncorrectArgument(reason; suggestion, context)` is unchanged; a call of the positional constructor with three strings becomes `IncorrectArgument(reason; suggestion, context)`.
+- **Display of autonomous problems**: the functions no longer show the time, `f(x(t), u(t))` instead of `f(t, x(t), u(t))`. Code that compares displayed text updates the expected strings; the callbacks themselves still take `t`.
 - **Domain interface** (for the maintainers of a fork with a domain submodule): the internal names of the core below lose their `_`. Rename them in `src/<Domain>/`, for example `using ..PreModels: _check_once` becomes `using ..PreModels: check_once`, and `Resolution._fail(...)` becomes `Resolution.fail_resolution(...)`. A domain lists what it takes from the internal modules `Syntax`, `Resolution`, `Definitions` and `Abstract` (`using ..Resolution: resolve, constant`), and uses only the names of `OptimalControlModels.DOMAIN_INTERFACE` besides the public API.
 
 | Module | Before | After |

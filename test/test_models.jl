@@ -166,13 +166,18 @@ end
             end
         x, u, v = arg(n), arg(m), arg(q)
         dx = zeros(n)
-        @test allocs(dynamics(ocp), dx, 0.0, x, u, v) == 0
+        f = dynamics(ocp)
+        @inferred f(dx, 0.0, x, u, v)
+        @test allocs(f, dx, 0.0, x, u, v) == 0
         pb = path_constraints_nl(ocp)
-        @test allocs(pb.f!, zeros(dimension(pb)), 0.0, x, u, v) == 0
+        r = zeros(dimension(pb))
+        @inferred pb.f!(r, 0.0, x, u, v)
+        @test allocs(pb.f!, r, 0.0, x, u, v) == 0
     end
 end
 
-@testset "review of PR #5" begin
+# from the review of pull request #5
+@testset "unknown kinds refused, declarations read as copies" begin
     ocp = build_quiet(problem(:goddard).pre)
     @test_throws IncorrectArgument constraint_block(ocp, :paths)
     @test_throws IncorrectArgument dim_constraints(ocp, :mixed)

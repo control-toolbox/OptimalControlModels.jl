@@ -4,7 +4,7 @@ Optimal control problem (autonomous)
   control    u(t) ∈ R
   variable   tf ∈ R
   objective  minimise g(x(t0), x(tf), tf)
-  dynamics   dx/dt = f(t, x(t), u(t), tf)
+  dynamics   dx/dt = f(x(t), u(t), tf)
   constraints
     boundary (4 rows)
       :boundary_1  b(x(t0), x(tf), tf)[1:4] = [-1.0, 0.0, 0.0, 0.0]
@@ -21,7 +21,7 @@ Pre-model of an optimal control problem (autonomous)
   control    u(t) ∈ R
   variable   tf ∈ R
   objective  minimise g(x(t0), x(tf), tf)
-  dynamics   dx/dt = f(t, x(t), u(t), tf)
+  dynamics   dx/dt = f(x(t), u(t), tf)
   constraints
     :boundary_1  boundary, nonlinear, · = [-1.0, 0.0, 0.0, 0.0]
     :control_1   control, all components, -1.0 ≤ · ≤ 1.0

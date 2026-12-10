@@ -3,8 +3,8 @@ Optimal control problem (autonomous)
   state      y(s) ∈ R
   control    c(s) ∈ R
   variable   w ∈ R², components t0, tf
-  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(s, y(s), c(s), w) ds
-  dynamics   dy/ds = f(s, y(s), c(s), w)
+  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(y(s), c(s), w) ds
+  dynamics   dy/ds = f(y(s), c(s), w)
   constraints
     boundary (2 rows)
       :boundary_1  b(y(t0), y(tf), w)[1:2] = [0.0, 1.0]
@@ -18,8 +18,8 @@ Pre-model of an optimal control problem (autonomous)
   state      y(s) ∈ R
   control    c(s) ∈ R
   variable   w ∈ R², components t0, tf
-  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(s, y(s), c(s), w) ds
-  dynamics   dy/ds = f(s, y(s), c(s), w)
+  objective  minimise g(y(t0), y(tf), w) + ∫ f⁰(y(s), c(s), w) ds
+  dynamics   dy/ds = f(y(s), c(s), w)
   constraints
     :boundary_1  boundary, nonlinear, · = [0.0, 1.0]
     :variable_1  variable, components 2:2, 0.1 ≤ · ≤ 10.0

@@ -31,7 +31,8 @@ $(TYPEDEF)
 The names of a problem used in formulas (time, time points, arguments and their
 components), passed to the display hooks `show_math`, `term_text` and `dynamics_text`.
 Its fields are internal: read it with `argument_name`, `component_names`,
-`path_arguments`, `endpoint_arguments` and `shape_arguments`.
+`path_arguments`, `endpoint_arguments`, `shape_arguments` and `is_autonomous` (the
+functions of an autonomous problem are shown without the time).
 """
 struct DisplayNames
     names::Dict{Symbol,String}
@@ -41,13 +42,30 @@ struct DisplayNames
     has_control::Bool
     has_variable::Bool
     formulas::Dict{Any,String}              # of the functions made from statements
+    autonomous::Bool                        # the time is not an argument of the functions
 end
+# without the time dependence: not autonomous, the time is shown
+function DisplayNames(names, components, extensions, timed, control, variable, formulas)
+    return DisplayNames(
+        names, components, extensions, timed, control, variable, formulas, false
+    )
+end
+
+# whether the functions of the problem are shown without the time
+Basics.is_autonomous(nm::DisplayNames) = nm.autonomous
 
 _nm(a, default) = isnothing(a) ? default : name(a)
 component_strings(a) = isnothing(a) ? String[] : collect(String, components(a))
 
 function _names(
-    time, times, state, control, variable, extensions=nothing, formulas=Dict{Any,String}()
+    time,
+    times,
+    state,
+    control,
+    variable,
+    extensions=nothing,
+    formulas=Dict{Any,String}(),
+    autonomous=false,
 )
     ext = if isnothing(extensions)
         Pair{Symbol,AbstractArgument}[]
@@ -84,18 +102,36 @@ function _names(
         !isnothing(control),
         !isnothing(variable),
         formulas,
+        autonomous,
     )
 end
 function _names(pre::PreModel)
     fs = formulas(definition(pre))
+    autonomous = time_dependence(pre) isa Autonomous
     return _names(
-        pre.time, pre.times, pre.state, pre.control, pre.variable, pre.extensions, fs
+        pre.time,
+        pre.times,
+        pre.state,
+        pre.control,
+        pre.variable,
+        pre.extensions,
+        fs,
+        autonomous,
     )
 end
+# a model type without its traits is shown with the time
+_is_autonomous(ocp) = hasmethod(time_dependence, Tuple{typeof(ocp)}) && is_autonomous(ocp)
 function _names(ocp::AbstractModel)
     fs = formulas(ocp.definition)
     return _names(
-        ocp.time, ocp.times, ocp.state, ocp.control, ocp.variable, ocp.extensions, fs
+        ocp.time,
+        ocp.times,
+        ocp.state,
+        ocp.control,
+        ocp.variable,
+        ocp.extensions,
+        fs,
+        _is_autonomous(ocp),
     )
 end
 
@@ -108,7 +144,7 @@ variable: for a block displayed outside a model.
 function default_names()
     nm = _names(nothing, nothing, nothing, nothing, nothing)
     return DisplayNames(
-        nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas
+        nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas, false
     )
 end
 
@@ -132,12 +168,13 @@ component_names(nm::DisplayNames, key::Symbol) = get(nm.components, key, String[
 $(TYPEDSIGNATURES)
 
 The arguments of the path shape written with the names of the problem, for instance
-`t, x(t), u(t), v`; the control and the variable only when the problem has them, the
-extension arguments last.
+`t, x(t), u(t), v`; the time only when the problem is not autonomous, the control and the
+variable only when the problem has them, the extension arguments last.
 """
 function path_arguments(nm::DisplayNames)
     t = argument_name(nm, :time)
-    s = "$t, $(argument_name(nm, :state))($t)"
+    s = is_autonomous(nm) ? "" : "$t, "
+    s *= "$(argument_name(nm, :state))($t)"
     nm.has_control && (s *= ", $(argument_name(nm, :control))($t)")
     nm.has_variable && (s *= ", $(argument_name(nm, :variable))")
     for (e, timed) in nm.extensions   # extension arguments come last (spec § Callback conventions)

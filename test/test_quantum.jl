@@ -24,7 +24,6 @@ quantum_error(f) =
     catch e
         e
     end
-reasons(pre) = [i.reason for i in validate(pre)]
 reported(pre, text) = any(occursin(text, r) for r in reasons(pre))
 
 # two spins, a gate
@@ -406,7 +405,7 @@ end
     # a factor, and the type of the numbers
     quantum_state!(pre, [2], :propagator; replace=true)
     @test_throws IncorrectArgument initial_state!(pre, 2I; replace=true)
-    Q = Matrix(qr(randn(ComplexF64, 2, 2)).Q)
+    Q = Matrix(qr(randn(Random.MersenneTwister(2), ComplexF64, 2, 2)).Q)
     initial_state!(pre, Q; replace=true)
     initial_state!(pre, ComplexF32.(Q); replace=true)
     @test eltype(initial_state(pre)) === ComplexF32

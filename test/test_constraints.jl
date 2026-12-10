@@ -240,7 +240,8 @@ end
     end
 end
 
-@testset "review of PR #4" begin
+# from the review of pull request #4
+@testset "box declarations: -0.0 and 0.0, wide bounds, unknown keywords" begin
     pre1, pre2 = base_pre(), base_pre()
     constraint!(pre1, :state; rg=1, lb=0.0)
     constraint!(pre2, :state; rg=1, lb=-0.0)
