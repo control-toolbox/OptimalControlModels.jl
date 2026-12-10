@@ -170,7 +170,11 @@ function update(x, stmts::Vector{Statement})
     return throw(
         IncorrectArgument(
             "`@update` applies to a model, not to a $(nameof(typeof(x)))";
-            suggestion=x isa PreModel ? "use `@update!`" : "",
+            suggestion=if x isa PreModel
+                "use `@update!`"
+            else
+                "pass a model built with `@def` or `build`"
+            end,
             context="@update",
         ),
     )
@@ -191,7 +195,7 @@ function update!(x, stmts::Vector{Statement})
             suggestion=if x isa AbstractModel
                 "use `@update`, which returns a new model"
             else
-                ""
+                "pass a pre-model, for example `PreModel()`"
             end,
             context="@update!",
         ),
