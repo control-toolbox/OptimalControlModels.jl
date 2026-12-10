@@ -35,7 +35,7 @@ First release: the description of optimal control problems through a functional 
 ### 🧩 Domain interface
 
 - **`OptimalControlModels.DOMAIN_INTERFACE`** lists the internal names of the core that a domain submodule (`src/<Domain>/`, such as `Quantum`) may use: 76 hooks, to which a domain adds methods, and 98 helpers, which it calls. It is not public: it may change in any release, and every change is recorded here and in [BREAKING.md](BREAKING.md).
-- **62 names of the core lose their `_`**, since they are part of the domain interface (list in BREAKING.md); `Quantum` lists what it takes from the internal modules `Syntax` and `Resolution` (MOD4).
+- **62 names of the core lose their `_`**, since they are part of the domain interface (list in BREAKING.md); `Quantum` lists what it takes from the internal modules `Syntax` and `Resolution`, so that the guard test reads it (a standing deviation of MOD5, in `AGENTS.md`).
 - **A guard test** checks that the domain submodules use only the public API and the domain interface.
 - **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
 - `QuantumSyntax` no longer exports `expression`, which `Definitions` also has; the docstring of `quModel` says why its prefix is lowercase.
