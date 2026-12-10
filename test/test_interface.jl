@@ -3,7 +3,7 @@
 module MinimalKinds
 
 using OptimalControlModels
-using OptimalControlModels: Constraints, Issue
+using OptimalControlModels: Constraints, Display, Issue
 using OptimalControlModels.Constraints:
     kind_symbol, signature, accepted_keywords, declare, assemble, empty_block, block_kind
 using OptimalControlModels.Constraints:
