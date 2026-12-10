@@ -81,8 +81,9 @@ Basics.map_functions(w, t::MayerTerm) = MayerTerm(map_callback(w, t.g))
 Basics.map_functions(w, t::LagrangeTerm) = LagrangeTerm(map_callback(w, t.f0))
 function Basics.map_functions(w, t::AbstractObjectiveTerm)
     return throw(
-        IncorrectArgument(
+        NotImplemented(
             "map_functions has no method for the objective term $(typeof(t))";
+            required_method="map_functions(w, t::$(nameof(typeof(t))))",
             suggestion="define map_functions(w, t::$(nameof(typeof(t)))), returning t itself if it holds no callback",
             context="map_functions",
         ),

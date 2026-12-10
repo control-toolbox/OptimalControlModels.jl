@@ -4,4 +4,6 @@ This file lists the breaking changes of OptimalControlModels, with the code to c
 
 ## Non-breaking note (Unreleased)
 
+- **Missing methods of an extension interface** throw a `NotImplemented` instead of an `IncorrectArgument`. Code that catches them changes `e isa IncorrectArgument` into `e isa NotImplemented` (or `e isa OCMException` for both).
+- **`IncorrectArgument` has five fields**: `reason`, `got`, `expected`, `suggestion`, `context`. The keyword constructor `IncorrectArgument(reason; suggestion, context)` is unchanged; a call of the positional constructor with three strings becomes `IncorrectArgument(reason; suggestion, context)`.
 - **First release**: there is no earlier stable version, so nothing breaks. No migration required.

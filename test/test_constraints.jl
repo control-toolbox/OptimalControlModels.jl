@@ -89,6 +89,20 @@ end
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=0, f=c!)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=0, codim_f=1)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb="a")
+    # what was received and what was expected
+    e = try
+        constraint!(pre, :state; rg=4, lb=0)
+    catch e
+        e
+    end
+    @test (e.got, e.expected) == ("4:4", "components in 1:3")
+    @test occursin("got: 4:4", sprint(showerror, e))
+    e = try
+        constraint!(pre, :state; rg=1:2, lb=[0], ub=[1, 2])
+    catch e
+        e
+    end
+    @test (e.got, e.expected) == ("lengths 1 and 2", "equal lengths")
     # requirements
     @test_throws PreconditionError constraint!(base_pre(; m=0), :control; lb=0)
     @test_throws PreconditionError constraint!(base_pre(), :variable; lb=0)

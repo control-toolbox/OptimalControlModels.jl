@@ -450,7 +450,11 @@ function _getter(ocp::AbstractModel, s::Symbol)
         f isa Function && return f
     end
     return throw(
-        IncorrectArgument("$s is not a getter of this model"; context="check_getters")
+        IncorrectArgument(
+            "$s is not a getter of this model";
+            suggestion="give a getter of the public API that applies to this model",
+            context="check_getters",
+        ),
     )
 end
 

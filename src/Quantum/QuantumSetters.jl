@@ -112,6 +112,7 @@ function _site_dimensions(dims, setter)
         overflow && throw(
             IncorrectArgument(
                 "the dimension of the space, the product of those of the $(length(d)) sites, overflows $Int";
+                suggestion="give sites of smaller dimensions",
                 context=setter,
             ),
         )
@@ -229,7 +230,11 @@ function initial_state!(pre::PreModel, E; replace::Bool=false)
     _check_once(pre, :initial_state, replace, setter)
     V = _initial_array(E, setter)
     issues = initial_issues(V, a)
-    isempty(issues) || throw(IncorrectArgument(only(issues).reason; context=setter))
+    isempty(issues) || throw(
+        IncorrectArgument(
+            only(issues).reason; suggestion=only(issues).suggestion, context=setter
+        ),
+    )
     E0 = V.value
     E0 isa Array && check_norms(E0, "the initial state", setter)
     pre.parts[:initial_state] = V
@@ -266,6 +271,8 @@ function _initial_array(E, setter)
     return throw(
         IncorrectArgument(
             "the initial state must be a vector or a matrix of numbers, got a $(typeof(E))";
+            got="a $(typeof(E))",
+            suggestion="give the initial state as a vector or a matrix of numbers",
             context=setter,
         ),
     )
@@ -377,7 +384,11 @@ function operator!(
 )
     setter = "operator!"
     _quantum_state(pre, setter)
-    isempty(names) && throw(IncorrectArgument("no name is given"; context=setter))
+    isempty(names) && throw(
+        IncorrectArgument(
+            "no name is given"; suggestion="give at least one name", context=setter
+        ),
+    )
     nms = Symbol[Symbol(nm) for nm in names]
     k = length(nms)
     if source isa Union{Tuple,AbstractVector} && all(M -> M isa AbstractMatrix, source)
@@ -459,7 +470,15 @@ function _terms(d::AbstractDynamics, replace, setter)
 end
 
 function _coefficient(a::Real, setter)
-    isfinite(a) || throw(IncorrectArgument("the coefficient is $a"; context=setter))
+    isfinite(a) || throw(
+        IncorrectArgument(
+            "the coefficient is $a";
+            got="$a",
+            expected="a finite number",
+            suggestion="give a finite coefficient",
+            context=setter,
+        ),
+    )
     return float(a)
 end
 function _coefficient(@nospecialize(a), setter)
@@ -506,7 +525,11 @@ end
 
 function _term_label(l, setter)
     s = Symbol(l)
-    s === Symbol("") && throw(IncorrectArgument("empty label"; context=setter))
+    s === Symbol("") && throw(
+        IncorrectArgument(
+            "empty label"; suggestion="give a nonempty label", context=setter
+        ),
+    )
     return s
 end
 
@@ -633,6 +656,8 @@ function _term_matrix(M, sites, dims, setter)
     M isa AbstractMatrix{<:Number} || throw(
         IncorrectArgument(
             "the matrix of a term must be a matrix of numbers, got a $(typeof(M))";
+            got="a $(typeof(M))",
+            suggestion="give a matrix of numbers",
             context=setter,
         ),
     )
@@ -653,6 +678,9 @@ function hamiltonian_term!(
     P.dims == q.dims || throw(
         IncorrectArgument(
             "the operator acts on sites of dimensions $(_list(P.dims)), and the problem has sites of dimensions $(_list(q.dims))";
+            got=_list(P.dims),
+            expected=_list(q.dims),
+            suggestion="give an operator on the sites of the problem",
             context=setter,
         ),
     )
@@ -676,7 +704,11 @@ function merged_parts(P::LocalOperator, setter)
     scale = maximum(norm ∘ last, operator_parts(P); init=0.0)
     tol = 10 * eps(real(eltype(last(first(P.parts))))) * scale
     parts = filter(p -> norm(last(p)) > tol, operator_parts(P))
-    isempty(parts) && throw(IncorrectArgument("the operator is zero"; context=setter))
+    isempty(parts) && throw(
+        IncorrectArgument(
+            "the operator is zero"; suggestion="give a nonzero operator", context=setter
+        ),
+    )
     k = findfirst(p -> isempty(first(p)), parts)
     if !isnothing(k)
         z = only(last(parts[k]))

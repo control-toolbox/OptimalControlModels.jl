@@ -30,6 +30,9 @@ struct Stacked{R<:Tuple,F<:Tuple}
         length(ranges) == length(fs) || throw(
             IncorrectArgument(
                 "$(length(ranges)) ranges for $(length(fs)) functions";
+                got="$(length(ranges)) ranges",
+                expected="$(length(fs)) ranges",
+                suggestion="give one range of rows per function",
                 context="Stacked",
             ),
         )
@@ -103,8 +106,9 @@ function Basics.map_functions(w, d::PartialDynamics)
 end
 function Basics.map_functions(w, d::AbstractDynamics)
     return throw(
-        IncorrectArgument(
+        NotImplemented(
             "map_functions has no method for the dynamics form $(typeof(d))";
+            required_method="map_functions(w, d::$(nameof(typeof(d))))",
             suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning d itself if it holds no callback",
             context="map_functions",
         ),

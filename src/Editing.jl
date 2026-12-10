@@ -80,7 +80,7 @@ function _update_constraint!(pre::PreModel, label::Symbol, kw::NamedTuple)
         declare(kind, pre; Constraints.untyped(new_kw)...)
     catch e
         e isa IncorrectArgument || rethrow()
-        throw(IncorrectArgument(e.reason; suggestion=e.suggestion, context=context))
+        throw(Basics.amend(e; context))
     end
     PreModels._store!(pre.constraints, label, new)   # same key: position kept
     return nothing

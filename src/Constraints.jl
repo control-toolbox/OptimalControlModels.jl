@@ -128,8 +128,9 @@ constraint_kind(s::Symbol) = constraint_kind(Val(s))
 # A method of the kind interface missing for a kind: an error that names it.
 function _missing_method(f::Symbol, kind)
     return throw(
-        IncorrectArgument(
+        NotImplemented(
             "the constraint kind $(typeof(kind)) has no method $f";
+            required_method="$f, for the kind $(nameof(typeof(kind)))",
             suggestion="add a method of $f for $(typeof(kind)) (see the kind interface in the specification)",
             context="kind interface",
         ),
@@ -269,8 +270,9 @@ function Basics.map_functions(w, d::NonlinearDeclaration)
 end
 function Basics.map_functions(w, d::AbstractConstraintDeclaration)
     return throw(
-        IncorrectArgument(
+        NotImplemented(
             "map_functions has no method for the declaration $(typeof(d))";
+            required_method="map_functions(w, d::$(nameof(typeof(d))))",
             suggestion="define map_functions(w, d::$(nameof(typeof(d)))), returning copy(d) if it holds no callback",
             context="map_functions",
         ),
@@ -323,8 +325,9 @@ type whose constructor differs, or with nested mutable fields, adds a method of 
 function Base.copy(d::AbstractConstraintDeclaration)
     fs = Tuple(_copy_field(getfield(d, i)) for i in 1:nfields(d))
     hasmethod(typeof(d), typeof(fs)) || throw(
-        IncorrectArgument(
+        NotImplemented(
             "the declaration type $(typeof(d)) has no default constructor, used by the generic copy";
+            required_method="Base.copy(d::$(nameof(typeof(d))))",
             suggestion="add a method of Base.copy for $(typeof(d)) (see the kind interface in the specification)",
             context="kind interface",
         ),
@@ -382,7 +385,10 @@ function _vector(b, what, context)
     b isa AbstractVector{<:Real} && return collect(b)
     return throw(
         IncorrectArgument(
-            "$what must be a real number or a vector of real numbers"; context=context
+            "$what must be a real number or a vector of real numbers";
+            got="a $(typeof(b))",
+            suggestion="give $what as a real number or a vector of real numbers",
+            context=context,
         ),
     )
 end
@@ -390,7 +396,13 @@ end
 # A label (or kind name) given as a symbol or a string; empty names are rejected.
 function _label(x::Union{Symbol,AbstractString}, what="label")
     s = Symbol(x)
-    s === Symbol("") && throw(IncorrectArgument("empty $what"; context="constraint labels"))
+    s === Symbol("") && throw(
+        IncorrectArgument(
+            "empty $what";
+            suggestion="give a nonempty symbol or string",
+            context="constraint labels",
+        ),
+    )
     return s
 end
 
@@ -430,12 +442,25 @@ function check_bounds(lb, ub, context)
     end
     length(l) == length(u) || throw(
         IncorrectArgument(
-            "lb has length $(length(l)) and ub length $(length(u))"; context=context
+            "lb has length $(length(l)) and ub length $(length(u))";
+            got="lengths $(length(l)) and $(length(u))",
+            expected="equal lengths",
+            suggestion="give lb and ub with one entry per row",
+            context=context,
         ),
     )
-    isempty(l) && throw(IncorrectArgument("empty bounds"; context=context))
-    (any(isnan, l) || any(isnan, u)) &&
-        throw(IncorrectArgument("NaN bound"; context=context))
+    isempty(l) && throw(
+        IncorrectArgument(
+            "empty bounds"; suggestion="give at least one bound", context=context
+        ),
+    )
+    (any(isnan, l) || any(isnan, u)) && throw(
+        IncorrectArgument(
+            "NaN bound";
+            suggestion="replace NaN by -Inf or Inf for a missing bound",
+            context=context,
+        ),
+    )
     any(==(T(Inf)), l) && throw(
         IncorrectArgument(
             "lb = +Inf";
@@ -474,15 +499,36 @@ function _range(rg, n, context)
     r = rg isa Integer ? (Int(rg):Int(rg)) : rg
     r isa AbstractVector{<:Integer} || throw(
         IncorrectArgument(
-            "rg must be an integer, a range or a vector of integers"; context=context
+            "rg must be an integer, a range or a vector of integers";
+            got="a $(typeof(rg))",
+            suggestion="give rg as an integer, a range or a vector of integers",
+            context=context,
         ),
     )
     r isa OrdinalRange || (r = collect(Int, r))     # not shared with the caller
-    isempty(r) && throw(IncorrectArgument("empty range rg"; context=context))
-    (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
-        throw(IncorrectArgument("range $r is outside 1:$n"; context=context))
-    allunique(r) ||
-        throw(IncorrectArgument("range $r repeats a component"; context=context))
+    isempty(r) && throw(
+        IncorrectArgument(
+            "empty range rg";
+            suggestion="give at least one component in rg",
+            context=context,
+        ),
+    )
+    (minimum(r) ≥ 1 && maximum(r) ≤ n) || throw(
+        IncorrectArgument(
+            "range $r is outside 1:$n";
+            got="$r",
+            expected="components in 1:$n",
+            suggestion="give components of the argument, in 1:$n",
+            context=context,
+        ),
+    )
+    allunique(r) || throw(
+        IncorrectArgument(
+            "range $r repeats a component";
+            suggestion="give each component once in rg",
+            context=context,
+        ),
+    )
     return r
 end
 
@@ -560,13 +606,22 @@ end
 
 # the bounds of the values of a function, checked with the function
 function _function_bounds(f, lb, ub, codim_f, ctx)
-    isnothing(f) && throw(IncorrectArgument("f is required"; context=ctx))
+    isnothing(f) && throw(
+        IncorrectArgument(
+            "f is required";
+            suggestion="give the function of the constraint with f=",
+            context=ctx,
+        ),
+    )
     PreModels._check_callback(f, "f", ctx)
     l, u = check_bounds(lb, ub, ctx)
     if !isnothing(codim_f)
         codim_f == length(l) || throw(
             IncorrectArgument(
                 "codim_f = $codim_f differs from the length $(length(l)) of the bounds";
+                got="codim_f = $codim_f",
+                expected="codim_f = $(length(l))",
+                suggestion="give as many bounds as values of f, or omit codim_f",
                 context=ctx,
             ),
         )

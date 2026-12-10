@@ -464,14 +464,18 @@ there is one. The functions made from statements are shown by their formulas. A 
 
 OCM defines its own exceptions, all subtypes of the abstract type `OCMException`, each
 with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `context`
-(where it was detected).
+(where it was detected). `IncorrectArgument` also has `got` and `expected` (what was
+received and what was expected, empty when not given), and `NotImplemented` has
+`required_method` (the method to define).
 
 | Exception | Thrown when |
 | :--- | :--- |
 | `IncorrectArgument` | a setter or getter receives an invalid value (negative dimension, `lb > ub`, unknown kind, bad index, duplicate name) |
+| `NotImplemented` | a method that an extension type must define is missing: a fallback of an extension interface (a dynamics form, an objective term, a constraint kind or declaration) is reached |
 | `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
 | `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
+| `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called |
 
 ## Public API
 
@@ -517,12 +521,12 @@ core code never lists the members of a family.
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |
 | `declaration_kind(d)` | the kind of a declaration | its field `kind` |
-| `map_functions(w, d)` | the declaration with its callback `f` replaced by `w(f)`, used by `map_functions(w, ocp)`; a declaration type of an extension adds it (returning `copy(d)` when it holds no callback; the result shares no mutable state with `d`), the same holding for a new dynamics form or cost term | boxes (a copy), nonlinear; an `IncorrectArgument` otherwise |
+| `map_functions(w, d)` | the declaration with its callback `f` replaced by `w(f)`, used by `map_functions(w, ocp)`; a declaration type of an extension adds it (returning `copy(d)` when it holds no callback; the result shares no mutable state with `d`), the same holding for a new dynamics form or cost term | boxes (a copy), nonlinear; a `NotImplemented` otherwise |
 | `==`, `hash`, `copy` of a declaration | equality (fields compared with `isequal`: functions by identity), consistent hash, copy of the array fields | field by field, with the default constructor |
 | `block_kind(block)`, `dimension(block)` | the kind and the number of rows of a block | its fields `kind` and `length(lb)` |
 | `show_math(io, kind, block, names)` | the display of the block (in `Display`) | the name of the block type |
 
-A method that is required and missing is reported by an `IncorrectArgument` naming it.
+A method that is required and missing is reported by a `NotImplemented` naming it.
 A new kind therefore writes 7 methods (`constraint_kind`, `kind_symbol`,
 `accepted_keywords`, `declare`, `declaration_keywords`, `assemble`, `empty_block`); a
 nonlinear kind that reuses `AbstractNonlinearKind` writes 3 (`constraint_kind`,

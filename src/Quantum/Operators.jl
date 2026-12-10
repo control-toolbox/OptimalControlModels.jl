@@ -40,8 +40,13 @@ function _check_sites(sites, dims, context)
             ),
         )
     end
-    allunique(sites) ||
-        throw(IncorrectArgument("a site is repeated in $(_list(sites))"; context))
+    allunique(sites) || throw(
+        IncorrectArgument(
+            "a site is repeated in $(_list(sites))";
+            suggestion="give each site once",
+            context,
+        ),
+    )
     return nothing
 end
 
@@ -65,7 +70,13 @@ function embed(M::AbstractMatrix, sites, target, dims)
     _check_dimensions(d, "embed")
     _check_sites(s, d, "embed")
     _check_sites(S, d, "embed")
-    s ⊆ S || throw(IncorrectArgument("$(_list(s)) is not in $(_list(S))"; context="embed"))
+    s ⊆ S || throw(
+        IncorrectArgument(
+            "$(_list(s)) is not in $(_list(S))";
+            suggestion="give sites that are among the target sites",
+            context="embed",
+        ),
+    )
     _check_size(M, s, d, "embed")
     return _embed(M, s, S, d)
 end
@@ -93,6 +104,9 @@ function _check_size(M, sites, dims, context)
         IncorrectArgument(
             "the matrix is $(size(M, 1)) × $(size(M, 2)), and the sites $(_list(sites)) " *
             "have dimensions $(_list(dims[sites])), hence $n × $n";
+            got="$(size(M, 1)) × $(size(M, 2))",
+            expected="$n × $n",
+            suggestion="give a matrix of the dimension of the sites",
             context,
         ),
     )
@@ -164,6 +178,7 @@ function _check_same(P::LocalOperator, Q::LocalOperator)
         IncorrectArgument(
             "the operators act on different sites, of dimensions $(_list(P.dims)) and " *
             "$(_list(Q.dims))";
+            suggestion="combine operators on the same sites",
             context="local operators",
         ),
     )
@@ -399,6 +414,9 @@ function _matrix(f, dims, sites)
     M isa AbstractMatrix || throw(
         IncorrectArgument(
             "the function of an operator returns a $(typeof(M)), not a matrix";
+            got="a $(typeof(M))",
+            expected="a matrix",
+            suggestion="make the function return a matrix",
             context="operators",
         ),
     )
