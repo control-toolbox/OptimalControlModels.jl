@@ -273,12 +273,12 @@ end
     @test argument_name(nm, :initial_time) == "t0" && argument_name(nm, :nope) == "nope"
     @test component_names(nm, :state) == ["r", "s"] &&
         component_names(nm, :nope) == String[]
-    @test path_arguments(nm) == "t, x(t), u(t), w"
+    @test path_arguments(nm) == "x(t), u(t), w"     # autonomous: no t
     @test endpoint_arguments(nm) == "x(t0), x(tf), w"
     @test shape_arguments(OCM.PathShape(), nm) == path_arguments(nm)
     @test shape_arguments(MinimalKinds.OddShape(), nm) == "…"
     nm0 = OCM.Display._names(build(base_pre(; control=false)))
-    @test path_arguments(nm0) == "t, x(t)"
+    @test path_arguments(nm0) == "x(t)"
     @test path_arguments(default_names()) == "t, x(t), u(t), v"
     @test Display.term_text(OCM.MayerTerm((x0, xf, v) -> 0), nm0) == "g(x(t0), x(tf))"
     @test Display.term_text(:other, nm0) == "Symbol"

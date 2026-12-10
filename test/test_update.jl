@@ -124,7 +124,7 @@ end
         (:dynamics,),
         (:objective,),
     ]
-    @test occursin("dx/dt = f(t, x(t), w(t), tf)", plain(pre))
+    @test occursin("dx/dt = f(x(t), w(t), tf)", plain(pre))
     pre = PreModel(base())
     time!(pre; t0=1, indf=1, replace=true)
     @test setdiff(items(base()), items(pre)) ==

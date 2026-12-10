@@ -108,7 +108,7 @@ end
     text = sprint(show, MIME"text/plain"(), build(pre))
     @test occursin("\n  parameter  λ ∈ R", text)
     @test occursin("\n  w          w(t) ∈ R", text)
-    @test occursin("f(t, x(t), u(t), λ, w(t))", text)
+    @test occursin("f(x(t), u(t), λ, w(t))", text)
     @test occursin("\n  parameter  λ ∈ R", sprint(show, MIME"text/plain"(), pre))
     @test occursin("g(x(t0), x(tf), λ, w)", text)     # end points: no (t)
     # long keys keep a space before the name
