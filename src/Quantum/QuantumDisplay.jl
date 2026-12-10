@@ -17,7 +17,8 @@ using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..Hamiltonians: Coefficient
 using ..Display:
     DisplayNames, argument_name, _bounds_text, _count, _fmt, _rows_text, _superscript
-import ..Display:
+using ..Display:
+    Display,
     _argument_line,
     _cs,
     _function_name,
@@ -32,18 +33,19 @@ import ..Display:
     term_text,
     title
 
-title(::quModel) = "Quantum optimal control problem"
-shown_dynamics(qu::quModel) = SchrodingerDynamics(qu.terms)     # what they use is known
+Display.title(::quModel) = "Quantum optimal control problem"
+# what they use is known
+Display.shown_dynamics(qu::quModel) = SchrodingerDynamics(qu.terms)
 
 # the initial value of a propagator has a default
-missing_setters(::QuantumState{:propagator}, pre::PreModel) = String[]
-function missing_setters(::QuantumState, pre::PreModel)
+Display.missing_setters(::QuantumState{:propagator}, pre::PreModel) = String[]
+function Display.missing_setters(::QuantumState, pre::PreModel)
     return is_declared(pre, :initial_state) ? String[] : ["initial_state!"]
 end
 
-_cs(::QuantumState) = String[]          # not used, and there can be many of them
+Display._cs(::QuantumState) = String[]          # not used, and there can be many of them
 
-function shape_arguments(::InputShape, nm::DisplayNames)
+function Display.shape_arguments(::InputShape, nm::DisplayNames)
     t = argument_name(nm, :time)
     args = String[t]
     nm.has_control && push!(args, "$(argument_name(nm, :control))($t)")
@@ -51,13 +53,13 @@ function shape_arguments(::InputShape, nm::DisplayNames)
     append!(args, (timed ? "$e($t)" : e for (e, timed) in nm.extensions))
     return join(args, ", ")
 end
-function shape_arguments(::StaticShape, nm::DisplayNames)
+function Display.shape_arguments(::StaticShape, nm::DisplayNames)
     args = nm.has_variable ? String[argument_name(nm, :variable)] : String[]
     return join(append!(args, first.(nm.extensions)), ", ")
 end
 
-_function_name(::InputConstraint) = "c"
-_function_name(::StaticConstraint) = "h"
+Display._function_name(::InputConstraint) = "c"
+Display._function_name(::StaticConstraint) = "h"
 
 # a functional of the state, written `q`
 _functional_text(F::AbstractFunctional, q) = "$(nameof(typeof(F)))($q)"
@@ -81,7 +83,7 @@ function _point_text(s::StateEntries, q, others)
 end
 _target_text(s::StateEntries, x, t, d) = "$(_entries_text(s, x))($t) fixed ($d real rows)"
 
-function show_math(io::IO, ::PointConstraint, block::PointBlock, nm::DisplayNames)
+function Display.show_math(io::IO, ::PointConstraint, block::PointBlock, nm::DisplayNames)
     x = argument_name(nm, :state)
     others = filter!(!isempty, [shape_arguments(StaticShape(), nm)])
     labels = sort!(collect(keys(block.rows)); by=l -> first(block.rows[l]))
@@ -105,7 +107,7 @@ function show_math(io::IO, ::PointConstraint, block::PointBlock, nm::DisplayName
     return nothing
 end
 
-function declaration_text(d::PointDeclaration)
+function Display.declaration_text(d::PointDeclaration)
     isnothing(d.equals) || return _target_text(d.f, "state", d.time, dimension(d))
     return _bounds_text(d.lb, d.ub, _point_text(d.f, "state($(d.time))", String[]))
 end
@@ -118,14 +120,14 @@ _set(a::QuantumState{:propagator}) = "L($(_space(a)))"
 _set(a::QuantumState{:state}) = _space(a)
 _set(a::QuantumState{:states}) = "($(_space(a)))^$(a.columns)"
 
-function _argument_line(io, label, a::QuantumState, timed, t)
+function Display._argument_line(io, label, a::QuantumState, timed, t)
     print(io, "\n  ", rpad(label, 11), name(a), "($t) ∈ ", _set(a))
     isnothing(a.entries) || print(io, ", components ", join(a.entries, ", "))
     return nothing
 end
 
 # the initial value, also that of a propagator by default, and the names of the operators
-function state_lines(a::QuantumState, p, nm::DisplayNames)
+function Display.state_lines(a::QuantumState, p, nm::DisplayNames)
     E, names = _declared(p)
     out = Pair{String,String}[]
     text = _initial_text(E, a)
@@ -150,13 +152,13 @@ function _initial_text(E::FixedInitialState, a::QuantumState)
     return "fixed"
 end
 
-callback_text(F::AbstractFunctional, x) = _functional_text(F, x)
-function term_text(::InputCostTerm, nm::DisplayNames)
+Display.callback_text(F::AbstractFunctional, x) = _functional_text(F, x)
+function Display.term_text(::InputCostTerm, nm::DisplayNames)
     l = get(() -> "ℓ($(shape_arguments(InputShape(), nm)))", nm.formulas, :input)
     return "∫ $l d$(argument_name(nm, :time))"
 end
 
-function dynamics_text(d::SchrodingerDynamics, nm::DisplayNames, n)
+function Display.dynamics_text(d::SchrodingerDynamics, nm::DisplayNames, n)
     x, t = argument_name(nm, :state), argument_name(nm, :time)
     k = count(is_drift, d.terms)
     s = "d$x/d$t = -i H $x, with $(_count(length(d.terms), "term")) in H ($k drift)"

@@ -95,8 +95,8 @@ Each is deliberate; do not "fix" it without asking.
 Known gaps, to be closed in their own pull requests. Follow the rule in new code; do not
 mix a realignment into an unrelated change.
 
-- `import` is still used in some files (`MOD3`).
 - One folder per submodule (`MOD1`, `MOD2`), qualified sibling imports (`MOD5`, `MOD6`).
+- The dotted `using OptimalControlModels.Sub: …` of the tests and docs (`MOD4`).
 - The test file template and the `test/suite/` layout (`TST1`).
 - `NotImplemented` for the missing methods of the extension interfaces (`TYP4`).
 - The declared interface of the domain submodules, and its guard test.

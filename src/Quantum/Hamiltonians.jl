@@ -5,7 +5,7 @@ of the statement, so that nothing is compiled for an operator.
 """
 module Hamiltonians
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling, norm
 using ..Basics
 using ..Basics: name
@@ -15,16 +15,16 @@ using ..PreModels
 using ..QuantumSetters: OperatorTable, merged_parts, operator_sources
 using ..Functionals: Expectation, expectation, operator_reason
 using ..Schrodinger: QuantumState, _sites_text, hermitian
-import ..Schrodinger: coefficient_text
+using ..Schrodinger: Schrodinger, coefficient_text
 using ..Syntax
 using ..Syntax: free_names, substitute, text
 using ..QuantumSyntax
 using ..Resolution
 using ..Resolution: _call, _fail, _means, _names_of_problem, _time_name
-import ..Resolution: prepare, prepared_reason
+using ..Resolution: Resolution, prepare, prepared_reason
 using ..QuantumResolution
 using ..QuantumResolution: _numbered
-import ..Basics: reads_time, obsolete_reason
+using ..Basics: Basics, reads_time, obsolete_reason
 
 export ParsedTerm, hamiltonian_terms_of, factor_value
 
@@ -66,9 +66,9 @@ end
 @inline (e::Entry{:variable,true})(t, u, v) = v
 @inline (e::Entry{:variable,false})(t, u, v) = v[e.index]
 
-reads_time(::Entry{W}) where {W} = W === :time
-obsolete_reason(::Entry{:time}, dims; rows::Bool=false) = nothing
-function obsolete_reason(e::Entry{W}, dims; rows::Bool=false) where {W}
+Basics.reads_time(::Entry{W}) where {W} = W === :time
+Basics.obsolete_reason(::Entry{:time}, dims; rows::Bool=false) = nothing
+function Basics.obsolete_reason(e::Entry{W}, dims; rows::Bool=false) where {W}
     now = dims[W]
     (e.dimension == 1 ? now == 1 : now > 1 && e.index ≤ now) && return nothing
     is = now == 0 ? "is removed" : "has dimension $now"
@@ -83,7 +83,7 @@ end
 _inverted(g) = Inverse(g)
 _inverted(g::Inverse) = g.f
 
-coefficient_text(a::Coefficient) = " `$(a.text)`"
+Schrodinger.coefficient_text(a::Coefficient) = " `$(a.text)`"
 Base.show(io::IO, a::Coefficient) = print(io, "Coefficient(", a.text, ")")
 
 @inline (a::Coefficient)(t, u, v, ext...) = _times(a.scale, a.factors, t, u, v)
@@ -97,8 +97,8 @@ _function(@nospecialize(g::Inverse)) = g.f
 # in a vector, so that nothing is compiled for each tuple
 _factors(@nospecialize(a::Coefficient)) = _list(a.factors)
 _list(@nospecialize(fs::Tuple)) = Any[_function(getfield(fs, k)) for k in 1:nfields(fs)]
-reads_time(@nospecialize(a::Coefficient)) = any(reads_time, _factors(a))
-function obsolete_reason(@nospecialize(a::Coefficient), dims; rows::Bool=false)
+Basics.reads_time(@nospecialize(a::Coefficient)) = any(reads_time, _factors(a))
+function Basics.obsolete_reason(@nospecialize(a::Coefficient), dims; rows::Bool=false)
     for f in _factors(a)
         reason = obsolete_reason(f, dims)
         isnothing(reason) || return reason
@@ -761,7 +761,7 @@ end
 
 # The operator is read, and checked, once, when the block is run. An argument with other names
 # of the problem, or with names that are not defined yet, is an ordinary expression.
-function prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
+function Resolution.prepare(x::OperatorArgument, tab::NameTable, captured::Captured)
     a = tab.state
     a isa QuantumState || return nothing
     is_defined(e) = isdisjoint(setdiff(free_names(e), (:∑,)), captured.undefined)
@@ -812,7 +812,7 @@ function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symb
 end
 
 # the size of a matrix is checked by `prepare` for the whole state, and by each call otherwise
-function prepared_reason(F::Expectation, a::QuantumState)
+function Resolution.prepared_reason(F::Expectation, a::QuantumState)
     return F.operator isa LocalOperator ? operator_reason(F, a) : nothing
 end
 

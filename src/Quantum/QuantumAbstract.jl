@@ -4,7 +4,7 @@ of the functional API only, and recorded.
 """
 module QuantumAbstract
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDSIGNATURES
 using LinearAlgebra: I, UniformScaling
 using Unicode: Unicode
 using ..Basics
@@ -39,7 +39,7 @@ using ..QuantumResolution
 using ..QuantumResolution: ComplexParts, _numbered
 using ..Hamiltonians
 using ..Definitions: _records, current_item, statement_times, statements
-import ..Definitions: _current, _symbols!, gives_interior_times, is_written
+using ..Definitions: Definitions, _current, _symbols!, gives_interior_times, is_written
 using ..Abstract:
     Declared,
     _bound,
@@ -49,7 +49,8 @@ using ..Abstract:
     _formula,
     _is_outside,
     _sides
-import ..Abstract:
+using ..Abstract:
+    Abstract,
     apply_statement!,
     check_applied,
     check_constraint,
@@ -70,20 +71,22 @@ import ..Abstract:
 # Declarations
 # ---------------------------------------------------------------------------------------
 
-order(::Val{:quantum_state}) = :state
-order(::Val{:operators}) = :part
+Abstract.order(::Val{:quantum_state}) = :state
+Abstract.order(::Val{:operators}) = :part
 
-described(::Val{:operator}, i) = "an operator"
+Abstract.described(::Val{:operator}, i) = "an operator"
 
-function missing_statement(::Val{:hamiltonian_term!})
+function Abstract.missing_statement(::Val{:hamiltonian_term!})
     return "add `ψ̇(t) == -im * H * ψ(t)`, with the name of the state"
 end
-function missing_statement(::Val{:initial_state!})
+function Abstract.missing_statement(::Val{:initial_state!})
     return "add `ψ(t0) == …`, with the names of the state and of the initial time"
 end
 
-removable(::QuantumState) = "constraints, the control, the variable and the operators"
-function remove_name!(::Val{:operator}, pre::PreModel, n::Symbol, i::Int)
+function Abstract.removable(::QuantumState)
+    return "constraints, the control, the variable and the operators"
+end
+function Abstract.remove_name!(::Val{:operator}, pre::PreModel, n::Symbol, i::Int)
     i == 0 || _fail(
         "`$n` cannot be removed";
         suggestion="an operator is removed by its name, without site",
@@ -91,7 +94,7 @@ function remove_name!(::Val{:operator}, pre::PreModel, n::Symbol, i::Int)
     return remove_operator!(pre, n)
 end
 
-function apply_statement!(
+function Abstract.apply_statement!(
     ::Val{:quantum_state}, pre::PreModel, s::Statement, tab::NameTable
 )
     shape, ds... = s.parts
@@ -119,7 +122,9 @@ function apply_statement!(
     return Declared((:state,))
 end
 
-function apply_statement!(::Val{:operators}, pre::PreModel, s::Statement, tab::NameTable)
+function Abstract.apply_statement!(
+    ::Val{:operators}, pre::PreModel, s::Statement, tab::NameTable
+)
     tab.state isa QuantumState || _fail(
         "the word `$(s.name)` after an expression declares an operator, and the problem has no quantum state";
         suggestion="declare it, as in `ψ ∈ C², state`; for an alias, rename the word, or write `\$$(s.name)` for a value defined outside the block",
@@ -132,7 +137,7 @@ end
 
 # The terms, the costs and the constraints hold the matrices of the operators: when one changes,
 # what is written with it must be written again in the same block.
-function check_applied(
+function Abstract.check_applied(
     @nospecialize(a::QuantumState), pre::PreModel, s::Statement, tab::NameTable, items
 )
     changed = if s.role === :operators && s.replace
@@ -174,13 +179,15 @@ function _rewritten(tab::NameTable, item)
     return "`$(Unicode.normalize("$x\u0307"))($t) == -im * H * $x($t), replace`"
 end
 
-function used_times(@nospecialize(a::QuantumState), pre::PreModel, replaced::Set{Symbol})
+function Abstract.used_times(
+    @nospecialize(a::QuantumState), pre::PreModel, replaced::Set{Symbol}
+)
     return String[
         d.time for (l, d) in pre.constraints if d isa PointDeclaration && !(l in replaced)
     ]
 end
 
-function name_times!(@nospecialize(a::QuantumState), pre::PreModel, kept)
+function Abstract.name_times!(@nospecialize(a::QuantumState), pre::PreModel, kept)
     reg = pre.times
     isnothing(reg) && return nothing
     tab, taken, names = NameTable(pre), copy(kept), Dict{String,String}()
@@ -202,7 +209,7 @@ end
 # --- equations -------------------------------------------------------------------------
 
 # `im * U̇(t) == H * U(t)`
-function apply_statement!(
+function Abstract.apply_statement!(
     ::Val{:unit_equation}, pre::PreModel, s::Statement, tab::NameTable
 )
     tab.state isa QuantumState ||
@@ -214,7 +221,7 @@ function apply_statement!(
     return equation!(tab.state, pre, s, tab)
 end
 
-function equation!(
+function Abstract.equation!(
     @nospecialize(a::QuantumState), pre::PreModel, s::Statement, tab::NameTable
 )
     form = length(s.parts) > 2 ? s.parts[3] : nothing
@@ -400,7 +407,9 @@ end
 
 const _STATES = (:state, :initial, :final, :interior)
 
-function check_constraint(@nospecialize(a::QuantumState), s::Statement, e::Resolved, ref)
+function Abstract.check_constraint(
+    @nospecialize(a::QuantumState), s::Statement, e::Resolved, ref
+)
     (s.role === :inequality && !isnothing(ref) && ref.what in _STATES) || return nothing
     x = text(_formula(e))
     n = reference_length(ref)
@@ -456,18 +465,22 @@ _whole_state(::StateFinal) = :final
 _whole_state(::StateInterior) = :interior
 _whole_state(_) = :none
 
-function endpoint_cost(@nospecialize(a::QuantumState), tab::NameTable, r::Resolved, txt)
+function Abstract.endpoint_cost(
+    @nospecialize(a::QuantumState), tab::NameTable, r::Resolved, txt
+)
     return something(_functional(tab, r, :final), EndpointValue(r, txt))
 end
-function integral_cost(@nospecialize(a::QuantumState), tab::NameTable, r::Resolved, txt)
+function Abstract.integral_cost(
+    @nospecialize(a::QuantumState), tab::NameTable, r::Resolved, txt
+)
     :state in r.uses || return :input, InputValue(r, txt)
     return :lagrange, something(_functional(tab, r, :state), PathValue(r, txt))
 end
 
 # `v*t ≤ 1` is a constraint on the variable for all times; `t ≤ 1` is on nothing
-takes_time(@nospecialize(a::QuantumState), e::Resolved) = :variable in e.uses
+Abstract.takes_time(@nospecialize(a::QuantumState), e::Resolved) = :variable in e.uses
 
-function nonlinear_constraint!(
+function Abstract.nonlinear_constraint!(
     @nospecialize(a::QuantumState), pre, s::Statement, tab::NameTable, e::Resolved, lb, ub
 )
     txt = statement_text(s.source)
@@ -523,17 +536,18 @@ end
 # Records
 # ---------------------------------------------------------------------------------------
 
-_current(::Val{:initial_state}, pre) = declared_initial_state(pre)
-function _current(::Val{:operators}, pre, names)
+Definitions._current(::Val{:initial_state}, pre) = declared_initial_state(pre)
+function Definitions._current(::Val{:operators}, pre, names)
     ops = operator_sources(pre)
     all(n -> haskey(ops, n), names) || return nothing
     return Any[ops[n] for n in names]
 end
 
-_symbols!(out, f::SchrodingerForm) = _symbols!(out, f.derivative)     # the rest is in a part
+# the rest is in a part
+Definitions._symbols!(out, f::SchrodingerForm) = _symbols!(out, f.derivative)
 
-is_written(::FixedInitialState, items) = (:initial_state,) in items
-function is_written(t::OperatorTable, items)
+Definitions.is_written(::FixedInitialState, items) = (:initial_state,) in items
+function Definitions.is_written(t::OperatorTable, items)
     named = Set{Symbol}(n for i in items if i[1] === :operators for n in i[2])
     return all(in(named), keys(t.sources))
 end
@@ -558,7 +572,7 @@ function instant_name(pre::PreModel, tab::NameTable, i, taken)
 end
 
 # whether the block of the statements gives the same interior times, with the same names
-function gives_interior_times(::QuantumState, pre::PreModel)
+function Definitions.gives_interior_times(::QuantumState, pre::PreModel)
     points = collect(Any, interior_points(pre.times::TimeRegistry))
     # a time declared or moved with a setter is not that of the statement
     all(p -> name(p) in statement_times(pre.definition), points) || return false

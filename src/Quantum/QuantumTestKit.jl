@@ -9,7 +9,7 @@ points is missed.
 module QuantumTestKit
 
 using Compat: @compat
-using DocStringExtensions
+using DocStringExtensions: TYPEDSIGNATURES
 using LinearAlgebra: I
 using ..Basics
 using ..Functionals
@@ -21,7 +21,8 @@ using ..PreModels
 using ..Constraints: constraint!
 using ..QuantumSetters
 using ..TestKit: TestKit, TestProblem, _samples, _try
-import ..TestKit:
+using ..TestKit:
+    TestKit,
     _term_name,
     block_callbacks,
     check_dynamics!,
@@ -194,37 +195,37 @@ end
 # Methods of the checkers
 # ---------------------------------------------------------------------------------------
 
-function getter_modules(::quModel)
+function TestKit.getter_modules(::quModel)
     Quantum = parentmodule(@__MODULE__)
     return (parentmodule(Quantum), Quantum)
 end
 
-state_sample(qu::quModel, a) = initial_state(qu)        # columns of norm 1
+TestKit.state_sample(qu::quModel, a) = initial_state(qu)        # columns of norm 1
 
-function sample_arguments(::InputShape, ocp::AbstractModel)
+function TestKit.sample_arguments(::InputShape, ocp::AbstractModel)
     s = _samples(ocp)
     return (s.t, s.u, s.v, s.e...)
 end
-function sample_arguments(::StaticShape, ocp::AbstractModel)
+function TestKit.sample_arguments(::StaticShape, ocp::AbstractModel)
     s = _samples(ocp)
     return (s.v, s.e...)
 end
-function sample_arguments(::PointShape, ocp::AbstractModel)
+function TestKit.sample_arguments(::PointShape, ocp::AbstractModel)
     s = _samples(ocp)
     return (s.xf, s.v, s.e...)
 end
 
-term_callback(t::InputCostTerm) = (t.l, InputShape())
-_term_name(::InputCostTerm, i) = "integral cost on the control"
+TestKit.term_callback(t::InputCostTerm) = (t.l, InputShape())
+TestKit._term_name(::InputCostTerm, i) = "integral cost on the control"
 
-function block_callbacks(b::PointBlock)
+function TestKit.block_callbacks(b::PointBlock)
     return [
         ("constraint :$l", b.functions[l], length(r), PointShape()) for (l, r) in b.rows
     ]
 end
 
 # the functions of the problem are the coefficients
-function check_dynamics!(issues, qu::quModel, (t, q, args...))
+function TestKit.check_dynamics!(issues, qu::quModel, (t, q, args...))
     names = (:time, :control, :variable, keys(extension_arguments(qu))...)
     for term in hamiltonian_terms(qu)
         a = term.coefficient

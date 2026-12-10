@@ -4,7 +4,7 @@ their algebra, the families that give one operator per site, and the usual matri
 """
 module Operators
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: LinearAlgebra, Diagonal, UniformScaling, kron
 using ..Basics
 

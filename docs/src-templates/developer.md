@@ -103,7 +103,7 @@ checked, never skipped silently. The interior-point kind adds two methods
 (`test/extensions/InteriorPointTestKit.jl`):
 
 ```julia
-function block_callbacks(b::InteriorBlock)
+function TestKit.block_callbacks(b::InteriorBlock)
     labels = sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))
     return [
         ("interior constraint :$l", b.functions[l], length(b.rows[l]),
@@ -112,8 +112,8 @@ function block_callbacks(b::InteriorBlock)
     ]
 end
 
-function sample_arguments(::InteriorShape, ocp::Model)
-    x0, xf, v, e... = sample_arguments(EndpointShape(), ocp)
+function TestKit.sample_arguments(::InteriorShape, ocp::Model)
+    x0, xf, v, e... = TestKit.sample_arguments(EndpointShape(), ocp)
     return (xf, v, e...)
 end
 ```

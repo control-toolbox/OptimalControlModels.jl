@@ -4,16 +4,8 @@ module MinimalKinds
 
 using OptimalControlModels
 using OptimalControlModels: Constraints, Issue
-import OptimalControlModels.Constraints:
-    constraint_kind,
-    kind_symbol,
-    signature,
-    accepted_keywords,
-    declare,
-    declaration_keywords,
-    assemble,
-    empty_block,
-    block_kind
+using OptimalControlModels.Constraints:
+    kind_symbol, signature, accepted_keywords, declare, assemble, empty_block, block_kind
 using OptimalControlModels.Constraints:
     AbstractConstraintKind,
     AbstractNonlinearKind,
@@ -23,16 +15,16 @@ using OptimalControlModels.Constraints:
 
 # A nonlinear kind reusing everything of AbstractNonlinearKind: 3 methods.
 struct Mixed <: AbstractNonlinearKind end
-constraint_kind(::Val{:mixed_test}) = Mixed()
-kind_symbol(::Mixed) = :mixed_test
-signature(::Mixed) = Constraints.PathShape()
+Constraints.constraint_kind(::Val{:mixed_test}) = Mixed()
+Constraints.kind_symbol(::Mixed) = :mixed_test
+Constraints.signature(::Mixed) = Constraints.PathShape()
 
 # A nonlinear kind with a new shape (printed with the fallback `…`).
 struct Odd <: AbstractNonlinearKind end
 struct OddShape <: AbstractShape end
-constraint_kind(::Val{:odd_test}) = Odd()
-kind_symbol(::Odd) = :odd_test
-signature(::Odd) = OddShape()
+Constraints.constraint_kind(::Val{:odd_test}) = Odd()
+Constraints.kind_symbol(::Odd) = :odd_test
+Constraints.signature(::Odd) = OddShape()
 
 # A new kind with the 6 required methods only (plus accepted_keywords); its block has
 # no field `kind` and no `show_math`.
@@ -45,24 +37,24 @@ end
 struct BareBlock <: AbstractConstraintBlock
     lb::Vector{Float64}
 end
-constraint_kind(::Val{:bare_test}) = Bare()
-kind_symbol(::Bare) = :bare_test
-accepted_keywords(::Bare) = (:lb, :ub)
-function declare(kind::Bare, pre::PreModel; lb=nothing, ub=nothing)
+Constraints.constraint_kind(::Val{:bare_test}) = Bare()
+Constraints.kind_symbol(::Bare) = :bare_test
+Constraints.accepted_keywords(::Bare) = (:lb, :ub)
+function Constraints.declare(kind::Bare, pre::PreModel; lb=nothing, ub=nothing)
     l, u = Constraints.check_bounds(lb, ub, "bare")
     return BareDeclaration(kind, l, u)
 end
-declaration_keywords(d::BareDeclaration) = (lb=d.lb, ub=d.ub)
-function assemble(::Bare, decls::AbstractVector{<:Pair}, pre::PreModel)
+Constraints.declaration_keywords(d::BareDeclaration) = (lb=d.lb, ub=d.ub)
+function Constraints.assemble(::Bare, decls::AbstractVector{<:Pair}, pre::PreModel)
     return BareBlock(reduce(vcat, (last(p).lb for p in decls); init=Float64[]))
 end
-empty_block(::Bare) = BareBlock(Float64[])
-block_kind(::BareBlock) = Bare()
+Constraints.empty_block(::Bare) = BareBlock(Float64[])
+Constraints.block_kind(::BareBlock) = Bare()
 
 # A kind with nothing but its symbol: missing methods are named in the errors.
 struct Empty <: AbstractConstraintKind end
 struct Nameless <: AbstractNonlinearKind end   # no kind_symbol, no signature
-constraint_kind(::Val{:nameless_test}) = Nameless()
+Constraints.constraint_kind(::Val{:nameless_test}) = Nameless()
 
 # A declaration whose constructor is not the default one: the generic copy cannot work.
 struct Derived <: AbstractConstraintDeclaration
@@ -74,29 +66,31 @@ end
 
 # A parametric kind: one family under one symbol, no clash.
 struct Weighted{W} <: AbstractNonlinearKind end
-kind_symbol(::Weighted) = :weighted_test
-signature(::Weighted) = Constraints.PathShape()
+Constraints.kind_symbol(::Weighted) = :weighted_test
+Constraints.signature(::Weighted) = Constraints.PathShape()
 
 # Display hooks written with an untyped `names`, as documented: no ambiguity.
-import OptimalControlModels.Display: show_math, term_text, dynamics_text
-show_math(io::IO, ::Bare, b::BareBlock, names) = print(io, "\n      bare ", length(b.lb))
+using OptimalControlModels.Display: show_math, term_text, dynamics_text
+function Display.show_math(io::IO, ::Bare, b::BareBlock, names)
+    return print(io, "\n      bare ", length(b.lb))
+end
 struct MyTerm <: OptimalControlModels.AbstractObjectiveTerm end
-term_text(::MyTerm, names) = "my"
-constraint_kind(::Val{:empty_test}) = Empty()
-kind_symbol(::Empty) = :empty_test
+Display.term_text(::MyTerm, names) = "my"
+Constraints.constraint_kind(::Val{:empty_test}) = Empty()
+Constraints.kind_symbol(::Empty) = :empty_test
 
 # A kind registered under a symbol that is not its own.
 struct Liar <: AbstractNonlinearKind end
-constraint_kind(::Val{:liar_test}) = Liar()
-kind_symbol(::Liar) = :path
+Constraints.constraint_kind(::Val{:liar_test}) = Liar()
+Constraints.kind_symbol(::Liar) = :path
 
 # Two kind types with the same symbol (two packages registering :twin_test).
 struct TwinA <: AbstractNonlinearKind end
 struct TwinB <: AbstractNonlinearKind end
-kind_symbol(::TwinA) = :twin_test
-kind_symbol(::TwinB) = :twin_test
-signature(::TwinA) = Constraints.PathShape()
-signature(::TwinB) = Constraints.PathShape()
+Constraints.kind_symbol(::TwinA) = :twin_test
+Constraints.kind_symbol(::TwinB) = :twin_test
+Constraints.signature(::TwinA) = Constraints.PathShape()
+Constraints.signature(::TwinB) = Constraints.PathShape()
 
 # A dynamics form and a definition core does not know.
 struct OtherForm <: OptimalControlModels.AbstractDynamics end
@@ -134,8 +128,8 @@ end
 c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
 
 @testset "finding 1: keywords checked by core" begin
-    @test accepted_keywords(OCM.StateBox()) == (:rg, :lb, :ub)
-    @test accepted_keywords(OCM.PathConstraint()) == (:f, :lb, :ub, :codim_f)
+    @test Constraints.accepted_keywords(OCM.StateBox()) == (:rg, :lb, :ub)
+    @test Constraints.accepted_keywords(OCM.PathConstraint()) == (:f, :lb, :ub, :codim_f)
     pre = base_pre()
     e = try
         constraint!(pre, :state; rg=1, lb=0, f=c1!)
@@ -255,11 +249,11 @@ end
     constraint!(pre, :bare_test; lb=0, label=:b)
     constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
     ocp = build(pre)
-    @test block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
+    @test Constraints.block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
     @test_throws IncorrectArgument constraint_function(ocp, :b)   # declarations without f
     text = sprint(show, MIME"text/plain"(), ocp)
     @test occursin("bare_test (1 row)\n      bare 1", text)
-    @test term_text(MinimalKinds.MyTerm(), default_names()) == "my"
+    @test Display.term_text(MinimalKinds.MyTerm(), default_names()) == "my"
     # the fallback when the kind has no show_math
     @test sprint(
         show_math, MinimalKinds.Empty(), MinimalKinds.BareBlock([0.0]), default_names()
@@ -279,8 +273,8 @@ end
     nm0 = OCM.Display._names(build(base_pre(; control=false)))
     @test path_arguments(nm0) == "t, x(t)"
     @test path_arguments(default_names()) == "t, x(t), u(t), v"
-    @test term_text(OCM.MayerTerm((x0, xf, v) -> 0), nm0) == "g(x(t0), x(tf))"
-    @test term_text(:other, nm0) == "Symbol"
+    @test Display.term_text(OCM.MayerTerm((x0, xf, v) -> 0), nm0) == "g(x(t0), x(tf))"
+    @test Display.term_text(:other, nm0) == "Symbol"
     # show_math: four arguments, and three with the default names
     @test sprint(show_math, OCM.StateBox(), OCM.empty_block(OCM.StateBox()), nm) == ""
 end
@@ -297,8 +291,8 @@ end
     dynamics!(pre, 1, (dx, t, x, u, v) -> nothing; replace=true)
     @test dynamics_declaration(pre) isa OCM.PartialDynamics
     nm = default_names()
-    @test dynamics_text(OtherForm(), nm, 2) == "OtherForm"
-    @test dynamics_text(dynamics_declaration(pre), nm, 2) ==
+    @test Display.dynamics_text(OtherForm(), nm, 2) == "OtherForm"
+    @test Display.dynamics_text(dynamics_declaration(pre), nm, 2) ==
         "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
     @test definition_text(OCM.EmptyDefinition()) === nothing
     @test startswith(

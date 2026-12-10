@@ -4,7 +4,7 @@ operators and the terms of the Hamiltonian.
 """
 module QuantumSetters
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling, norm
 using ..Basics
 using ..Arguments
@@ -14,10 +14,10 @@ using ..Operators:
     Component, _check_dimensions, _check_sites, _check_size, _embed, _list, _sites
 using ..Schrodinger
 using ..Schrodinger: check_norms, hermitian, initial_issues, terms_issues
-import ..Models: dynamics_setter, state_issues
+using ..Models: Models, dynamics_setter, state_issues
 using ..PreModels
 using ..PreModels: AbstractPart, _check_declared, _check_name, _check_once, _check_new_names
-import ..PreModels: cost_suggestion, is_part, part_issues, part_names
+using ..PreModels: PreModels, cost_suggestion, is_part, part_issues, part_names
 using ..Arguments: implicit_names
 using OrderedCollections: OrderedDict
 
@@ -65,9 +65,11 @@ function declared_initial_state(pre::PreModel)
     return get(pre.parts, :initial_state, nothing)::Union{Nothing,FixedInitialState}
 end
 
-is_part(::Union{Val{:operators},Val{:initial_state}}, ::QuantumState) = true
+PreModels.is_part(::Union{Val{:operators},Val{:initial_state}}, ::QuantumState) = true
 
-part_names(t::OperatorTable) = [string(k) => "operator $k" for k in keys(t.sources)]
+function PreModels.part_names(t::OperatorTable)
+    return [string(k) => "operator $k" for k in keys(t.sources)]
+end
 
 # the sites are needed to check what is given
 function _quantum_state(pre::PreModel, setter::String)
@@ -762,7 +764,9 @@ $(TYPEDSIGNATURES)
 Inconsistencies between a quantum state, the dynamics and the initial value. `autonomous` says
 whether the problem is.
 """
-function state_issues(@nospecialize(a::QuantumState), pre::PreModel, autonomous::Bool)
+function Models.state_issues(
+    @nospecialize(a::QuantumState), pre::PreModel, autonomous::Bool
+)
     d = pre.dynamics
     issues = isnothing(declared_initial_state(pre)) ? initial_issues(nothing, a) : Issue[]
     isnothing(d) && return issues
@@ -779,8 +783,8 @@ function state_issues(@nospecialize(a::QuantumState), pre::PreModel, autonomous:
     )
 end
 
-dynamics_setter(::QuantumState) = "hamiltonian_term!"
-cost_suggestion(::QuantumState) = "give mayer, lagrange, or both, or input"
+Models.dynamics_setter(::QuantumState) = "hamiltonian_term!"
+PreModels.cost_suggestion(::QuantumState) = "give mayer, lagrange, or both, or input"
 
 "The arguments of the coefficients, except the time: control, variable, extension arguments."
 function coefficient_arguments(pre::PreModel)
@@ -790,7 +794,7 @@ function coefficient_arguments(pre::PreModel)
     return out
 end
 
-function part_issues(t::OperatorTable, ::StateArgument)
+function PreModels.part_issues(t::OperatorTable, ::StateArgument)
     return [
         Issue(
             "operators are declared ($(join(keys(t.sources), ", "))), and the state is real";
@@ -799,7 +803,7 @@ function part_issues(t::OperatorTable, ::StateArgument)
         ),
     ]
 end
-function part_issues(t::OperatorTable, @nospecialize(a::QuantumState))
+function PreModels.part_issues(t::OperatorTable, @nospecialize(a::QuantumState))
     issues = Issue[]
     for (nm, M) in t.sources
         (M isa AbstractMatrix && !_fits(size(M, 1), a.dims)) || continue
@@ -815,7 +819,7 @@ function part_issues(t::OperatorTable, @nospecialize(a::QuantumState))
     end
     return issues
 end
-function part_issues(::FixedInitialState, ::StateArgument)
+function PreModels.part_issues(::FixedInitialState, ::StateArgument)
     return [
         Issue(
             "an initial state is declared with initial_state!, and the state is real";
@@ -824,6 +828,6 @@ function part_issues(::FixedInitialState, ::StateArgument)
         ),
     ]
 end
-part_issues(E::FixedInitialState, a::QuantumState) = initial_issues(E, a)
+PreModels.part_issues(E::FixedInitialState, a::QuantumState) = initial_issues(E, a)
 
 end # module

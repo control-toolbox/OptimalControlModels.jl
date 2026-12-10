@@ -9,7 +9,7 @@ as an ordinary closure in which each place where a name of the problem may stand
 """
 module Syntax
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Unicode: Unicode
 
 export Site, Captured, Statement, Derivative

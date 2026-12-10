@@ -4,7 +4,7 @@ any time, then frozen by `build`.
 """
 module PreModels
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using OrderedCollections: OrderedDict
 using ..Basics
 using ..Arguments

@@ -4,23 +4,23 @@ with its getters, and `PreModel(ocp)` to reopen it.
 """
 module Models
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using OrderedCollections: OrderedDict
 using ..Basics
-import ..Basics: is_autonomous, has_control, has_variable, has_parameter
+using ..Basics: Basics, is_autonomous, has_control, has_variable, has_parameter
 using ..Basics: reads_time, obsolete_reason, unfit_reason
 using ..Arguments
 using ..Arguments: is_complex
 using ..Times
 using ..Dynamics
-import ..Dynamics: dynamics_parts
+using ..Dynamics: Dynamics, dynamics_parts
 using ..Objective
 using ..Objective: term_issues
-import ..Objective: criterion
+using ..Objective: Objective, criterion
 using ..PreModels
 using ..PreModels: part_issues
-import ..PreModels: PreModel, argument
-import ..Arguments: parameter_dependence
+using ..PreModels: PreModels, PreModel, argument
+using ..Arguments: Arguments, parameter_dependence
 using ..Constraints
 using ..Constraints: assemble_constraints, constraints_issues
 
@@ -426,7 +426,7 @@ $(TYPEDSIGNATURES)
 Reopen a model: a pre-model holding its declarations, so that
 `build(PreModel(ocp)) == ocp`.
 """
-function PreModel(ocp::AbstractModel)
+function PreModels.PreModel(ocp::AbstractModel)
     pre = PreModel()
     pre.times = ocp.times
     pre.time = ocp.time
@@ -514,18 +514,18 @@ control_dependence(::Model{TD,CD}) where {TD,CD} = CD()
 "Variable dependence of the model (a trait value)."
 variable_dependence(::Model{TD,CD,VD}) where {TD,CD,VD} = VD()
 "Parameter dependence of the model (a trait value)."
-parameter_dependence(::Model{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
+Arguments.parameter_dependence(::Model{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
 
 time_dependence(::Type{<:Model{TD}}) where {TD} = TD()
 control_dependence(::Type{<:Model{TD,CD}}) where {TD,CD} = CD()
 variable_dependence(::Type{<:Model{TD,CD,VD}}) where {TD,CD,VD} = VD()
-parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
+Arguments.parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
 
 const _ModelOrType = Union{AbstractModel,Type{<:AbstractModel}}
-is_autonomous(m::_ModelOrType) = is_autonomous(time_dependence(m))
-has_control(m::_ModelOrType) = has_control(control_dependence(m))
-has_variable(m::_ModelOrType) = has_variable(variable_dependence(m))
-has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
+Basics.is_autonomous(m::_ModelOrType) = is_autonomous(time_dependence(m))
+Basics.has_control(m::_ModelOrType) = has_control(control_dependence(m))
+Basics.has_variable(m::_ModelOrType) = has_variable(variable_dependence(m))
+Basics.has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
 
 # ---------------------------------------------------------------------------------------
 # Arguments
@@ -545,7 +545,7 @@ $(TYPEDSIGNATURES)
 The argument `key` (`:time`, `:state`, `:control`, `:variable`, or the key of an extension
 argument), or `nothing` when absent.
 """
-@inline function argument(ocp::AbstractModel, key::Symbol)
+@inline function PreModels.argument(ocp::AbstractModel, key::Symbol)
     key === :time && return ocp.time
     key === :state && return ocp.state
     key === :control && return ocp.control
@@ -710,11 +710,13 @@ dynamics(ocp::AbstractModel) = ocp.dynamics
 "The declared dynamics (a form: `FullDynamics`, `PartialDynamics`, …), as given to `dynamics!`."
 dynamics_declaration(ocp::AbstractModel) = ocp.dynamics_declaration
 "The pieces of the dynamics, as a vector of `rg => f!` pairs (`[1:n => f!]` for full dynamics)."
-dynamics_parts(ocp::Model) = dynamics_parts(ocp.dynamics_declaration, state_dimension(ocp))
+function Dynamics.dynamics_parts(ocp::Model)
+    return dynamics_parts(ocp.dynamics_declaration, state_dimension(ocp))
+end
 "The objective."
 objective(ocp::AbstractModel) = ocp.objective
 "The criterion, `:min` or `:max`."
-criterion(ocp::AbstractModel) = criterion(ocp.objective)
+Objective.criterion(ocp::AbstractModel) = criterion(ocp.objective)
 "Whether the cost has a Mayer term."
 has_mayer_cost(ocp::AbstractModel) = has_term(ocp.objective, MayerTerm)
 "Whether the cost has a Lagrange term."

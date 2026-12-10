@@ -5,17 +5,17 @@ integral cost without the state.
 """
 module Functionals
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling, norm
 using ..Basics
-import ..Basics: map_callback, map_functions, reads_time
+using ..Basics: Basics, map_callback, map_functions, reads_time
 using ..Arguments
 using ..Operators
 using ..Operators: _list
 using ..Objective
-import ..Objective: cost_term, is_cost, term_issues
+using ..Objective: Objective, cost_term, is_cost, term_issues
 using ..Constraints
-import ..Constraints: check_function
+using ..Constraints: Constraints, check_function
 using ..Schrodinger
 using ..Schrodinger: LocalMatrix, _size_text, check_norms, hermitian, row_product
 
@@ -32,13 +32,13 @@ not functions of the user: `map_functions` leaves them unchanged.
 """
 abstract type AbstractFunctional end
 
-map_callback(w, F::AbstractFunctional) = F
+Basics.map_callback(w, F::AbstractFunctional) = F
 
 # As a Mayer cost, `g(q0, qf, v, e...)`. The second argument of an integrand
 # `f0(t, q, u, v, e...)` is the state as well.
 (F::AbstractFunctional)(_, q, _, args::Vararg{Any,N}) where {N} = F(q)
 
-reads_time(::AbstractFunctional) = false
+Basics.reads_time(::AbstractFunctional) = false
 
 # ---------------------------------------------------------------------------------------
 # Values
@@ -340,15 +340,17 @@ end
 # Costs and constraints
 # ---------------------------------------------------------------------------------------
 
-function term_issues(t::MayerTerm{<:AbstractFunctional}, a::AbstractArgument)
+function Objective.term_issues(t::MayerTerm{<:AbstractFunctional}, a::AbstractArgument)
     return functional_issues(t.g, a, "the Mayer cost")
 end
-function term_issues(t::LagrangeTerm{<:AbstractFunctional}, a::AbstractArgument)
+function Objective.term_issues(t::LagrangeTerm{<:AbstractFunctional}, a::AbstractArgument)
     return functional_issues(t.f0, a, "the Lagrange cost")
 end
 
 # a functional writes into nothing
-function check_function(kind::AbstractNonlinearKind, f::AbstractFunctional, pre, ctx)
+function Constraints.check_function(
+    kind::AbstractNonlinearKind, f::AbstractFunctional, pre, ctx
+)
     return throw(
         IncorrectArgument(
             "f is a functional of the state, and a constraint of kind :$(kind_symbol(kind)) needs a function that writes into its first argument";
@@ -386,15 +388,15 @@ struct InputCostTerm{F} <: AbstractObjectiveTerm
     end
 end
 
-map_functions(w, t::InputCostTerm) = InputCostTerm(w(t.l))
+Basics.map_functions(w, t::InputCostTerm) = InputCostTerm(w(t.l))
 Base.:(==)(a::InputCostTerm, b::InputCostTerm) = a.l === b.l || isequal(a.l, b.l)
 Base.hash(t::InputCostTerm, h::UInt) = hash(t.l, hash(:InputCostTerm, h))
 
 # the keyword `input` of `objective!`
-is_cost(::Val{:input}) = true
-cost_term(::Val{:input}, f) = InputCostTerm(f)
+Objective.is_cost(::Val{:input}) = true
+Objective.cost_term(::Val{:input}, f) = InputCostTerm(f)
 
-function term_issues(::InputCostTerm, ::StateArgument)
+function Objective.term_issues(::InputCostTerm, ::StateArgument)
     return [
         Issue(
             "the cost has an integral given by the keyword input, and the state is real";
