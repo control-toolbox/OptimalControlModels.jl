@@ -2,8 +2,8 @@ Optimal control problem (autonomous)
   time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
   state      x(t) ∈ R², components q, v
   control    u(t) ∈ R
-  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
-  dynamics   dx/dt = f(t, x(t), u(t))
+  objective  minimise ∫ f⁰(x(t), u(t)) dt
+  dynamics   dx/dt = f(x(t), u(t))
   constraints
     boundary (4 rows)
       :endpoints  b(x(t0), x(tf))[1:4] = [-1.0, 0.0, 0.0, 0.0]
@@ -14,8 +14,8 @@ Pre-model of an optimal control problem (autonomous)
   time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
   state      x(t) ∈ R², components q, v
   control    u(t) ∈ R
-  objective  minimise ∫ f⁰(t, x(t), u(t)) dt
-  dynamics   dx/dt = f(t, x(t), u(t))
+  objective  minimise ∫ f⁰(x(t), u(t)) dt
+  dynamics   dx/dt = f(x(t), u(t))
   constraints
     :endpoints  boundary, nonlinear, · = [-1.0, 0.0, 0.0, 0.0]
 

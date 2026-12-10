@@ -17,6 +17,9 @@ function allocs(f::F, args::Vararg{Any,N}) where {F,N}
     return @allocated f(args...)
 end
 
+# the reasons of the inconsistencies of a pre-model
+reasons(pre) = [i.reason for i in validate(pre)]
+
 @testset "OptimalControlModels" begin
     @testset "Basics" include("test_basics.jl")
     @testset "Arguments" include("test_arguments.jl")
