@@ -5,7 +5,7 @@ statement, except the functions themselves.
 """
 module Resolution
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
 using ..Arguments
 using ..Times
@@ -16,7 +16,7 @@ using ..Syntax:
     Selector, External, AtTime, StateNow, ControlNow, StateInitial, StateFinal, Variable
 using ..Syntax: StateInterior, Component, Distributed, Prepared
 using ..Syntax: PathPoint, EndPoints, free_names, text
-import ..Basics: reads_time, obsolete_reason, unfit_reason
+using ..Basics: Basics, reads_time, obsolete_reason, unfit_reason
 
 export NameTable, Resolved, Reference, ResolutionFailure
 export resolve, reference, constant, time_bound, is_of_problem, reference_length
@@ -694,11 +694,11 @@ end
 @statement_function EndpointFunction "Function of the endpoint shape, in place: `f!(r, x0, xf, v)`."
 @statement_function EndpointValue "Function of the endpoint shape, with a scalar value: `g(x0, xf, v)`."
 
-reads_time(@nospecialize(f::StatementFunction)) = any(s -> s isa AtTime, f.s)
+Basics.reads_time(@nospecialize(f::StatementFunction)) = any(s -> s isa AtTime, f.s)
 
 # A formula that reads a whole argument was written for its dimension; one that reads a
 # component only needs it to exist.
-function obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=false)
+function Basics.obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=false)
     was = NamedTuple{keys(dims)}(f.dims)
     function reason(what)
         now = dims[what] == 0 ? "is removed" : "has dimension $(dims[what])"
@@ -713,7 +713,7 @@ function obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=f
     return nothing
 end
 
-function unfit_reason(@nospecialize(f::StatementFunction), @nospecialize(state))
+function Basics.unfit_reason(@nospecialize(f::StatementFunction), @nospecialize(state))
     for s in f.s
         reason = s isa Prepared ? prepared_reason(s.value, state) : nothing
         isnothing(reason) || return "`$(statement_of(f))`: $reason"

@@ -4,7 +4,7 @@ what it declared, so that a record is known to be obsolete when the problem has 
 """
 module Definitions
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
 using ..Dynamics
 using ..Times
@@ -16,8 +16,8 @@ using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable, StatementFunction, meaning
 using ..Models: _callbacks, _dimensions, _known_time_dependence
 using ..Basics: obsolete_reason, unfit_reason
-import ..PreModels: current_definition, without_time
-import ..Models: expression
+using ..PreModels: PreModels, current_definition, without_time
+using ..Models: Models, expression
 
 export StatementRecord, StatementDefinition
 export statements, has_complete_definition
@@ -161,7 +161,7 @@ $(TYPEDSIGNATURES)
 The definition without its obsolete records: those whose item was removed or declared again
 by other means, or whose names have another meaning now.
 """
-function current_definition(d::StatementDefinition, pre::PreModel)
+function PreModels.current_definition(d::StatementDefinition, pre::PreModel)
     tab = NameTable(pre)
     rs = filter(r -> _is_live(r, pre, tab), d.records)
     # `x(T)` can be read again only if `T` is still in the declaration of the time
@@ -183,7 +183,7 @@ _records(d::StatementDefinition) = d.records
 "The names of the interior times that the statements declared by using them."
 statement_times(d::AbstractDefinition) = String[]
 statement_times(d::StatementDefinition) = d.times
-function without_time(d::StatementDefinition, nm::String)
+function PreModels.without_time(d::StatementDefinition, nm::String)
     return StatementDefinition(d.records, filter(!=(nm), d.times))
 end
 function record_times!(pre::PreModel, times)
@@ -345,7 +345,7 @@ A block made of the statements, aliases replaced: given to `@def` where the name
 user have the same values, it defines what the statements define: the whole problem when
 `has_complete_definition` holds, otherwise the part that comes from statements.
 """
-function expression(d::StatementDefinition)
+function Models.expression(d::StatementDefinition)
     used = Set{Symbol}()
     out = Any[]
     for r in d.records

@@ -4,7 +4,7 @@ the functions made from the statements.
 """
 module QuantumResolution
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDSIGNATURES
 using ..Basics
 using ..Arguments
 using ..Schrodinger
@@ -13,7 +13,8 @@ using ..Syntax: EndPoints, PathPoint, Site
 using ..QuantumSyntax: OnePoint
 using ..Resolution
 using ..Resolution: @statement_function, _fail, _length_error, _means, _time_name
-import ..Resolution:
+using ..Resolution:
+    Resolution,
     _write!,
     array_size,
     automatic_meanings!,
@@ -34,40 +35,40 @@ export InputFunction, InputValue, StaticFunction, PointFunction
 # ---------------------------------------------------------------------------------------
 
 # the state is an array, whose entries can be too many to be listed
-function declared_meanings!(names, what::Symbol, a::QuantumState)
+function Resolution.declared_meanings!(names, what::Symbol, a::QuantumState)
     for (i, c) in enumerate(something(a.entries, String[]))
         names[Symbol(c)] = (what, i)
     end
     names[Symbol(name(a))] = (what, 0)
     return nothing
 end
-automatic_meanings!(names, what::Symbol, ::QuantumState) = nothing
+Resolution.automatic_meanings!(names, what::Symbol, ::QuantumState) = nothing
 
-function implicit_component(a::QuantumState{:state}, n::Symbol)
+function Resolution.implicit_component(a::QuantumState{:state}, n::Symbol)
     base, i = _numbered(string(n))
     (isnothing(i) || base != name(a)) && return nothing
     return 1 ≤ i ≤ dimension(a) ? i : nothing
 end
 
-array_size(a::QuantumState) = state_size(a)
-has_interior_times(::QuantumState) = true
-has_entries(::QuantumState) = true
+Resolution.array_size(a::QuantumState) = state_size(a)
+Resolution.has_interior_times(::QuantumState) = true
+Resolution.has_entries(::QuantumState) = true
 
 # `Z₂`, for an operator `Z`, is `(:operator, 2)`, whether the site exists or not
-function part_lookup(t::OperatorTable, n::Symbol)
+function Resolution.part_lookup(t::OperatorTable, n::Symbol)
     haskey(t.sources, n) && return (:operator, 0)
     base, i = _numbered(string(n))
     return !isnothing(i) && haskey(t.sources, Symbol(base)) ? (:operator, i) : nothing
 end
 
 # with the matrix or the function given, since the terms of the Hamiltonian were made with it
-function part_meaning(t::OperatorTable, n::Symbol)
+function Resolution.part_meaning(t::OperatorTable, n::Symbol)
     m = part_lookup(t, n)
     isnothing(m) && return nothing
     return (m, t.sources[m[2] == 0 ? n : Symbol(_numbered(string(n))[1])])
 end
 
-function misplaced(::Val{:operator}, tab, s::Site)
+function Resolution.misplaced(::Val{:operator}, tab, s::Site)
     x = isnothing(tab.state) ? "x" : name(tab.state)
     return _fail(
         "`$(s.name)` is an operator, and operators stand in the Hamiltonian, or in the second argument of `expectation`";
@@ -139,7 +140,7 @@ end
 struct RealValued{W,F}
     f::F
 end
-function checked_values(::QuantumState, f, statement::Symbol)
+function Resolution.checked_values(::QuantumState, f, statement::Symbol)
     return RealValued{statement,typeof(f)}(f)
 end
 @inline (g::RealValued{W})(s, z) where {W} = _real(g.f(s, z), Val(W))
@@ -167,7 +168,7 @@ struct Parts{Y}
     y::Y
 end
 @inline (g::ComplexParts)(s, z) = Parts(g.f(s, z))
-@inline function _write!(r, p::Parts, w)
+@inline function Resolution._write!(r, p::Parts, w)
     k = length(p.y)
     length(r) == 2k || _length_error(length(r), 2k, w)
     for (i, z) in enumerate(p.y)

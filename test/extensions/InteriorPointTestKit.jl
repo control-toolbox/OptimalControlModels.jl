@@ -5,11 +5,11 @@ module InteriorPointTestKit
 
 using OptimalControlModels
 using OptimalControlModels.Constraints: EndpointShape
-import OptimalControlModels.TestKit: block_callbacks, sample_arguments
+using OptimalControlModels: TestKit
 using ..InteriorPointConstraints: InteriorShape, InteriorBlock
 
 # one callback per label, each with its own rows, of shape (xτ, v)
-function block_callbacks(b::InteriorBlock)
+function TestKit.block_callbacks(b::InteriorBlock)
     return [
         ("interior constraint :$l", b.functions[l], length(b.rows[l]), InteriorShape()) for
         l in sort!(collect(keys(b.rows)); by=l -> first(b.rows[l]))
@@ -17,8 +17,8 @@ function block_callbacks(b::InteriorBlock)
 end
 
 # a state, the variable and the extension arguments, sampled as for the endpoint shape
-function sample_arguments(::InteriorShape, ocp::Model)
-    x0, xf, v, e... = sample_arguments(EndpointShape(), ocp)
+function TestKit.sample_arguments(::InteriorShape, ocp::Model)
+    x0, xf, v, e... = TestKit.sample_arguments(EndpointShape(), ocp)
     return (xf, v, e...)
 end
 

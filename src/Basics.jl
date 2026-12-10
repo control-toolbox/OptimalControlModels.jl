@@ -4,7 +4,7 @@ submodules extend.
 """
 module Basics
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Compat: @compat
 
 export OCMException,

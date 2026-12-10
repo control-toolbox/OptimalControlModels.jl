@@ -10,7 +10,6 @@ specification in the documentation.
 module OptimalControlModels
 
 using Compat: @compat
-using DocStringExtensions
 using OrderedCollections: OrderedDict
 
 include("Basics.jl")

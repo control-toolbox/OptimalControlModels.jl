@@ -4,7 +4,7 @@ initial value, the operators and the Hamiltonian.
 """
 module QuantumModels
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS
 using LinearAlgebra: I
 using OrderedCollections: OrderedDict
 using ..Basics
@@ -19,7 +19,8 @@ using ..PreModels
 using ..Constraints
 using ..Models
 using ..Models: Callback, _number_type, _term_or_throw, _value
-import ..Models:
+using ..Models:
+    Models,
     _callbacks,
     _has_time,
     compared_parts,
@@ -112,29 +113,31 @@ struct quModel{
     definition::DEF
 end
 
-time_dependence(::quModel{TD}) where {TD} = TD()
-control_dependence(::quModel{TD,CD}) where {TD,CD} = CD()
-variable_dependence(::quModel{TD,CD,VD}) where {TD,CD,VD} = VD()
-parameter_dependence(::quModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
+Models.time_dependence(::quModel{TD}) where {TD} = TD()
+Models.control_dependence(::quModel{TD,CD}) where {TD,CD} = CD()
+Models.variable_dependence(::quModel{TD,CD,VD}) where {TD,CD,VD} = VD()
+Models.parameter_dependence(::quModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
 
-time_dependence(::Type{<:quModel{TD}}) where {TD} = TD()
-control_dependence(::Type{<:quModel{TD,CD}}) where {TD,CD} = CD()
-variable_dependence(::Type{<:quModel{TD,CD,VD}}) where {TD,CD,VD} = VD()
-parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
+Models.time_dependence(::Type{<:quModel{TD}}) where {TD} = TD()
+Models.control_dependence(::Type{<:quModel{TD,CD}}) where {TD,CD} = CD()
+Models.variable_dependence(::Type{<:quModel{TD,CD,VD}}) where {TD,CD,VD} = VD()
+Models.parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
 
 # ---------------------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------------------
 
-function _callbacks(d::SchrodingerDynamics)
+function Models._callbacks(d::SchrodingerDynamics)
     fs = (t.coefficient for t in d.terms if !(t.coefficient isa Number))
     return Callback[Callback(f, true, false) for f in fs]
 end
-_callbacks(@nospecialize(t::InputCostTerm)) = Callback[Callback(t.l, true, false)]
-_callbacks(@nospecialize(d::PointDeclaration)) = Callback[Callback(d.f, false, false)]
-_has_time(::StaticConstraint) = false
+Models._callbacks(@nospecialize(t::InputCostTerm)) = Callback[Callback(t.l, true, false)]
+function Models._callbacks(@nospecialize(d::PointDeclaration))
+    return Callback[Callback(d.f, false, false)]
+end
+Models._has_time(::StaticConstraint) = false
 
-function freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, def)
+function Models.freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, def)
     decl = copy(pre.dynamics::SchrodingerDynamics)
     # what a function uses when it is not given
     everything = coefficient_arguments(pre)
@@ -171,7 +174,7 @@ function freeze(state::QuantumState, pre, (TD, CD, VD, PD), ext, blocks, def)
     )
 end
 
-function own_parts(qu::quModel)
+function Models.own_parts(qu::quModel)
     E, ops = qu.initial_state, qu.operators
     return (;
         (isnothing(E) ? (;) : (; initial_state=E))...,
@@ -180,7 +183,7 @@ function own_parts(qu::quModel)
 end
 
 # the identity is the default for a propagator, and can also be given as a matrix; it is not formed
-function compared_parts(qu::quModel)
+function Models.compared_parts(qu::quModel)
     E = something(qu.initial_state, FixedInitialState(I))
     same = state_shape(qu) === :propagator && _is_identity(E.value)
     return (same ? FixedInitialState(I) : E, OperatorTable(qu.operators))
@@ -188,7 +191,9 @@ end
 _is_identity(E) = true
 _is_identity(E::Array) = all(k -> E[k] == (k[1] == k[2]), CartesianIndices(E))
 
-function constraint_function(::PointConstraint, d::PointDeclaration, ocp::AbstractModel)
+function Models.constraint_function(
+    ::PointConstraint, d::PointDeclaration, ocp::AbstractModel
+)
     return _value(in_place(d.f), d, ocp)
 end
 
@@ -196,7 +201,7 @@ end
 # Getters of a `Model` that do not apply
 # ---------------------------------------------------------------------------------------
 
-function dynamics_parts(::quModel)
+function Models.dynamics_parts(::quModel)
     return _not_quantum(
         "dynamics_parts", "read the terms of the Hamiltonian with hamiltonian_terms"
     )
@@ -211,7 +216,7 @@ end
 
 # A quantum state has no box.
 for f in (:state_constraints_box, :dim_state_constraints_box)
-    @eval function $f(::quModel)
+    @eval function Models.$f(::quModel)
         return _not_quantum($(string(f)), "its state is complex, and has no box")
     end
 end

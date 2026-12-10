@@ -3,13 +3,13 @@ Objective: a criterion and a set of terms (Mayer, Lagrange; new terms later).
 """
 module Objective
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
 using ..Basics: map_callback
 
 export AbstractObjectiveTerm, MayerTerm, LagrangeTerm, ObjectiveFunction
 export criterion, terms, find_term, has_term
-import ..Basics: map_functions
+using ..Basics: Basics, map_functions
 
 """
 $(TYPEDEF)
@@ -77,9 +77,9 @@ struct ObjectiveFunction{T<:Tuple}
     terms::T
 end
 
-map_functions(w, t::MayerTerm) = MayerTerm(map_callback(w, t.g))
-map_functions(w, t::LagrangeTerm) = LagrangeTerm(map_callback(w, t.f0))
-function map_functions(w, t::AbstractObjectiveTerm)
+Basics.map_functions(w, t::MayerTerm) = MayerTerm(map_callback(w, t.g))
+Basics.map_functions(w, t::LagrangeTerm) = LagrangeTerm(map_callback(w, t.f0))
+function Basics.map_functions(w, t::AbstractObjectiveTerm)
     return throw(
         IncorrectArgument(
             "map_functions has no method for the objective term $(typeof(t))";
@@ -88,7 +88,7 @@ function map_functions(w, t::AbstractObjectiveTerm)
         ),
     )
 end
-function map_functions(w, o::ObjectiveFunction)
+function Basics.map_functions(w, o::ObjectiveFunction)
     return ObjectiveFunction(o.criterion, map(t -> map_functions(w, t), o.terms))
 end
 

@@ -4,11 +4,11 @@ Constraints of the quantum problems: on the control and the variable without the
 """
 module QuantumConstraints
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling
 using ..Basics
 using ..Basics: map_callback
-import ..Basics: map_functions
+using ..Basics: Basics, map_functions
 using ..Arguments
 using ..Times
 using ..Schrodinger
@@ -17,7 +17,8 @@ using ..Functionals
 using ..PreModels
 using ..Constraints
 using ..Constraints: _eltype, _function_bounds, _range
-import ..Constraints:
+using ..Constraints:
+    Constraints,
     accepted_keywords,
     assemble,
     block_function,
@@ -48,16 +49,18 @@ struct StaticShape <: AbstractShape end
 "Shape `(q, v)`, with the state at one time point."
 struct PointShape <: AbstractShape end
 
-constraint_kind(::Val{:input}) = InputConstraint()
-constraint_kind(::Val{:static}) = StaticConstraint()
-constraint_kind(::Val{:point}) = PointConstraint()
-kind_symbol(::InputConstraint) = :input
-kind_symbol(::StaticConstraint) = :static
-kind_symbol(::PointConstraint) = :point
-signature(::InputConstraint) = InputShape()
-signature(::StaticConstraint) = StaticShape()
-signature(::PointConstraint) = PointShape()
-accepted_keywords(::PointConstraint) = (:time, :f, :lb, :ub, :codim_f, :rg, :equals)
+Constraints.constraint_kind(::Val{:input}) = InputConstraint()
+Constraints.constraint_kind(::Val{:static}) = StaticConstraint()
+Constraints.constraint_kind(::Val{:point}) = PointConstraint()
+Constraints.kind_symbol(::InputConstraint) = :input
+Constraints.kind_symbol(::StaticConstraint) = :static
+Constraints.kind_symbol(::PointConstraint) = :point
+Constraints.signature(::InputConstraint) = InputShape()
+Constraints.signature(::StaticConstraint) = StaticShape()
+Constraints.signature(::PointConstraint) = PointShape()
+function Constraints.accepted_keywords(::PointConstraint)
+    return (:time, :f, :lb, :ub, :codim_f, :rg, :equals)
+end
 
 const _QuantumKind = Union{InputConstraint,StaticConstraint,PointConstraint}
 const _USE_INSTEAD = "with a real state, use :path or :boundary"
@@ -86,11 +89,13 @@ function _state_issues(kind, decls, pre)
     ]
 end
 
-function declare(kind::Union{InputConstraint,StaticConstraint}, pre::PreModel; kw...)
+function Constraints.declare(
+    kind::Union{InputConstraint,StaticConstraint}, pre::PreModel; kw...
+)
     _check_state(kind, pre, "constraint!(pre, :$(kind_symbol(kind)))")
     return invoke(declare, Tuple{AbstractNonlinearKind,PreModel}, kind, pre; kw...)
 end
-function kind_issues(
+function Constraints.kind_issues(
     kind::Union{InputConstraint,StaticConstraint},
     decls::AbstractVector{<:Pair},
     pre::PreModel,
@@ -178,11 +183,11 @@ function with_time(d::PointDeclaration, time::String)
 end
 
 # a function replaces a target, and the reverse
-function updated_keywords(d::PointDeclaration, new)
+function Constraints.updated_keywords(d::PointDeclaration, new)
     (isnothing(d.equals) ? :equals : :f) in new && return (; time=d.time)
     return declaration_keywords(d)
 end
-function declaration_keywords(d::PointDeclaration)
+function Constraints.declaration_keywords(d::PointDeclaration)
     isnothing(d.equals) && return (time=d.time, f=d.f, lb=d.lb, ub=d.ub)
     return (time=d.time, rg=d.f.rg, equals=d.equals)
 end
@@ -190,7 +195,7 @@ end
 # the functionals and the entries of the state are not functions of the user
 _map(w, f) = map_callback(w, f)
 _map(w, s::StateEntries) = s
-function map_functions(w, d::PointDeclaration)
+function Basics.map_functions(w, d::PointDeclaration)
     E = d.equals
     e = isnothing(E) ? nothing : copy(E)
     return PointDeclaration(d.kind, d.time, _map(w, d.f), copy(d.lb), copy(d.ub), e)
@@ -215,7 +220,7 @@ function _time_name(time, context)
     return nm
 end
 
-function declare(
+function Constraints.declare(
     kind::PointConstraint,
     pre::PreModel;
     time="tf",
@@ -345,7 +350,9 @@ _target_size((i, j)::Tuple, a) = (length(i), length(j))
 # Build
 # ---------------------------------------------------------------------------------------
 
-function kind_issues(kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::PreModel)
+function Constraints.kind_issues(
+    kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::PreModel
+)
     issues = _state_issues(kind, decls, pre)
     isempty(issues) || return issues
     reg, a = pre.times, pre.state
@@ -440,12 +447,14 @@ The in-place function of the constraint `label` of a block of kind `:point`: `d!
 writes the rows of this label only, `rows(block, label)` in the block, at the time point
 `constraint(qu, label).time`. The extension arguments come last.
 """
-function block_function(b::PointBlock, label::Symbol)
+function Constraints.block_function(b::PointBlock, label::Symbol)
     rows(b, label)              # an unknown label throws
     return b.functions[label]
 end
-block_function(b::PointBlock, label::AbstractString) = block_function(b, Symbol(label))
-function block_function(::PointBlock)
+function Constraints.block_function(b::PointBlock, label::AbstractString)
+    return block_function(b, Symbol(label))
+end
+function Constraints.block_function(::PointBlock)
     return throw(
         PreconditionError(
             "the constraints of kind :point have one function for each label";
@@ -455,11 +464,13 @@ function block_function(::PointBlock)
     )
 end
 
-function empty_block(kind::PointConstraint)
+function Constraints.empty_block(kind::PointConstraint)
     return assemble(kind, Pair{Symbol,Any}[], PreModel())
 end
 
-function assemble(kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::PreModel)
+function Constraints.assemble(
+    kind::PointConstraint, decls::AbstractVector{<:Pair}, pre::PreModel
+)
     T = _eltype(decls)
     lb, ub, labels = T[], T[], Vector{Symbol}[]
     rows, times = Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}()

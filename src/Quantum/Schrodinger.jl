@@ -4,18 +4,18 @@ equation, whose Hamiltonian is a sum of local terms.
 """
 module Schrodinger
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling, I, norm
 using ..Basics
-import ..Basics: dimension, components, map_functions
+using ..Basics: Basics, dimension, components, map_functions
 using ..Arguments
-import ..Arguments: argument_names, implicit_names, is_complex, is_time_dependent
+using ..Arguments: Arguments, argument_names, implicit_names, is_complex, is_time_dependent
 using ..Dynamics
-import ..Dynamics: dynamics_issues
+using ..Dynamics: Dynamics, dynamics_issues
 using ..PreModels
-import ..PreModels: check_dynamics
+using ..PreModels: PreModels, check_dynamics
 using ..PreModels: AbstractPart
-import ..Constraints: box_refusal
+using ..Constraints: Constraints, box_refusal
 using ..Operators: _list, _dimension
 
 export QuantumState, state_size, component_index, FixedInitialState, initial_value
@@ -46,19 +46,19 @@ struct QuantumState{S} <: AbstractArgument
     entries::Union{Nothing,Vector{String}}
 end
 
-dimension(a::QuantumState) = prod(a.dims)
-is_time_dependent(::QuantumState) = true
-is_complex(::QuantumState) = true
+Basics.dimension(a::QuantumState) = prod(a.dims)
+Arguments.is_time_dependent(::QuantumState) = true
+Arguments.is_complex(::QuantumState) = true
 
 _entry(a::QuantumState, i::Integer) = string(a.name, Arguments._subscript(i))
-components(::QuantumState) = String[]
-function components(a::QuantumState{:state})
+Basics.components(::QuantumState) = String[]
+function Basics.components(a::QuantumState{:state})
     e = a.entries
     return isnothing(e) ? String[_entry(a, i) for i in 1:dimension(a)] : copy(e)
 end
 
 # the default names of the entries are recognised by `component_index`, not listed
-argument_names(a::QuantumState) = String[a.name; something(a.entries, String[])]
+Arguments.argument_names(a::QuantumState) = String[a.name; something(a.entries, String[])]
 
 """
 $(TYPEDSIGNATURES)
@@ -91,12 +91,12 @@ state_size(a::QuantumState) = (dimension(a), a.columns)
 state_size(a::QuantumState{:state}) = (dimension(a),)
 
 # the default names of the entries are not listed
-function implicit_names(a::QuantumState, names)
+function Arguments.implicit_names(a::QuantumState, names)
     isnothing(a.entries) || return String[]     # already in the names
     return String[nm for nm in names if !isnothing(component_index(a, nm))]
 end
 
-function box_refusal(::QuantumState)
+function Constraints.box_refusal(::QuantumState)
     return (
         "an entry of a quantum state is complex, and has no order",
         "bound `abs2` of this entry, with a constraint of kind :path",
@@ -357,7 +357,7 @@ struct SchrodingerDynamics <: AbstractDynamics
 end
 
 # with a real state
-function dynamics_issues(::SchrodingerDynamics, n::Int)
+function Dynamics.dynamics_issues(::SchrodingerDynamics, n::Int)
     return [
         Issue(
             "the Hamiltonian has terms, and the state is real";
@@ -368,7 +368,7 @@ function dynamics_issues(::SchrodingerDynamics, n::Int)
 end
 
 # With a quantum state, the dynamics is the Schrödinger equation.
-function check_dynamics(::QuantumState, d, setter::String)
+function PreModels.check_dynamics(::QuantumState, d, setter::String)
     d isa SchrodingerDynamics && return nothing
     return throw(
         PreconditionError(
@@ -385,7 +385,7 @@ end
 Base.:(==)(a::SchrodingerDynamics, b::SchrodingerDynamics) = a.terms == b.terms
 Base.hash(d::SchrodingerDynamics, h::UInt) = hash(d.terms, hash(:SchrodingerDynamics, h))
 
-function map_functions(w, d::SchrodingerDynamics)
+function Basics.map_functions(w, d::SchrodingerDynamics)
     return SchrodingerDynamics(
         HamiltonianTerm[
             t.coefficient isa Number ? copy(t) : _with(t, w(t.coefficient)) for t in d.terms

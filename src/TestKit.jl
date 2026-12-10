@@ -5,7 +5,7 @@ expected getter values.
 """
 module TestKit
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Logging: with_logger, NullLogger
 using ..Basics
 using ..PreModels

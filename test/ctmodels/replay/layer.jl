@@ -6,13 +6,13 @@ module Plots end
 module JLD2 end
 module JSON end
 module CTBase
-import Main.O
+using Main: O
 module Exceptions
-    import Main.O
+    using Main: O
     const IncorrectArgument, PreconditionError = O.IncorrectArgument, O.PreconditionError
 end
 module Traits
-    import Main.O
+    using Main: O
     const WithControl, ControlFree = O.WithControl, O.ControlFree
     const Autonomous, NonAutonomous = O.Autonomous, O.NonAutonomous
     control_dependence(x) = typeof(O.control_dependence(x))
@@ -21,12 +21,12 @@ end
 ctindices(i) = O.Arguments._subscript(i)
 end
 module CTModels
-import Main.O
+using Main: O
 module Solutions end
 module Init end
 module Serialization end
 module Components
-    import Main.O
+    using Main: O
     const Dimension = Int
     const AbstractStateModel = O.AbstractArgument
     const AbstractControlModel, AbstractVariableModel = O.AbstractArgument,
@@ -153,7 +153,7 @@ module Components
     end
 end
 module Models
-    import Main.O
+    using Main: O
     using ..Components
     const AbstractModel, Model = O.AbstractModel, O.Model
     for f in (
@@ -197,7 +197,7 @@ module Models
     end
 end
 module Building
-    import Main.O
+    using Main: O
     using ..Components, ..Models
     struct PreModel            # the fields read by the tests
         pre::O.PreModel

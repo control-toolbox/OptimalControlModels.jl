@@ -3,7 +3,7 @@
 module ExtensionArguments
 
 using OptimalControlModels
-import OptimalControlModels.Arguments: parameter_dependence, is_time_dependent
+using OptimalControlModels: Arguments
 
 # A parameter λ: constant, and a parameter of the problem.
 struct ParameterArgument <: OptimalControlModels.AbstractArgument
@@ -16,14 +16,14 @@ end
 function Base.hash(a::ParameterArgument, h::UInt)
     return hash(a.components, hash(a.name, hash(:ParameterArgument, h)))
 end
-parameter_dependence(::ParameterArgument) = WithParameter()
+Arguments.parameter_dependence(::ParameterArgument) = WithParameter()
 
 # A time-dependent extension argument (a disturbance w(t)), not a parameter.
 struct Disturbance <: OptimalControlModels.AbstractArgument
     name::String
     components::Vector{String}
 end
-is_time_dependent(::Disturbance) = true
+Arguments.is_time_dependent(::Disturbance) = true
 
 end # module
 

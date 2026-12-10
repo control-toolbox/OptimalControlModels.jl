@@ -4,7 +4,7 @@ pre-model, then applied with the setters of the functional API only.
 """
 module Abstract
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDSIGNATURES
 using Unicode: Unicode
 using ..Basics
 using ..Arguments

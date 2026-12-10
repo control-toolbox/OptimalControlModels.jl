@@ -11,10 +11,10 @@ implements `map_functions`. Core code never lists the kinds.
 """
 module Constraints
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using OrderedCollections: OrderedDict
 using ..Basics
-import ..Basics: dimension, map_functions
+using ..Basics: Basics, dimension, map_functions
 using ..Arguments
 using ..Dynamics: Stacked
 using ..PreModels
@@ -259,15 +259,15 @@ struct NonlinearDeclaration{K<:AbstractNonlinearKind,F,T<:Real} <:
     ub::Vector{T}
 end
 
-dimension(d::AbstractConstraintDeclaration) = length(d.lb)
+Basics.dimension(d::AbstractConstraintDeclaration) = length(d.lb)
 # not compiled again for each function
-dimension(@nospecialize(d::NonlinearDeclaration)) = length(getfield(d, :lb))
+Basics.dimension(@nospecialize(d::NonlinearDeclaration)) = length(getfield(d, :lb))
 
-map_functions(w, d::BoxDeclaration) = copy(d)
-function map_functions(w, d::NonlinearDeclaration)
+Basics.map_functions(w, d::BoxDeclaration) = copy(d)
+function Basics.map_functions(w, d::NonlinearDeclaration)
     return NonlinearDeclaration(d.kind, w(d.f), copy(d.lb), copy(d.ub))
 end
-function map_functions(w, d::AbstractConstraintDeclaration)
+function Basics.map_functions(w, d::AbstractConstraintDeclaration)
     return throw(
         IncorrectArgument(
             "map_functions has no method for the declaration $(typeof(d))";
@@ -772,7 +772,7 @@ block_function(b::NonlinearBlock) = b.f!
 
 Number of rows of a block: the length of `lower_bounds(block)`.
 """
-dimension(b::AbstractConstraintBlock) = length(lower_bounds(b))
+Basics.dimension(b::AbstractConstraintBlock) = length(lower_bounds(b))
 
 """
     block_kind(block)

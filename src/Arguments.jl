@@ -4,9 +4,9 @@ which every callback signature is derived.
 """
 module Arguments
 
-using DocStringExtensions
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics
-import ..Basics: name, dimension, components
+using ..Basics: Basics, name, dimension, components
 
 export AbstractArgument, TimeArgument, StateArgument, ControlArgument, VariableArgument
 export default_components,
@@ -21,9 +21,9 @@ parameter λ, later) are new subtypes.
 """
 abstract type AbstractArgument end
 
-name(a::AbstractArgument) = a.name
-components(a::AbstractArgument) = a.components
-dimension(a::AbstractArgument) = length(components(a))
+Basics.name(a::AbstractArgument) = a.name
+Basics.components(a::AbstractArgument) = a.components
+Basics.dimension(a::AbstractArgument) = length(components(a))
 
 # The time is an argument of dimension 1 whose only component is itself.
 """
@@ -37,8 +37,8 @@ struct TimeArgument <: AbstractArgument
     "name of the time"
     name::String
 end
-components(a::TimeArgument) = (a.name,)
-dimension(::TimeArgument) = 1
+Basics.components(a::TimeArgument) = (a.name,)
+Basics.dimension(::TimeArgument) = 1
 
 for (T, what) in (
     (:StateArgument, "state ``x``"),
@@ -63,7 +63,7 @@ for (T, what) in (
         end
         $T(name::AbstractString, comps::Union{AbstractVector,Tuple}) =
             $T{length(comps)}(String(name), ntuple(i -> String(comps[i]), length(comps)))
-        dimension(::$T{N}) where {N} = N
+        Basics.dimension(::$T{N}) where {N} = N
     end
 end
 
