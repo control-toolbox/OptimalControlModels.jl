@@ -49,14 +49,16 @@ end
     end
 end
 
-@testset "finding 25: check_supported with a parameter" begin
+# finding 25 of the independent review of v0.1.0
+@testset "check_supported with a parameter" begin
     ocp = build(pre_with())
     @test occursin("extension argument :parameter", only(unsupported_members(ocp)).reason)
     @test_throws IncorrectArgument check_supported(ocp)
     @test check_supported(ocp; arguments=(:parameter,)) === nothing
 end
 
-@testset "finding 24: check_conventions with a parameter" begin
+# finding 24 of the independent review of v0.1.0
+@testset "check_conventions with a parameter" begin
     TK = OCM.TestKit
     ocp = build(pre_with())
     @test isempty(TK.check_conventions(ocp))
@@ -69,7 +71,8 @@ end
     @test length(issues) == 1 && occursin("Mayer cost threw MethodError", issues[1].reason)
 end
 
-@testset "finding 3: extension arguments" begin
+# finding 3 of the independent review of v0.1.0
+@testset "extension arguments" begin
     pre = pre_with()
     @test OCM.is_declared(pre, :parameter)
     @test_throws PreconditionError argument!(pre, :parameter, ParameterArgument("μ", ["μ"]))
@@ -127,7 +130,8 @@ end
     @test OCM.argument(pre, :time) == OCM.TimeArgument("t")
 end
 
-@testset "finding 4: getters of a pre-model" begin
+# finding 4 of the independent review of v0.1.0
+@testset "getters of a pre-model" begin
     pre = PreModel()
     for f in (
         times,
@@ -182,7 +186,8 @@ end
     @test dynamics_declaration(ocp) isa OCM.FullDynamics
 end
 
-@testset "finding 27: removal and copy" begin
+# finding 27 of the independent review of v0.1.0
+@testset "removal and copy" begin
     pre = pre_with(; parameter=false)
     variable!(pre, 1, "w")
     time_point!(pre, :τ; ind=1)

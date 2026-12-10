@@ -128,7 +128,8 @@ function base_pre(; control=true, variable=false)
 end
 c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
 
-@testset "finding 1: keywords checked by core" begin
+# finding 1 of the independent review of v0.1.0
+@testset "keywords checked by core" begin
     @test Constraints.accepted_keywords(OCM.StateBox()) == (:rg, :lb, :ub)
     @test Constraints.accepted_keywords(OCM.PathConstraint()) == (:f, :lb, :ub, :codim_f)
     pre = base_pre()
@@ -166,7 +167,8 @@ c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
     @test_throws IncorrectArgument update_constraint!(pre, :p; codim_f=3)
 end
 
-@testset "finding 2: generic ==, hash, copy of declarations" begin
+# finding 2 of the independent review of v0.1.0
+@testset "generic ==, hash, copy of declarations" begin
     d = MinimalKinds.BareDeclaration(MinimalKinds.Bare(), [0.0], [1.0])
     d2 = copy(d)
     @test d2 == d && hash(d2) == hash(d) && d2.lb !== d.lb
@@ -207,7 +209,8 @@ end
     @test (A == B) == (hash(A) == hash(B))
 end
 
-@testset "finding 6: defaults and missing methods" begin
+# finding 6 of the independent review of v0.1.0
+@testset "defaults and missing methods" begin
     @test OCM.requires(MinimalKinds.Bare()) == ()
     @test OCM.kind_issues(MinimalKinds.Bare(), Pair{Symbol,Any}[], PreModel()) == Issue[]
     # a kind reusing AbstractNonlinearKind: 3 methods are enough
@@ -247,7 +250,8 @@ end
     @test count(i -> occursin("need the control", i.reason), is) == 1
 end
 
-@testset "finding 5: display hooks" begin
+# finding 5 of the independent review of v0.1.0
+@testset "display hooks" begin
     pre = base_pre(; variable=true)
     constraint!(pre, :bare_test; lb=0, label=:b)
     constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
@@ -282,7 +286,8 @@ end
     @test sprint(show_math, OCM.StateBox(), OCM.empty_block(OCM.StateBox()), nm) == ""
 end
 
-@testset "finding 23: dispatch on forms, definitions, shapes" begin
+# finding 23 of the independent review of v0.1.0
+@testset "dispatch on forms, definitions, shapes" begin
     pre = base_pre()
     dynamics!(pre, OtherForm(); replace=true)
     e = try
@@ -304,7 +309,8 @@ end
     @test definition_text(OtherDefinition()) == "OtherDefinition"
 end
 
-@testset "finding 26: kind symbols are global names" begin
+# finding 26 of the independent review of v0.1.0
+@testset "kind symbols are global names" begin
     pre = base_pre()
     e = try
         constraint!(pre, :liar_test; f=c1!, lb=0)

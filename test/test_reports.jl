@@ -1,5 +1,4 @@
 # Reports on declarations that no longer fit together, and errors of rare calls.
-reasons(pre) = [i.reason for i in validate(pre)]
 function complete(; q=0, kw...)
     pre = PreModel()
     q > 0 && variable!(pre, q)

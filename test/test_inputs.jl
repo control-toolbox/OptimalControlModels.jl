@@ -12,7 +12,8 @@ function in_pre(; n=3)
     return pre
 end
 
-@testset "finding 18: merge warnings at the first build only" begin
+# finding 18 of the independent review of v0.1.0
+@testset "merge warnings at the first build only" begin
     pre = in_pre()
     constraint!(pre, :state; rg=1, lb=0, label=:a)
     constraint!(pre, :state; rg=1, ub=1, label=:b)
@@ -24,7 +25,8 @@ end
     @test row_labels(state_constraints_box(ocp2)) == [[:a, :b]]
 end
 
-@testset "finding 20: rows of a box label in declaration order" begin
+# finding 20 of the independent review of v0.1.0
+@testset "rows of a box label in declaration order" begin
     pre = in_pre()
     constraint!(pre, :state; rg=3:-1:1, lb=[30, 20, 10], label=:c)
     ocp = build(pre)
@@ -33,7 +35,8 @@ end
     @test component_indices(b)[rows(b, :c)] == [3, 2, 1]
 end
 
-@testset "finding 21: bounds" begin
+# finding 21 of the independent review of v0.1.0
+@testset "bounds" begin
     pre = in_pre()
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=Inf)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, ub=-Inf)
@@ -48,7 +51,8 @@ end
     @test eltype(constraint(pre, :mixed).lb) == Float32
 end
 
-@testset "finding 22: setter inputs" begin
+# finding 22 of the independent review of v0.1.0
+@testset "setter inputs" begin
     pre = PreModel()
     # 1. callbacks
     @test_throws IncorrectArgument dynamics!(pre, 1)
@@ -89,7 +93,8 @@ end
     @test final_time(build(pre), 3.0) == 3.0
 end
 
-@testset "review of PR #18" begin
+# from the review of pull request #18
+@testset "merge warnings of the editing functions, overflow of the bounds" begin
     # editing reports only the merges it creates
     pre = PreModel()
     time!(pre; t0=0, tf=1)

@@ -78,7 +78,8 @@ end
     @test final_time(ocp) == 5.0
 end
 
-@testset "review of PR #6" begin
+# from the review of pull request #6
+@testset "update_constraint!: one-sided bounds, context of the errors, codim_f" begin
     pre = problem(:goddard).pre
     update_constraint!(pre, :r_min; rg=1:2, lb=[0, 0])          # one-sided: ub follows
     @test constraint(pre, :r_min).ub == [Inf, Inf]

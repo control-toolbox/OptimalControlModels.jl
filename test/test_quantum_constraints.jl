@@ -5,7 +5,10 @@ using OptimalControlModels: MayerTerm, LagrangeTerm
 using OptimalControlModels.Quantum: InputCostTerm, LocalOperator
 using OptimalControlModels.Quantum: StateEntries, PointDeclaration
 
-random_state(n, k) = Matrix(qr(randn(ComplexF64, n, n)).Q)[:, 1:k]
+using Random: Random
+# random draws from a fixed seed, so that a failure can be reproduced
+const RNG_QC = Random.MersenneTwister(3)
+random_state(n, k) = Matrix(qr(randn(RNG_QC, ComplexF64, n, n)).Q)[:, 1:k]
 random_state(n) = random_state(n, 1)[:, 1]
 
 # a transfer between states, on a spin 1 and a qubit
@@ -43,7 +46,7 @@ end
         F = TransferInfidelity(V)
         @test F(V * Diagonal(cis.(1:k))) ≈ 0 atol = 1e-14
         @test F(q) ≈ 1 - sum(abs2, diag(V' * q)) / k && transfer_infidelity(q, V) == F(q)
-        A = randn(ComplexF64, n, n)
+        A = randn(RNG_QC, ComplexF64, n, n)
         P = A + A'
         @test Expectation(P)(q) ≈ real(tr(q' * P * q)) / k
         @test expectation(q, P) ≈ Expectation(P)(q)
@@ -53,7 +56,7 @@ end
     @test GateInfidelity(φ)(q) ≈ TransferInfidelity(φ)(q) ≈ 1 - abs2(dot(φ, q))
     # local operators, with a multiple of the identity
     dims = [2, 3, 2]
-    A = randn(ComplexF64, 4, 4)
+    A = randn(RNG_QC, ComplexF64, 4, 4)
     P =
         LocalOperator(dims, (3, 1), A + A') +
         2 * LocalOperator(dims, 2, spin_matrices(3)[2])

@@ -3,7 +3,7 @@ Optimal control problem (autonomous, control-free)
   state      x(t) ∈ R², components x₁, x₂
   variable   p ∈ R², components p₁, p₂
   objective  minimise g(x(t0), x(tf), p)
-  dynamics   dx/dt = f(t, x(t), p)
+  dynamics   dx/dt = f(x(t), p)
   constraints
     boundary (2 rows)
       :boundary_1  b(x(t0), x(tf), p)[1:2] = [1.0, 0.0]
@@ -15,7 +15,7 @@ Pre-model of an optimal control problem (autonomous)
   state      x(t) ∈ R², components x₁, x₂
   variable   p ∈ R², components p₁, p₂
   objective  minimise g(x(t0), x(tf), p)
-  dynamics   dx/dt = f(t, x(t), p)
+  dynamics   dx/dt = f(x(t), p)
   constraints
     :boundary_1  boundary, nonlinear, · = [1.0, 0.0]
 

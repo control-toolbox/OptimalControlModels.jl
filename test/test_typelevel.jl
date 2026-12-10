@@ -19,7 +19,8 @@ function tl_pre()
     return pre
 end
 
-@testset "finding 10: interior time points" begin
+# finding 10 of the independent review of v0.1.0
+@testset "interior time points" begin
     ocp = build(tl_pre())
     tv(o, v) = OCM.time_value(time_point(o, :τ), v)
     @test @inferred(tv(ocp, [1.0, 0.3])) == 0.3
@@ -43,7 +44,8 @@ end
     @test build(PreModel(ocp)) == ocp && hash(build(PreModel(ocp))) == hash(ocp)
 end
 
-@testset "finding 11: dimensions in the types" begin
+# finding 11 of the independent review of v0.1.0
+@testset "dimensions in the types" begin
     ocp = build(tl_pre())
     @test state(ocp) isa OCM.StateArgument{2} && control(ocp) isa OCM.ControlArgument{1}
     nd(o) = (state_dimension(o), control_dimension(o), variable_dimension(o))
@@ -74,7 +76,8 @@ end
     @test OCM.StateArgument("x", ["a", "b"]) == OCM.StateArgument{2}("x", ("a", "b"))
 end
 
-@testset "finding 12: block accessors" begin
+# finding 12 of the independent review of v0.1.0
+@testset "block accessors" begin
     ocp = build(tl_pre())
     b = state_constraints_box(ocp)
     @test lower_bounds(b) == [20.0, 30.0] && upper_bounds(b) == [Inf, Inf]
@@ -88,7 +91,8 @@ end
     @test val == [0.7] && dimension(p) == 1 && rows(p, :p) == [1]
 end
 
-@testset "finding 19: no shared mutable state" begin
+# finding 19 of the independent review of v0.1.0
+@testset "no shared mutable state" begin
     ocp = build(tl_pre())
     @test_throws MethodError push!(components(state(ocp)), "z")
     @test state_dimension(ocp) == 2
@@ -104,7 +108,8 @@ end
     @test hash(ocp) == h && definition(ocp).expr == :(a + b)
 end
 
-@testset "review of PR #17" begin
+# from the review of pull request #17
+@testset "definitions copied, time points checked by the registry" begin
     # definitions given as objects are copied too, and getters hand out copies
     ex = :(a + b)
     pre = tl_pre()
