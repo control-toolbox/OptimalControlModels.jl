@@ -11,7 +11,7 @@ using ..Schrodinger
 using ..QuantumSetters: OperatorTable
 using ..Syntax: EndPoints, PathPoint, Site
 using ..QuantumSyntax: OnePoint
-using ..Resolution
+using ..Resolution: Resolution, NameTable
 using ..Resolution:
     @statement_function, fail_resolution, length_error, meaning_of, time_variable_name
 using ..Resolution:

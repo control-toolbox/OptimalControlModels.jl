@@ -13,7 +13,7 @@ An `:equation` that can be a Schrödinger equation has a `SchrodingerForm` after
 module QuantumSyntax
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS
-using ..Syntax
+using ..Syntax: Syntax, Captured, Derivative, Site
 using ..Syntax:
     Capture,
     Constant,

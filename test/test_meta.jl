@@ -58,82 +58,32 @@ const IMPORT = r"(^|;|\bbegin\b|\bquote\b|@eval)\s*import\s"
     @test !occursin(IMPORT, "# the import layer")
 end
 
-# The core names used by the domain submodules: every folder `src/<Domain>/` of the
-# package, and the domains written outside it in `test/domains/`. Read from their lines
-# `using ..M: …` (or `using OptimalControlModels.M: …`) and from their qualified uses
-# `M.x`, as "M.x" => files.
-function domain_uses(root)
-    src = joinpath(root, "src")
-    core = sort!([splitext(f)[1] for f in readdir(src) if endswith(f, ".jl")])
-    filter!(!=("OptimalControlModels"), core)
-    dirs = [joinpath(src, d) for d in readdir(src) if isdir(joinpath(src, d))]
-    isdir(joinpath(root, "test", "domains")) &&
-        push!(dirs, joinpath(root, "test", "domains"))
-    qualified = Regex("\\b(" * join(core, "|") * ")\\.(@?\\w+!?)")
-    found = Dict{String,Vector{String}}()
-    add!(m, x, file) = push!(get!(found, "$m.$x", String[]), relpath(file, root))
-    for dir in dirs, (path, _, names) in walkdir(dir), n in names
-        endswith(n, ".jl") || continue
-        file = joinpath(path, n)
-        s = read(file, String)
-        for u in eachmatch(
-            r"using\s+(?:\.\.|OptimalControlModels\.)(\w+)\s*:\s*((?:[^\n]*,\s*\n)*[^\n]*)",
-            s,
-        )
-            u[1] in core || continue
-            for x in split(u[2], r"[,\s]+"; keepempty=false)
-                x == u[1] || add!(u[1], x, file)
-            end
-        end
-        for q in eachmatch(qualified, s)
-            add!(q[1], q[2], file)
-        end
-    end
-    return found
-end
-
-const DOMAIN_NAMES = Set([
-    OptimalControlModels.DOMAIN_INTERFACE.hooks...,
-    OptimalControlModels.DOMAIN_INTERFACE.helpers...,
-])
-
-# Whether "M.x" is a name of the core that a domain may not use: defined in the submodule
-# `M`, not a module, neither public nor in the domain interface.
-function forbidden(mx)
-    m, x = split(mx, '.'; limit=2)
-    M = getfield(OptimalControlModels, Symbol(m))
-    s = Symbol(x)
-    isdefined(M, s) || return false          # a word of a comment
-    getfield(M, s) isa Module && return false
-    (Base.ispublic(M, s) || Base.ispublic(OptimalControlModels, s)) && return false
-    return !(mx in DOMAIN_NAMES)
-end
+include("domain_scan.jl")
 
 @testset "domain submodules use the public API and the domain interface" begin
     VERSION < v"1.11" && return @test_skip false    # `public` is read from Julia 1.11 on
     root = pkgdir(OptimalControlModels)
     uses = domain_uses(root)
-    bad = sort!(["$mx in $(join(unique(fs), ", "))" for (mx, fs) in uses if forbidden(mx)])
-    isempty(bad) || @error "internal names of the core used by a domain submodule; " *
-        "add them to the domain interface (OptimalControlModels.DOMAIN_INTERFACE) or use the " *
-        "public API" bad
+    listed = domain_interface()
+    bad = sort!([
+        "$mx in $(join(unique(fs), ", "))" for
+        (mx, fs) in uses if internal_name(mx) && !(mx in listed)
+    ])
+    isempty(bad) ||
+        @error "internal names of the core used by a domain submodule: add them to " *
+            "OptimalControlModels.DOMAIN_INTERFACE, or use the public API" bad
     @test isempty(bad)
-    # each name of the domain interface exists, is internal, and is used by a domain
-    for mx in DOMAIN_NAMES
-        m, x = split(mx, '.'; limit=2)
-        M = getfield(OptimalControlModels, Symbol(m))
-        @test isdefined(M, Symbol(x))
-        @test !Base.ispublic(M, Symbol(x))
+    # each name of the domain interface is internal and used by a domain
+    for mx in listed
+        @test internal_name(mx)
         @test haskey(uses, mx)
     end
-    @test isempty(
-        intersect(
-            OptimalControlModels.DOMAIN_INTERFACE.hooks,
-            OptimalControlModels.DOMAIN_INTERFACE.helpers,
-        ),
-    )
+    (; hooks, helpers) = OptimalControlModels.DOMAIN_INTERFACE
+    @test isempty(intersect(hooks, helpers))
+    @test issorted(collect(hooks)) && issorted(collect(helpers))
     # the guard itself
-    @test forbidden("Syntax.walk_expr_not_a_name") == false
-    @test forbidden("Constraints.check_bounds") == false        # public
-    @test forbidden("Constraints._missing_method")                # internal, not listed
+    @test !internal_name("Syntax.not_a_name")                # a word of a comment
+    @test !internal_name("Constraints.check_bounds")         # public
+    @test internal_name("Constraints._missing_method")       # internal
+    @test internal_name("Resolution.resolve")                # exported by an internal module
 end

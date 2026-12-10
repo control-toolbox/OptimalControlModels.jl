@@ -16,10 +16,11 @@ using ..QuantumSetters: OperatorTable, merged_parts, operator_sources
 using ..Functionals: Expectation, expectation, operator_reason
 using ..Schrodinger: QuantumState, _sites_text, hermitian
 using ..Schrodinger: Schrodinger, coefficient_text
-using ..Syntax
+using ..Syntax: Captured
 using ..Syntax: free_names, substitute, text
 using ..QuantumSyntax
-using ..Resolution
+using ..Resolution:
+    Resolution, NameTable, Resolved, constant, is_of_problem, lookup, resolve
 using ..Resolution:
     call_reported, fail_resolution, meaning_of, names_of_problem, time_variable_name
 using ..Resolution: Resolution, prepare, prepared_reason

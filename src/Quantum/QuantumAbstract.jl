@@ -21,7 +21,7 @@ using ..QuantumSetters
 using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..QuantumConstraints
 using ..QuantumConstraints: check_path_target, with_time
-using ..Syntax
+using ..Syntax: Captured, Statement
 using ..Syntax:
     Prepared,
     StateFinal,
@@ -33,7 +33,21 @@ using ..Syntax:
     text,
     undotted
 using ..QuantumSyntax
-using ..Resolution
+using ..Resolution:
+    EndpointFunction,
+    EndpointValue,
+    NameTable,
+    PathFunction,
+    PathValue,
+    ResolutionFailure,
+    Resolved,
+    constant,
+    is_of_problem,
+    lookup,
+    meaning,
+    reference,
+    reference_length,
+    resolve
 using ..Resolution:
     call_reported, fail_resolution, names_of_problem, same_time, time_variable_name
 using ..QuantumResolution
