@@ -32,7 +32,7 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    field; a declaration type whose constructor is not the default one adds `copy`. The
    declaration holds a callback, so it also adds `map_functions(w, d)`, which returns it
    with `w(f)` in place of `f` (used by `map_functions(w, ocp)`; without it, that call
-   throws an `IncorrectArgument` rather than leaving the callback untouched);
+   throws a `NotImplemented` rather than leaving the callback untouched);
 3. `kind_issues`, the inconsistencies found by `build` and `validate` once the
    requirements are met (here: a time point that does not exist);
 4. a block type, `assemble` and `empty_block`: unlike the path constraints, the
@@ -41,8 +41,8 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    display, with the names of the problem read from `names` by `argument_name`.
 
 `requires`, `kind_issues` and `show_math` have defaults (no requirement, no issue, the
-name of the block type); a required method that is missing is reported by an
-`IncorrectArgument` that names it. A type added by an extension to another family (an
+name of the block type); a required method that is missing is reported by a
+`NotImplemented` that names it in its field `required_method`. A type added by an extension to another family (an
 argument, a cost term, a dynamics form) should also define `==` and `hash`, so that the
 round trip `build(PreModel(ocp)) == ocp` holds.
 

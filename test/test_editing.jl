@@ -146,17 +146,23 @@ struct UnknownDeclaration <: OptimalControlModels.AbstractConstraintDeclaration 
     # empty pre-model: nothing to map
     @test map_functions!(Tagged, PreModel()) === nothing
     # families without a method: an error, not a silent skip
-    @test_throws IncorrectArgument map_functions(Tagged, UnknownTerm())
-    @test_throws IncorrectArgument map_functions(Tagged, UnknownDynamics())
-    @test_throws IncorrectArgument map_functions(Tagged, UnknownDeclaration())
-    @test_throws IncorrectArgument map_functions(
+    @test_throws NotImplemented map_functions(Tagged, UnknownTerm())
+    @test_throws NotImplemented map_functions(Tagged, UnknownDynamics())
+    @test_throws NotImplemented map_functions(Tagged, UnknownDeclaration())
+    e = try
+        map_functions(Tagged, UnknownTerm())
+    catch e
+        e
+    end
+    @test e.required_method == "map_functions(w, t::UnknownTerm)"
+    @test_throws NotImplemented map_functions(
         Tagged, OptimalControlModels.ObjectiveFunction(:min, (UnknownTerm(),))
     )
     # all or nothing: a declaration without a method leaves the pre-model unchanged
     pre = problem(:free_times).pre
     dyn, labels = pre.dynamics, constraint_labels(pre)
     pre.constraints[:unknown] = UnknownDeclaration()
-    @test_throws IncorrectArgument map_functions!(Tagged, pre)
+    @test_throws NotImplemented map_functions!(Tagged, pre)
     @test pre.dynamics === dyn
     @test !any(
         constraint(pre, l) isa NonlinearDeclaration && constraint(pre, l).f isa Tagged for

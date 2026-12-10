@@ -769,6 +769,9 @@ function _members(x, key::Symbol, ctx)
         throw(
             IncorrectArgument(
                 "$key must be a member or a collection of members, got $(repr(x))";
+                got=repr(x),
+                expected="a member, or a tuple, vector or set of members",
+                suggestion="give $key as one member or a collection of members",
                 context=ctx,
             ),
         )
@@ -776,13 +779,24 @@ function _members(x, key::Symbol, ctx)
     if key in (:kinds, :arguments)
         all(y -> y isa Union{Symbol,AbstractString}, tup) || throw(
             IncorrectArgument(
-                "$key must be symbols or strings, got $(repr(x))"; context=ctx
+                "$key must be symbols or strings, got $(repr(x))";
+                got=repr(x),
+                expected="symbols or strings",
+                suggestion="give $key as symbols, for example (:path, :boundary)",
+                context=ctx,
             ),
         )
         return map(Symbol, tup)
     end
-    all(y -> y isa Type, tup) ||
-        throw(IncorrectArgument("$key must be types, got $(repr(x))"; context=ctx))
+    all(y -> y isa Type, tup) || throw(
+        IncorrectArgument(
+            "$key must be types, got $(repr(x))";
+            got=repr(x),
+            expected="types",
+            suggestion="give $key as types, for example (MayerTerm, LagrangeTerm)",
+            context=ctx,
+        ),
+    )
     return tup
 end
 
@@ -815,23 +829,43 @@ function unsupported_members(
     _members(arguments, :arguments, ctx)
     issues = Issue[]
     for k in constraint_kinds(ocp)
-        k in kinds ||
-            push!(issues, Issue("constraints of kind :$k are not supported"; context=ctx))
+        k in kinds || push!(
+            issues,
+            Issue(
+                "constraints of kind :$k are not supported";
+                suggestion="handle the kind :$k, or reject the model",
+                context=ctx,
+            ),
+        )
     end
     for t in Objective.terms(objective(ocp))
         any(T -> t isa T, terms) || push!(
             issues,
-            Issue("cost term $(nameof(typeof(t))) is not supported"; context=ctx),
+            Issue(
+                "cost term $(nameof(typeof(t))) is not supported";
+                suggestion="handle the cost term $(nameof(typeof(t))), or reject the model",
+                context=ctx,
+            ),
         )
     end
     d = dynamics_declaration(ocp)
     any(T -> d isa T, dynamics) || push!(
         issues,
-        Issue("dynamics form $(nameof(typeof(d))) is not supported"; context=ctx),
+        Issue(
+            "dynamics form $(nameof(typeof(d))) is not supported";
+            suggestion="handle the dynamics form $(nameof(typeof(d))), or reject the model",
+            context=ctx,
+        ),
     )
     for k in keys(extension_arguments(ocp))
-        k in arguments ||
-            push!(issues, Issue("extension argument :$k is not supported"; context=ctx))
+        k in arguments || push!(
+            issues,
+            Issue(
+                "extension argument :$k is not supported";
+                suggestion="handle the extension argument :$k, or reject the model",
+                context=ctx,
+            ),
+        )
     end
     return issues
 end

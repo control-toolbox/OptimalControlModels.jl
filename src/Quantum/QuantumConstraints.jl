@@ -257,6 +257,9 @@ function Constraints.declare(
         throw(
             IncorrectArgument(
                 "$(length(l)) bounds are given for a functional, which has one value";
+                got="$(length(l)) bounds",
+                expected="1 bound",
+                suggestion="give one lower and one upper bound",
                 context=ctx,
             ),
         )
@@ -277,6 +280,8 @@ function _target(kind, a, nm, rg, φ, ctx)
     φ isa Union{Number,AbstractVecOrMat{<:Number}} || throw(
         IncorrectArgument(
             "equals must be a number, a vector or a matrix of numbers, got a $(typeof(φ))";
+            got="a $(typeof(φ))",
+            suggestion="give equals as a number, a vector or a matrix of numbers",
             context=ctx,
         ),
     )
@@ -285,13 +290,21 @@ function _target(kind, a, nm, rg, φ, ctx)
     ok || throw(
         IncorrectArgument(
             "equals is $(_shape_text(φ)), and the entries of the state are $(_size_text(s))";
+            got=_shape_text(φ),
+            expected=_size_text(s),
+            suggestion="give equals of the size of the constrained entries",
             context=ctx,
         ),
     )
     C = complex(float(eltype(φ)))
     E = reshape(C[z + zero(C) for z in φ], s)          # no -0.0, and not shared
-    all(isfinite, E) ||
-        throw(IncorrectArgument("equals has an entry that is not finite"; context=ctx))
+    all(isfinite, E) || throw(
+        IncorrectArgument(
+            "equals has an entry that is not finite";
+            suggestion="give finite entries",
+            context=ctx,
+        ),
+    )
     check_reachable(E, _has_all_rows(r, a), ctx)
     b = [vec(real(E)); vec(imag(E))]
     return PointDeclaration(kind, nm, StateEntries(r), b, copy(b), E)

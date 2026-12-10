@@ -109,7 +109,11 @@ Default component names of an argument named `name` of dimension `n`: `[name]` w
 function default_components(name::AbstractString, n::Integer)
     n ≥ 1 || throw(
         IncorrectArgument(
-            "dimension must be at least 1, got $n"; context="default_components"
+            "dimension must be at least 1, got $n";
+            got="$n",
+            expected="an integer at least 1",
+            suggestion="give a positive dimension",
+            context="default_components",
         ),
     )
     n == 1 && return [String(name)]

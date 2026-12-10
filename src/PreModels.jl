@@ -280,7 +280,13 @@ end
 
 function _check_dimension(n, what::String, setter::String)
     n isa Integer || throw(
-        IncorrectArgument("the dimension of the $what must be an integer"; context=setter),
+        IncorrectArgument(
+            "the dimension of the $what must be an integer";
+            got="a $(typeof(n))",
+            expected="an integer",
+            suggestion="give the dimension as an integer",
+            context=setter,
+        ),
     )
     n ≥ 1 || throw(
         IncorrectArgument(
@@ -306,7 +312,13 @@ function _check_callback(@nospecialize(f), what::String, setter::String)
 end
 
 function _check_name(nm::String, what::String, setter::String)
-    isempty(nm) && throw(IncorrectArgument("empty name for the $what"; context=setter))
+    isempty(nm) && throw(
+        IncorrectArgument(
+            "empty name for the $what";
+            suggestion="give a nonempty name",
+            context=setter,
+        ),
+    )
     return nothing
 end
 
@@ -585,15 +597,29 @@ function _time_point(pre, nm, value, index, which, setter)
     if isnothing(value) == isnothing(index)
         throw(
             IncorrectArgument(
-                "give exactly one of t$which (fixed) and ind$which (free)"; context=setter
+                "give exactly one of t$which (fixed) and ind$which (free)";
+                suggestion="give t$which for a fixed time, or ind$which for a free time",
+                context=setter,
             ),
         )
     end
     if !isnothing(value)
-        value isa Real ||
-            throw(IncorrectArgument("t$which must be a real number"; context=setter))
-        isfinite(value) ||
-            throw(IncorrectArgument("t$which must be finite"; context=setter))
+        value isa Real || throw(
+            IncorrectArgument(
+                "t$which must be a real number";
+                got="a $(typeof(value))",
+                suggestion="give t$which as a real number",
+                context=setter,
+            ),
+        )
+        isfinite(value) || throw(
+            IncorrectArgument(
+                "t$which must be finite";
+                got="t$which = $value",
+                suggestion="give a finite t$which",
+                context=setter,
+            ),
+        )
         return FixedTime(nm, value)
     end
     _require(pre, :variable, setter, "a free time is a component of the variable")
@@ -601,6 +627,9 @@ function _time_point(pre, nm, value, index, which, setter)
     index isa Integer && 1 ≤ index ≤ q || throw(
         IncorrectArgument(
             "ind$which = $index is not an index of the variable, of dimension $q";
+            got="ind$which = $index",
+            expected="an integer in 1:$q",
+            suggestion="give the index of a component of the variable",
             context=setter,
         ),
     )
@@ -647,12 +676,20 @@ function time!(
     if p0 isa FixedTime && pf isa FixedTime && !(p0.value < pf.value)
         throw(
             IncorrectArgument(
-                "t0 = $(p0.value) must be smaller than tf = $(pf.value)"; context=setter
+                "t0 = $(p0.value) must be smaller than tf = $(pf.value)";
+                suggestion="give t0 < tf",
+                context=setter,
             ),
         )
     end
     if p0 isa FreeTime && pf isa FreeTime && p0.index == pf.index
-        throw(IncorrectArgument("ind0 and indf must differ"; context=setter))
+        throw(
+            IncorrectArgument(
+                "ind0 and indf must differ";
+                suggestion="give different components of the variable for the initial and final times",
+                context=setter,
+            ),
+        )
     end
     tn = string(time_name)
     _check_name(tn, "time", setter)
@@ -730,16 +767,34 @@ function time_point!(
         )
     end
     isnothing(t) == isnothing(ind) && throw(
-        IncorrectArgument("give exactly one of t (fixed) and ind (free)"; context=setter),
+        IncorrectArgument(
+            "give exactly one of t (fixed) and ind (free)";
+            suggestion="give t for a fixed time, or ind for a free time",
+            context=setter,
+        ),
     )
     p = if !isnothing(t)
-        (t isa Real && isfinite(t)) ||
-            throw(IncorrectArgument("t must be a finite real number"; context=setter))
+        (t isa Real && isfinite(t)) || throw(
+            IncorrectArgument(
+                "t must be a finite real number";
+                got="t = $t",
+                expected="a finite real number",
+                suggestion="give t as a finite real number",
+                context=setter,
+            ),
+        )
         p0, pf = initial_point(reg), final_point(reg)
         if p0 isa FixedTime && pf isa FixedTime
             a, b = minmax(time_value(p0, nothing), time_value(pf, nothing))
-            a ≤ t ≤ b ||
-                throw(IncorrectArgument("t = $t is outside [$a, $b]"; context=setter))
+            a ≤ t ≤ b || throw(
+                IncorrectArgument(
+                    "t = $t is outside [$a, $b]";
+                    got="t = $t",
+                    expected="t in [$a, $b]",
+                    suggestion="give a time between the initial and final times",
+                    context=setter,
+                ),
+            )
         end
         # the float type of the fixed initial or final time, so that fixed times share one type
         fixed = Tuple(typeof(o.value) for o in (p0, pf) if o isa FixedTime)
@@ -751,6 +806,9 @@ function time_point!(
         (ind isa Integer && 1 ≤ ind ≤ q) || throw(
             IncorrectArgument(
                 "ind = $ind is not an index of the variable, of dimension $q";
+                got="ind = $ind",
+                expected="an integer in 1:$q",
+                suggestion="give the index of a component of the variable",
                 context=setter,
             ),
         )
@@ -828,10 +886,25 @@ function dynamics!(
     check_dynamics(pre.state, nothing, setter)
     r = Dynamics._rows(rg)
     n = dimension(pre.state::StateArgument)
-    isempty(r) && throw(IncorrectArgument("empty range of rows"; context=setter))
-    (minimum(r) ≥ 1 && maximum(r) ≤ n) ||
-        throw(IncorrectArgument("rows $r are outside 1:$n"; context=setter))
-    allunique(r) || throw(IncorrectArgument("rows $r repeat a row"; context=setter))
+    isempty(r) && throw(
+        IncorrectArgument(
+            "empty range of rows"; suggestion="give at least one row", context=setter
+        ),
+    )
+    (minimum(r) ≥ 1 && maximum(r) ≤ n) || throw(
+        IncorrectArgument(
+            "rows $r are outside 1:$n";
+            got="$r",
+            expected="rows in 1:$n",
+            suggestion="give rows of the state, in 1:$n",
+            context=setter,
+        ),
+    )
+    allunique(r) || throw(
+        IncorrectArgument(
+            "rows $r repeat a row"; suggestion="give each row once", context=setter
+        ),
+    )
     pre.dynamics = _partial(pre.dynamics, replace, setter)
     parts = (pre.dynamics::PartialDynamics).parts
     if replace
@@ -874,7 +947,13 @@ function _criterion(c::Symbol, setter::String)
     c in (:min, :MIN) && return :min
     c in (:max, :MAX) && return :max
     return throw(
-        IncorrectArgument("criterion must be :min or :max, got :$c"; context=setter)
+        IncorrectArgument(
+            "criterion must be :min or :max, got :$c";
+            got=":$c",
+            expected=":min or :max",
+            suggestion="give :min or :max",
+            context=setter,
+        ),
     )
 end
 
