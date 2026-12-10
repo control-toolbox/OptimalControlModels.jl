@@ -10,3 +10,9 @@ docs/src/public/
 .DS_Store
 docs/src/api.md
 docs/src/developer.md
+
+# ct-conventions, cloned at the tag pinned in AGENTS.md
+.ct-conventions/
+
+# ct-agents, cloned at the tag pinned in AGENTS.md
+.ct-agents/

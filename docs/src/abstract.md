@@ -27,7 +27,7 @@ the specification of the syntax.
 The order of the statements is free.
 
 | Statement | Meaning |
-| --- | --- |
+| :--- | :--- |
 | `v ∈ R^q, variable` | `variable!` |
 | `x ∈ R^n, state` | `state!` |
 | `u ∈ R^m, control` | `control!` |
@@ -140,7 +140,7 @@ One side of a constraint depends on the problem, the others do not. The kind fol
 the expression constrained.
 
 | The expression | Kind |
-| --- | --- |
+| :--- | :--- |
 | is `x(t)`, `x[rg](t)` or a component of the state | box, `:state` |
 | is `u(t)`, `u[rg](t)` or a component of the control | box, `:control` |
 | is `v`, `v[rg]` or a component of the variable | box, `:variable` |

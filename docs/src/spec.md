@@ -2,8 +2,8 @@
 
 This page is the specification of OptimalControlModels.jl (OCM). It fixes the problem
 class, the data model, the setters and their rules, the editing operations, the getters,
-the errors and the public API. The implementation follows it; any deviation is first
-recorded in the development notes of the team and then here.
+the errors and the public API. The implementation follows it; a change of design is
+recorded here.
 
 OCM *describes* optimal control problems: a model holds the mathematics of a problem
 (functions, dimensions, bounds, times, names and labels) and nothing else. Nothing in
@@ -51,7 +51,7 @@ whose lower and upper bounds are equal is an equality.
 The problem is written with the following arguments.
 
 | Argument | Setter | Dimension | Default name | When absent | Trait |
-| --- | --- | --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- | :--- | :--- |
 | time ``t`` | `time!` | 1 | `"t"` | always present | `TimeDependence`: `Autonomous`, `NonAutonomous` |
 | state ``x`` | `state!` | ``n \ge 1`` | `"x"` | required | none |
 | control ``u`` | `control!` (optional) | ``m \ge 1`` | `"u"` | `nothing` | `ControlDependence`: `WithControl`, `ControlFree` |
@@ -84,7 +84,7 @@ a scalar `v`. In-place buffers are always vectors, of any dimension, including 1
 with a scalar value return it.
 
 | Function | Signature | Value |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | dynamics ``f`` | `f!(dx, t, x, u, v)` | writes ``f(t, x, u, v)`` into `dx`, of length ``n`` |
 | partial dynamics on rows `rg` | `f!(dx, t, x, u, v)` | writes the rows `rg` of ``f`` into `dx`, of length `length(rg)` |
 | Lagrange integrand ``f^0`` | `f0(t, x, u, v)` | returns a scalar |
@@ -132,8 +132,11 @@ state!(pre, 2, "x", ["q", "p"])
 control!(pre, 1)
 dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = u; nothing))
 objective!(pre, :min; mayer=(x0, xf, v) -> v)
-constraint!(pre, :boundary; f=(val, x0, xf, v) -> (val .= [x0; xf]; nothing),
-            lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints)
+constraint!(
+    pre, :boundary;
+    f=(val, x0, xf, v) -> (val .= [x0; xf]; nothing),
+    lb=[-1, 0, 0, 0], ub=[-1, 0, 0, 0], label=:endpoints,
+)
 constraint!(pre, :control; lb=-1, ub=1, label=:u_box)
 time_dependence!(pre; autonomous=true)
 ocp = build(pre)
@@ -142,7 +145,7 @@ ocp = build(pre)
 ### Setters
 
 | Setter | Declares | Requires first |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `time!(pre; t0, tf, ind0, indf, time_name="t")` | initial and final times | `variable!` when `ind0` or `indf` is given |
 | `time_point!(pre, name; t)` or `time_point!(pre, name; ind)` | an interior time point, fixed (inside ``[t_0, t_f]`` when both are fixed) or free (its own component of ``v``) | `time!`, and `variable!` when `ind` is given |
 | `state!(pre, n, name="x", components)` | state | none |
@@ -201,7 +204,7 @@ setter that needs a dimension to check its input requires the argument that carr
 `kind`, a `Symbol` (or a string). The kinds of v0.1 are the following.
 
 | Kind | Form | Keywords | Requires first |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | `:state` | box ``l \le x_{rg} \le u`` | `rg` (default `1:n`), `lb`, `ub` | `state!` |
 | `:control` | box ``l \le u_{rg} \le u`` | `rg` (default `1:m`), `lb`, `ub` | `control!` |
 | `:variable` | box ``l \le v_{rg} \le u`` | `rg` (default `1:q`), `lb`, `ub` | `variable!` |
@@ -340,7 +343,7 @@ a `Model`.
 ### Arguments
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `arguments(ocp)` | the declared arguments, in callback order |
 | `argument(ocp, key)` | the argument `key` (`:time`, `:state`, `:control`, `:variable`, or an extension key), `nothing` when absent (public, not exported) |
 | `extension_arguments(ocp)` | the extension arguments, a `NamedTuple` by key, in order of declaration |
@@ -359,7 +362,7 @@ referred to by name by constraints or cost terms of extensions (the developer gu
 builds interior-point constraints this way).
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `times(ocp)` | the time-point registry |
 | `initial_time(ocp)`, `final_time(ocp)` | the time when it is fixed (a `PreconditionError` when it is free) |
 | `initial_time(ocp, v)`, `final_time(ocp, v)` | the time for the variable value `v`, fixed or free |
@@ -372,14 +375,14 @@ builds interior-point constraints this way).
 ### Dynamics
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `dynamics(ocp)` | the in-place function `f!(dx, t, x, u, v)` on `1:n`, assembled from the pieces of a partial definition |
 | `dynamics_parts(ocp)` | the pieces, as a vector of `rg => f!` pairs (`[1:n => f!]` for full dynamics) |
 
 ### Objective
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `objective(ocp)` | the objective object |
 | `criterion(ocp)` | `:min` or `:max` |
 | `mayer(ocp)`, `lagrange(ocp)` | the functions (a `PreconditionError` when absent) |
@@ -398,7 +401,7 @@ block's own and are not to be mutated. A block of an extension kind has the fiel
 `block_kind`.
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `constraints(ocp)` | the `NamedTuple` of blocks, keyed by kind |
 | `constraint_kinds(ocp)` | the kinds present |
 | `has_constraints(ocp, kind)` | whether a kind is present |
@@ -428,14 +431,14 @@ to 0. A consumer therefore states what it handles and checks every model before 
 it:
 
 | Function | Value |
-| --- | --- |
+| :--- | :--- |
 | `unsupported_members(ocp; kinds, terms, dynamics, arguments)` | the members of `ocp` outside what the consumer handles, as issues: constraint kinds (symbols or strings), cost term types, dynamics form types, extension argument keys, each one member or a collection; each keyword replaces its default, the reference API (`REFERENCE_KINDS`, `REFERENCE_TERMS`, `REFERENCE_DYNAMICS`, public; splat one to add to it) |
 | `check_supported(ocp; kinds, terms, dynamics, arguments)` | the same, throwing an `IncorrectArgument` that lists them; `nothing` when the consumer handles the whole model |
 
 ### Traits and predicates
 
 | Getter | Value |
-| --- | --- |
+| :--- | :--- |
 | `is_autonomous`, `is_nonautonomous` | time dependence |
 | `has_control`, `is_control_free` | control dependence |
 | `has_variable` | variable dependence |
@@ -464,7 +467,7 @@ with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `cont
 (where it was detected).
 
 | Exception | Thrown when |
-| --- | --- |
+| :--- | :--- |
 | `IncorrectArgument` | a setter or getter receives an invalid value (negative dimension, `lb > ub`, unknown kind, bad index, duplicate name) |
 | `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
 | `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
@@ -500,7 +503,7 @@ core code never lists the members of a family.
 ### Constraint-kind interface
 
 | Method | Role | Default |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `constraint_kind(::Val{s})` | maps the symbol `s` given to `constraint!` to the kind | required |
 | `kind_symbol(kind)` | the symbol of the kind (inverse of `constraint_kind`, checked by `constraint!`) | required |
 | `box_argument(kind)` | for a box kind, the key of the argument it bounds | box kinds |
@@ -537,8 +540,8 @@ has a fallback, so that a model with members unknown to the display still prints
 
 The five kinds of v0.1 are ordinary implementations of this interface; a new kind
 (interior-point constraints, integral constraints, …) is a new type with these methods,
-and needs no change to existing code. The method called `finalize` in the plan is named
-`assemble`, to avoid any confusion with `Base.finalize` ([D3](#Decisions)).
+and needs no change to existing code. The method that completes a block is named
+`assemble`, not `finalize`, to avoid any confusion with `Base.finalize` ([D3](#Decisions)).
 
 ## [Not in v0.1](@id not-in-v01)
 
@@ -558,16 +561,16 @@ implemented in the first release.
 
 ## Decisions
 
-Decisions that make the plan more precise are logged in the development notes; those that shape
-this page are the following.
+The design decisions that shape this page are the following.
 
-1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (the plan's
-   `OCM.Base` would shadow Julia's `Base` inside the package).
+1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (`OCM.Base`
+   would shadow Julia's `Base` inside the package).
 2. **D2.** `time_dependence!` is required before `build`, with no default.
-3. **D3.** The kind-interface method `finalize` of the plan is named `assemble`; the
-   interface also has `kind_symbol`, `kind_issues` and `empty_block` (D7).
+3. **D3.** The kind-interface method that completes a block is named `assemble` (not
+   `finalize`, which is a function of `Base`); the
+   interface also has `kind_symbol`, `kind_issues` and `empty_block`.
 4. **D4.** Setters impose an order only when they need a dimension to check their input;
-   the reference implementation is stricter (state and times before the objective and
+   CTModels is stricter (state and times before the objective and
    the constraints).
 5. **D5.** The default constraint label is `Symbol(kind, "_", k)`, deterministic, so that
    reopening and rebuilding a model gives the same labels.

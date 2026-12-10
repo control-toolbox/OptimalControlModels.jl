@@ -1,5 +1,7 @@
 # OptimalControlModels.jl: instructions for Claude Code
 
+@AGENTS.md
+
 jb's general preferences (`jbcaillau/claude`, `PREFERENCES.md`) apply first. This file adds the rules of this project only.
 
 ## Source of truth

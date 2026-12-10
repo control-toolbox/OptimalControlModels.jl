@@ -25,6 +25,11 @@ First release: the description of optimal control problems through a functional 
 - **Display** of pre-models and models in mathematical form.
 - **Extensions by new types and methods**: arguments, constraint kinds, cost terms, dynamics forms. `TestKit` checks them.
 
+### 📚 Documentation
+
+- **Agent and contributor files**: `AGENTS.md` (ct-conventions v0.15.0 and ct-agents v0.5.0 pinned, read from git-ignored clones), `CONTRIBUTING.md` (including how to propose a domain submodule), `.markdownlint.json` and `_typos.toml`; `CLAUDE.md` reads `AGENTS.md`.
+- **Documentation pages**: the specification states its design decisions on its own terms; every table column states its alignment (`SITE19`); code lines stay within 75 characters (`SITE9`).
+
 ### ✅ Compatibility
 
 - **No breaking changes**: first release. See [BREAKING.md](BREAKING.md).

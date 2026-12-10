@@ -78,7 +78,7 @@ and the variable are real.
    and an argument of dimension 1 is a scalar, except the state, which is always an array.
 
 | Function | Signature | Value |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | coefficient ``a_j`` | `a(t, u, v)` | a real number |
 | Mayer cost ``g`` | `g(q0, qf, v)` | a real number |
 | integral cost ``f^0`` | `f0(t, q, u, v)` | a real number |
@@ -106,8 +106,12 @@ initial_state!(pre, I)
 hamiltonian_term!(pre, 2, Z, ω)
 hamiltonian_term!(pre, (1, 2), kron(Z, Z), A)
 hamiltonian_term!(pre, (1, 2), kron(Z, X), B)
-hamiltonian_term!(pre, 1, X, (t, u, v) -> u[1]; uses=:control, label=:drive_x)
-hamiltonian_term!(pre, 1, Y, (t, u, v) -> u[2]; uses=:control, label=:drive_y)
+hamiltonian_term!(
+    pre, 1, X, (t, u, v) -> u[1]; uses=:control, label=:drive_x,
+)
+hamiltonian_term!(
+    pre, 1, Y, (t, u, v) -> u[2]; uses=:control, label=:drive_y,
+)
 constraint!(pre, :input; f=(c, t, u, v) -> (c[1] = u[1]^2 + u[2]^2; nothing),
             ub=Ω^2, label=:disk)
 objective!(pre, :min; mayer=GateInfidelity(CNOT))
@@ -118,7 +122,7 @@ qu = build(pre)
 ### Setters
 
 | Setter | Declares | Requires first |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `quantum_state!(pre, dims, shape, name="q", components; replace)` | the sites and the state | none |
 | `initial_state!(pre, E; replace)` | the initial value | `quantum_state!` |
 | `remove_initial_state!(pre)` | removes the initial value | the initial value |
@@ -168,7 +172,7 @@ qu = build(pre)
 ### Functionals
 
 | Object | Value ``F(q)``, with ``k`` columns |
-| --- | --- |
+| :--- | :--- |
 | `GateInfidelity(V; phase=:free)` | ``1 - \lvert\mathrm{Tr}(V^* q)\rvert^2/k^2`` |
 | `GateInfidelity(V; phase=:fixed)` | ``1 - \mathrm{Re}\,\mathrm{Tr}(V^* q)/k`` |
 | `TransferInfidelity(Φ)` | ``1 - \frac{1}{k}\sum_c \lvert\langle\varphi_c, q_c\rangle\rvert^2`` |
@@ -190,7 +194,7 @@ not contain the state.
 ### Constraints
 
 | Kind | Form | Keywords |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `:control`, `:variable` | boxes, as for a `Model` | `rg`, `lb`, `ub` |
 | `:input` | ``l \le c(t, u, v) \le u`` | `f`, `lb`, `ub`, `codim_f` |
 | `:static` | ``l \le h(v) \le u`` | `f`, `lb`, `ub`, `codim_f` |
@@ -243,7 +247,7 @@ empty for a matrix. `dynamics_parts` and the getters of the kind `:state` do not
 throw a `PreconditionError`.
 
 | Getter | Result |
-| --- | --- |
+| :--- | :--- |
 | `site_dimensions(qu)`, `site_count(qu)` | ``(d_1, \dots, d_p)`` (a vector), ``p`` |
 | `state_dimension(qu)` | ``n`` |
 | `state_count(qu)` | ``k`` (1 for a vector) |
@@ -282,8 +286,12 @@ it handles:
 using OptimalControlModels: MayerTerm
 using OptimalControlModels.Quantum: InputCostTerm, SchrodingerDynamics
 
-check_supported(qu; dynamics=(SchrodingerDynamics,), terms=(MayerTerm, InputCostTerm),
-                kinds=(:control, :variable, :input, :static, :point))
+check_supported(
+    qu;
+    dynamics=(SchrodingerDynamics,),
+    terms=(MayerTerm, InputCostTerm),
+    kinds=(:control, :variable, :input, :static, :point),
+)
 ```
 
 It checks the rest with the getters, for instance `locality(qu) ≤ 2` or `is_autonomous(qu)`.
@@ -293,7 +301,7 @@ It checks the rest with the getters, for instance `locality(qu) ≤ 2` or `is_au
 ### Declarations
 
 | Statement | Meaning |
-| --- | --- |
+| :--- | :--- |
 | `U ∈ L(C² ⊗ C²), state` | `quantum_state!(pre, [2, 2], :propagator, "U")` |
 | `ψ ∈ C³ ⊗ C², state` | `quantum_state!(pre, [3, 2], :state, "ψ")` |
 | `ψ = (a, b) ∈ C², state` | the same as for a vector, with names for the entries |
@@ -331,7 +339,7 @@ The sites are part of the problem, and not only the dimension ``n``: `C^4` and `
 the same vectors, but the operators are not the same.
 
 | Sites and state | Abstract syntax | Functional API | Operators |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | one site of dimension 4 (spin 3/2) | `ψ ∈ C^4, state` | `quantum_state!(pre, [4], :state, "ψ")` | `Z₁`, 4 × 4 |
 | two qubits | `ψ ∈ C² ⊗ C², state` or `ψ ∈ C^[2, 2], state` | `quantum_state!(pre, [2, 2], :state, "ψ")` | `Z₁`, `Z₂`, 2 × 2 each |
 | a spin 1 and two qubits | `ψ ∈ C³ ⊗ C² ⊗ C², state` or `ψ ∈ C^[3, 2, 2], state` | `quantum_state!(pre, [3, 2, 2], :state, "ψ")` | `Z₁` is 3 × 3, `Z₂` and `Z₃` are 2 × 2 |
@@ -432,7 +440,7 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
 ### Costs and constraints
 
 | Formula | Read as |
-| --- | --- |
+| :--- | :--- |
 | `gate_infidelity(U(T), V) → min` | Mayer, `GateInfidelity(V)`; also `transfer_infidelity`, `expectation` |
 | another formula in `U(T)` | Mayer, a function |
 | `∫(u₁(t)^2) → min` | `input` |
@@ -472,7 +480,7 @@ H = ∑(J*(X[a]*X[b] + Y[a]*Y[b]) for (a, b) in bonds) + cos(w*t)*u(t)*X₁
 ### Errors
 
 | Statement | Message |
-| --- | --- |
+| :--- | :--- |
 | `Z₁Z₂` | the product of operators is written with `*`: `Z₁*Z₂` |
 | `Z₃`, with two sites | there is no site 3: the problem has 2 sites |
 | `u₁(t)*a₁` | the matrix on site 1 is not Hermitian; write `u₁(t)*(a₁ + a₁')` |
@@ -528,7 +536,7 @@ The exact text is fixed by the snapshots of the tests. Above 12 terms, the list 
 ## Not in the first version
 
 | Extension | What is ready |
-| --- | --- |
+| :--- | :--- |
 | parameter ``\lambda`` in the syntax (`λ ∈ R, parameter`), `fix_parameter` | all the signatures; to be added for `Model` and `quModel` together |
 | free initial state | the initial value is an object of a type of its own (`FixedInitialState`) |
 | open systems | another form of dynamics, and another state |
