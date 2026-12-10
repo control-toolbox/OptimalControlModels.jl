@@ -73,6 +73,11 @@ include("domain_scan.jl")
         @error "internal names of the core used by a domain submodule: add them to " *
             "OptimalControlModels.DOMAIN_INTERFACE, or use the public API" bad
     @test isempty(bad)
+    # the names of an internal module are listed or qualified, never hidden
+    hidden = hidden_imports(root)
+    isempty(hidden) || @error "bare `using` or `as` of an internal module in a domain: " *
+        "list the names taken (`using ..Resolution: resolve`) or qualify them" hidden
+    @test isempty(hidden)
     # each name of the domain interface is internal and used by a domain
     for mx in listed
         @test internal_name(mx)
@@ -86,4 +91,6 @@ include("domain_scan.jl")
     @test !internal_name("Constraints.check_bounds")         # public
     @test internal_name("Constraints._missing_method")       # internal
     @test internal_name("Resolution.resolve")                # exported by an internal module
+    @test code_text("x = 1 # Resolution.resolve\n\"\"\"Syntax.walk\"\"\"") == "x = 1 \n\"\""
+    @test code_text("a = \"#\"; # c") == "a = \"#\"; "
 end

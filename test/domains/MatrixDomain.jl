@@ -8,14 +8,10 @@
 module MatrixDomain
 
 using OptimalControlModels
-using OptimalControlModels: AbstractModel, Basics, Arguments, Dynamics, Models, PreModels
-using OptimalControlModels.Arguments: AbstractArgument
-using OptimalControlModels.Display: Display, DisplayNames
-# the domain interface: hooks (methods are added) and helpers (called)
-using OptimalControlModels.PreModels: check_once, check_name, check_new_names
-using OptimalControlModels.Syntax: Syntax, Draft, capture_expr, fail_syntax, is_call
-using OptimalControlModels.Abstract: Abstract, Declared
-using OptimalControlModels.Resolution: constant, resolve
+using OptimalControlModels: AbstractModel, AbstractArgument
+using OptimalControlModels: Basics, Arguments, Dynamics, Models, PreModels, Display
+# internal modules, used through the domain interface only: their names are qualified
+using OptimalControlModels: Syntax, Abstract, Resolution
 
 export MatrixState, MatrixModel, matrix_state!, matrix_order, matrix_problem
 
@@ -36,8 +32,8 @@ Arguments.is_time_dependent(::MatrixState) = true
 "Declare the state of `pre` as a real `n × n` matrix."
 function matrix_state!(pre::PreModel, n, name="X"; replace::Bool=false)
     setter = "matrix_state!"
-    check_once(pre, :state, replace, setter)
-    (n isa Integer && n ≥ 1) || throw(
+    PreModels.check_once(pre, :state, replace, setter)
+    (n isa Integer && !(n isa Bool) && n ≥ 1) || throw(
         IncorrectArgument(
             "the order of the matrix must be a positive integer";
             got=repr(n),
@@ -47,9 +43,9 @@ function matrix_state!(pre::PreModel, n, name="X"; replace::Bool=false)
         ),
     )
     nm = string(name)
-    check_name(nm, "state", setter)
+    PreModels.check_name(nm, "state", setter)
     a = MatrixState(nm, n)
-    check_new_names(pre, Arguments.argument_names(a), :state, setter)
+    PreModels.check_new_names(pre, Arguments.argument_names(a), :state, setter)
     pre.state = a
     return nothing
 end
@@ -58,27 +54,30 @@ end
 # 2. The model type, made by `build` when the state is a `MatrixState`
 # ---------------------------------------------------------------------------------------
 
-"A problem whose state is a real square matrix: the fields of a `Model`."
-struct MatrixModel{TD,CD,VD,PD} <: AbstractModel
-    time::Any
-    times::Any
+"A problem whose state is a real square matrix: the fields of a `Model`, typed."
+struct MatrixModel{TD,CD,VD,PD,TI,C,V,EX,DY,D,O,CS,DEF} <: AbstractModel
+    time::Arguments.TimeArgument
+    times::TI
     state::MatrixState
-    control::Any
-    variable::Any
-    extensions::NamedTuple
-    dynamics_declaration::Any
-    dynamics::Any
-    objective::Any
-    constraints::NamedTuple
-    constraint_declarations::Any
+    control::C
+    variable::V
+    extensions::EX
+    dynamics_declaration::DY
+    dynamics::D
+    objective::O
+    constraints::CS
+    constraint_declarations::AbstractDict{Symbol,Any}
     default_labels::Set{Symbol}
-    declared_time_dependence::Any
-    definition::Any
+    declared_time_dependence::Union{Nothing,TimeDependence}
+    definition::DEF
 end
 
 function Models.freeze(state::MatrixState, pre, (TD, CD, VD, PD), ext, blocks, def)
     decl = copy(pre.dynamics)
-    return MatrixModel{TD,CD,VD,PD}(
+    dyn = Dynamics.assemble_dynamics(decl, Basics.dimension(state))
+    types = typeof.((pre.times, pre.control, pre.variable, ext, decl, dyn))
+    O, CS, DEF = typeof(pre.objective), typeof(blocks), typeof(def)
+    return MatrixModel{TD,CD,VD,PD,types...,O,CS,DEF}(
         pre.time,
         pre.times,
         state,
@@ -86,7 +85,7 @@ function Models.freeze(state::MatrixState, pre, (TD, CD, VD, PD), ext, blocks, d
         pre.variable,
         ext,
         decl,
-        Dynamics.assemble_dynamics(decl, Basics.dimension(state)),
+        dyn,
         pre.objective,
         blocks,
         PreModels.copy_declarations(pre.constraints),
@@ -110,23 +109,27 @@ matrix_order(ocp::MatrixModel) = ocp.state.n
 
 function Syntax.read_space(::Val{:Mat}, r, name, membership, role, replace; given::Bool)
     set = membership.args[3]
-    role === :state || fail_syntax("`$name` is in a set of matrices, and is not the state")
-    (is_call(set, :^) && length(set.args) == 3) ||
-        fail_syntax("the set is not understood"; suggestion="write `$name ∈ Mat^n, state`")
-    given && fail_syntax("a matrix state has no component names")
-    return Draft(
+    role === :state ||
+        Syntax.fail_syntax("`$name` is in a set of matrices, and is not the state")
+    (Syntax.is_call(set, :^) && length(set.args) == 3) || Syntax.fail_syntax(
+        "the set is not understood"; suggestion="write `$name ∈ Mat^n, state`"
+    )
+    given && Syntax.fail_syntax("a matrix state has no component names")
+    return Syntax.Draft(
         :matrix_state;
         name,
         components=Symbol[],
-        parts=Any[capture_expr(r, set.args[3])],
+        parts=Any[Syntax.capture_expr(r, set.args[3])],
         replace,
     )
 end
 
 function Abstract.apply_statement!(::Val{:matrix_state}, pre::PreModel, s, tab)
-    n = constant(resolve(tab, only(s.parts)), "the order of the matrix")
+    n = Resolution.constant(
+        Resolution.resolve(tab, only(s.parts)), "the order of the matrix"
+    )
     matrix_state!(pre, n, s.name; replace=s.replace)
-    return Declared((:state,))
+    return Abstract.Declared((:state,))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -134,7 +137,7 @@ end
 # ---------------------------------------------------------------------------------------
 
 Display.title(::MatrixModel) = "Matrix optimal control problem"
-function Display.state_lines(a::MatrixState, p, nm::DisplayNames)
+function Display.state_lines(a::MatrixState, p, nm::Display.DisplayNames)
     return ["matrix" => "$(a.name) ∈ R^($(a.n)×$(a.n)), seen as vec($(a.name))"]
 end
 

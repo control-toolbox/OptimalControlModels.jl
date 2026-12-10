@@ -17,6 +17,9 @@ using .MatrixDomain
     dx = zeros(4)
     dynamics(ocp)(dx, 0.0, [1.0, 2.0, 3.0, 4.0], 2.0, nothing)
     @test dx == [2.0, 4.0, 6.0, 8.0]
+    f = dynamics(ocp)
+    @test (@inferred f(dx, 0.0, [1.0, 2.0, 3.0, 4.0], 2.0, nothing)) === nothing
+    @test (@inferred dynamics(ocp)) === f
     # its statement of @def, and the errors of its setter
     pre = PreModel()
     @update! pre begin
