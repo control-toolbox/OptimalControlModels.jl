@@ -157,7 +157,7 @@ import{_ as k,o as a,c as n,ao as h,j as i,a as t}from"./chunks/framework.wCGsz7
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  state      ψ(t) ∈ C²</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  initial    ψ(t0) = basis vector 1 of 2</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise transfer infidelity of ψ(tf) + ∫ ℓ(t, u(t)) dt</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise transfer infidelity of ψ(tf) + ∫ ℓ(u(t)) dt</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dψ/dt = -i H ψ, with 2 terms in H (1 drift)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :drift  0.3 on site 1</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :drive  a(u(t)) on site 1</span></span>

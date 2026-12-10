@@ -17,8 +17,8 @@ import{_ as l,o as i,c as t,ao as a,j as n,a as e}from"./chunks/framework.wCGsz7
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  state      x(t) ∈ R², components q, v</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise ∫ f⁰(t, x(t), u(t)) dt</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t))</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise ∫ f⁰(x(t), u(t)) dt</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t))</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (4 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :endpoints  b(x(t0), x(tf))[1:4] = [-1.0, 0.0, 0.0, 0.0]</span></span></code></pre></div><p>The model is immutable; read it with the getters:</p><div class="language-julia vp-adaptive-theme"><button title="Copy Code" class="copy"></button><span class="lang">julia</span><pre class="shiki shiki-themes github-light github-dark vp-code" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF;">state_dimension</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(ocp), </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF;">control_dimension</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(ocp),</span></span>

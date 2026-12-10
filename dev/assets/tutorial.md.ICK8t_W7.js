@@ -19,7 +19,7 @@ import{_ as e,o as n,c as t,ao as h,j as i,a}from"./chunks/framework.wCGsz7jX.js
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   tf ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), tf)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t), tf)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t), tf)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (4 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :boundary_1  b(x(t0), x(tf), tf)[1:4] = [-1.0, 0.0, 0.0, 0.0]</span></span>
@@ -67,7 +67,7 @@ import{_ as e,o as n,c as t,ao as h,j as i,a}from"./chunks/framework.wCGsz7jX.js
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  state      x(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   a ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), a)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), a)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), a)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (1 row)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :boundary_1  b(x(t0), x(tf), a) = 1.0</span></span></code></pre></div><div class="language-julia vp-adaptive-theme"><button title="Copy Code" class="copy"></button><span class="lang">julia</span><pre class="shiki shiki-themes github-light github-dark vp-code" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF;">is_control_free</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(ocp), </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF;">control_dimension</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(ocp)</span></span></code></pre></div><div class="language- vp-adaptive-theme"><button title="Copy Code" class="copy"></button><span class="lang"></span><pre class="shiki shiki-themes github-light github-dark vp-code" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">(true, 0)</span></span></code></pre></div><p>With the abstract syntax, there is no statement for the control:</p><div class="language-julia vp-adaptive-theme"><button title="Copy Code" class="copy"></button><span class="lang">julia</span><pre class="shiki shiki-themes github-light github-dark vp-code" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF;">@def</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583;"> begin</span></span>
@@ -101,8 +101,8 @@ import{_ as e,o as n,c as t,ao as h,j as i,a}from"./chunks/framework.wCGsz7jX.js
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  state      x(t) ∈ R³, components x₁, x₂, x₃</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R², components u₁, u₂</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise ∫ f⁰(t, x(t), u(t)) dt</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t)), given on rows 1:2, 3</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise ∫ f⁰(x(t), u(t)) dt</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t)), given on rows 1:2, 3</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    state (3 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :x_box          -10.0 ≤ x₁(t) ≤ 10.0</span></span>

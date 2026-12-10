@@ -7,7 +7,7 @@ import{_ as i,o as a,c as e,ao as n}from"./chunks/framework.wCGsz7jX.js";const c
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   tf ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), tf)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t), tf)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t), tf)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (4 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :boundary_1  b(x(t0), x(tf), tf)[1:4] = [-1.0, 0.0, 0.0, 0.0]</span></span>
@@ -43,7 +43,7 @@ import{_ as i,o as a,c as e,ao as n}from"./chunks/framework.wCGsz7jX.js";const c
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   tf ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), tf)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t), tf)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t), tf)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (4 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :boundary_1  b(x(t0), x(tf), tf)[1:4] = [-1.0, 0.0, 0.0, 0.0]</span></span>
@@ -60,7 +60,7 @@ import{_ as i,o as a,c as e,ao as n}from"./chunks/framework.wCGsz7jX.js";const c
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   tf ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), tf)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t), tf)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t), tf)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    boundary (4 rows)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :boundary_1  b(x(t0), x(tf), tf)[1:4] = [-1.0, 0.0, 0.0, 0.0]</span></span>
@@ -76,7 +76,7 @@ import{_ as i,o as a,c as e,ao as n}from"./chunks/framework.wCGsz7jX.js";const c
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  control    u(t) ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  variable   tf ∈ R</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  objective  minimise g(x(t0), x(tf), tf)</span></span>
-<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(t, x(t), u(t), tf)</span></span>
+<span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  dynamics   dx/dt = f(x(t), u(t), tf)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">  constraints</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">    control (1 row)</span></span>
 <span class="line"><span style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;">      :control_1  u(t) ≤ 0.5</span></span>
