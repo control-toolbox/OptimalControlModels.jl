@@ -34,7 +34,7 @@ end
 submodules = submodules_of(OCM)
 open(joinpath(@__DIR__, "src", "api.md"), "w") do io
     println(io, "# API reference\n")
-    println(io, "```@docs\nOptimalControlModels\n```\n")
+    println(io, "```@docs\nOptimalControlModels\nOptimalControlModels.DOMAIN_INTERFACE\n```\n")
     for m in submodules
         path = join(fullname(m)[2:end], ".")
         println(io, "## ", path, "\n")
