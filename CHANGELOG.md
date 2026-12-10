@@ -32,6 +32,14 @@ First release: the description of optimal control problems through a functional 
 - **Every `IncorrectArgument` and `PreconditionError` has a suggestion.**
 - **The error table of the specification** lists `NotImplemented` and the `DimensionMismatch` of the functions made from statements.
 
+### 🧩 Domain interface
+
+- **`OptimalControlModels.DOMAIN_INTERFACE`** lists the internal names of the core that a domain submodule (`src/<Domain>/`, such as `Quantum`) may use: 76 hooks, to which a domain adds methods, and 98 helpers, which it calls. It is not public: it may change in any release, and every change is recorded here and in [BREAKING.md](BREAKING.md).
+- **62 names of the core lose their `_`**, since they are part of the domain interface (list in BREAKING.md); `Quantum` lists what it takes from the internal modules `Syntax` and `Resolution` (MOD4).
+- **A guard test** checks that the domain submodules use only the public API and the domain interface.
+- **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
+- `QuantumSyntax` no longer exports `expression`, which `Definitions` also has; the docstring of `quModel` says why its prefix is lowercase.
+
 ### 📚 Documentation
 
 - **Agent and contributor files**: `AGENTS.md` (ct-conventions v0.15.0 and ct-agents v0.5.0 pinned, read from git-ignored clones), `CONTRIBUTING.md` (including how to propose a domain submodule), `.markdownlint.json` and `_typos.toml`; `CLAUDE.md` reads `AGENTS.md`.
