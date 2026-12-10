@@ -34,7 +34,9 @@ end
 submodules = submodules_of(OCM)
 open(joinpath(@__DIR__, "src", "api.md"), "w") do io
     println(io, "# API reference\n")
-    println(io, "```@docs\nOptimalControlModels\n```\n")
+    println(
+        io, "```@docs\nOptimalControlModels\nOptimalControlModels.DOMAIN_INTERFACE\n```\n"
+    )
     for m in submodules
         path = join(fullname(m)[2:end], ".")
         println(io, "## ", path, "\n")
@@ -58,6 +60,16 @@ deploy_decision = Documenter.deploy_folder(
 # check of navigation, links and rendering. The committed value is `false`.
 draft = false
 
+# The domain interface, as a table: module, hooks, helpers.
+function domain_table()
+    (; hooks, helpers) = OptimalControlModels.DOMAIN_INTERFACE
+    mods = sort!(unique([first(split(x, '.')) for x in (hooks..., helpers...)]))
+    cell(xs, m) =
+        join(["`$(split(x, '.'; limit=2)[2])`" for x in xs if startswith(x, m * ".")], ", ")
+    rows = ["| `$m` | $(cell(hooks, m)) | $(cell(helpers, m)) |" for m in mods]
+    return join(["| Module | Hooks | Helpers |", "| :--- | :--- | :--- |", rows...], "\n")
+end
+
 # Developer guide: the code of the interior-point example is the file used by the tests
 # (test/extensions/), inserted into the page so that page and tests cannot diverge.
 let template = read(joinpath(@__DIR__, "src-templates", "developer.md"), String)
@@ -65,9 +77,15 @@ let template = read(joinpath(@__DIR__, "src-templates", "developer.md"), String)
         joinpath(@__DIR__, "..", "test", "extensions", "InteriorPointConstraints.jl"),
         String,
     )
+    domain = read(joinpath(@__DIR__, "..", "test", "domains", "MatrixDomain.jl"), String)
     write(
         joinpath(@__DIR__, "src", "developer.md"),
-        replace(template, "<!-- INTERIOR_POINT_CODE -->" => rstrip(code)),
+        replace(
+            template,
+            "<!-- INTERIOR_POINT_CODE -->" => rstrip(code),
+            "<!-- MATRIX_DOMAIN_CODE -->" => rstrip(domain),
+            "<!-- DOMAIN_INTERFACE_TABLE -->" => domain_table(),
+        ),
     )
 end
 

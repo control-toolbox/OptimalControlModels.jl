@@ -9,18 +9,20 @@ using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using LinearAlgebra: UniformScaling, norm
 using ..Basics
 using ..Basics: name
-using ..Arguments: _subscript
+using ..Arguments: subscript
 using ..Operators
 using ..PreModels
 using ..QuantumSetters: OperatorTable, merged_parts, operator_sources
 using ..Functionals: Expectation, expectation, operator_reason
 using ..Schrodinger: QuantumState, _sites_text, hermitian
 using ..Schrodinger: Schrodinger, coefficient_text
-using ..Syntax
+using ..Syntax: Captured
 using ..Syntax: free_names, substitute, text
 using ..QuantumSyntax
-using ..Resolution
-using ..Resolution: _call, _fail, _means, _names_of_problem, _time_name
+using ..Resolution:
+    Resolution, NameTable, Resolved, constant, is_of_problem, lookup, resolve
+using ..Resolution:
+    call_reported, fail_resolution, meaning_of, names_of_problem, time_variable_name
 using ..Resolution: Resolution, prepare, prepared_reason
 using ..QuantumResolution
 using ..QuantumResolution: _numbered
@@ -167,7 +169,7 @@ end
 
 # whether the node contains an operator that the algebra can reach
 _has_operator(c::Context, n::Factor) = false
-_has_operator(c::Context, n::Placed) = _means(c.tab, n.name)[1] === :operator
+_has_operator(c::Context, n::Placed) = meaning_of(c.tab, n.name)[1] === :operator
 _has_operator(c::Context, n::Sum) = any(t -> _has_operator(c, t[2]), n.terms)
 _has_operator(c::Context, n::Product) = any(t -> _has_operator(c, t[2]), n.factors)
 _has_operator(c::Context, n::Power) = _has_operator(c, n.base)
@@ -178,7 +180,7 @@ _values(f::Factor, locals) = isempty(f.locals) ? () : locals
 
 # the expression of a factor, where the indices of the sums have their values
 function _with_values(f::Factor, locals)
-    e = expression(f)
+    e = QuantumSyntax.expression(f)
     isempty(f.locals) && return e
     values = Dict{Symbol,Any}(n => x for (n, x) in zip(f.locals, locals) if x isa Number)
     return substitute(e, values)
@@ -190,25 +192,25 @@ function _check_names(c::Context, n::Factor)
         s.kind === :group && continue
         pieces = joined_operators(c.tab, s.name)
         if !isnothing(pieces) && isnothing(lookup(c.tab, s.name))
-            _fail(
+            fail_resolution(
                 "`$(s.name)`: the product of operators is written with `*`";
                 suggestion="write `$(join(pieces, "*"))`",
             )
         end
-        what, i = _means(c.tab, s.name)
+        what, i = meaning_of(c.tab, s.name)
         what === :operator || continue
         i == 0 &&
             s.indices == 0 &&
             s.kind === :bare &&
-            _fail(
+            fail_resolution(
                 "the operator `$(s.name)` has no site";
                 suggestion="write `$(s.name)₁`, or `$(s.name)[a]` for the site `a`",
             )
-        e = expression(n)
+        e = QuantumSyntax.expression(n)
         # `H(t)`, the alias being replaced by its expression
         f = e isa Expr && e.head === :call ? e.args[1] : nothing
         called = f === s.name || (f isa Expr && f.head in (:call, :ref))
-        _fail(
+        fail_resolution(
             "`$(text(e))` is not a sum of products of a real coefficient and operators";
             suggestion=if called
                 "an alias and an operator are written without argument: `H`, and not `H(t)`"
@@ -224,8 +226,8 @@ function _resolve(c::Context, n::Factor)
     return get!(c.resolved, n) do
         _check_names(c, n)
         r = resolve(c.tab, n.captured)
-        isdisjoint(r.uses, (:state, :initial, :final, :interior)) || _fail(
-            "the Hamiltonian contains the state, in `$(text(expression(n)))`";
+        isdisjoint(r.uses, (:state, :initial, :final, :interior)) || fail_resolution(
+            "the Hamiltonian contains the state, in `$(text(QuantumSyntax.expression(n)))`";
             suggestion="its coefficients depend on the time, the control and the variable only",
         )
         union!(c.undefined, r.undefined)
@@ -236,12 +238,12 @@ end
 # A factor without operator. Without names of the problem, its value is read now.
 function _factor(c::Context, n::Factor, locals)
     r = _resolve(c, n)
-    e = expression(n)
+    e = QuantumSyntax.expression(n)
     if !is_of_problem(r)
         v = _constant(n, e, _values(n, locals))
         v isa UniformScaling && (v = v.λ)
         v isa Union{Number,LocalOperator} && return Monomial(v)
-        _fail(
+        fail_resolution(
             "`$(text(e))` is a `$(typeof(v))`, not a number";
             suggestion=if v isa AbstractMatrix
                 p = size(v, 1) == prod(c.dims) ? length(c.dims) : 1
@@ -253,7 +255,7 @@ function _factor(c::Context, n::Factor, locals)
     end
     x = _component(c, n, r, locals)
     isnothing(x) || return Monomial(x, _entry_expression(n, x), r.uses)
-    f = isempty(n.locals) ? n.captured.f : _call(n.captured.f, e, locals...)
+    f = isempty(n.locals) ? n.captured.f : call_reported(n.captured.f, e, locals...)
     l = InputValue(_with_function(r, f), text(e))
     return Monomial(l, _with_values(n, locals), r.uses)
 end
@@ -265,8 +267,8 @@ function _constant(n::Factor, e, values)
         n.value(values)
     catch err
         x = err isa UndefVarError ? _without_site(e, err.var) : nothing
-        isnothing(x) && _call(() -> throw(err), e)
-        _fail(
+        isnothing(x) && call_reported(() -> throw(err), e)
+        fail_resolution(
             "`$(err.var)` is not defined";
             suggestion="if `$x` is an operator, declare it: `$x = …, operator`, or `(X, Y, Z) = spin_matrices, operators`",
         )
@@ -289,7 +291,7 @@ end
 
 # `u[3](t)` for `u[2a - 1](t)`
 function _entry_expression(f::Factor, x::Entry)
-    e = expression(f)
+    e = QuantumSyntax.expression(f)
     isempty(f.locals) && return e
     at(a) = a isa Expr && a.head === :ref ? Expr(:ref, a.args[1], x.index) : a
     return e isa Expr && e.head === :call ? Expr(:call, at(e.args[1]), e.args[2]) : at(e)
@@ -300,7 +302,7 @@ function _component(c::Context, f::Factor, r::Resolved, locals)
     isempty(r.captured.sites) && return nothing
     s, e = r.captured.sites[1], r.captured.expr
     x = e isa Expr && e.head === :call && length(e.args) == 2 ? e.args[1] : e
-    what, i = _means(c.tab, s.name)
+    what, i = meaning_of(c.tab, s.name)
     what in (:control, :variable) || return nothing
     n = c.tab.dims[what]
     if x === s.name
@@ -310,7 +312,7 @@ function _component(c::Context, f::Factor, r::Resolved, locals)
         x.args[1] === s.name &&
         i == 0 &&
         !isnothing(f.index)
-        i = _call(f.index, e, (_values(f, locals), n))
+        i = call_reported(f.index, e, (_values(f, locals), n))
         i isa Integer || return nothing
         _check_component(e, i, n)
     else
@@ -321,15 +323,15 @@ end
 
 function _check_component(e, i, n)
     1 ≤ i ≤ n && return nothing
-    return _fail("`$(text(e))`: $i is outside the components 1:$n")
+    return fail_resolution("`$(text(e))`: $i is outside the components 1:$n")
 end
 
 # `v₁`, `v[i]`, or a constant written in this way; `K[i]`, where `i` depends on the problem, is
 # an ordinary factor, and so is `v[i]` when `i` is a name of the user, which can change
 function _factor(c::Context, n::Placed, locals)
-    r, e = _resolve(c, n.factor), expression(n)
+    r, e = _resolve(c, n.factor), QuantumSyntax.expression(n)
     is_of_problem(r) || return _factor(c, n.factor, locals)
-    what, i = _means(c.tab, n.name)
+    what, i = meaning_of(c.tab, n.name)
     if what === :time && isempty(n.indices)
         return Monomial(Entry(:time, 1, 1, text(e)), e, r.uses)
     end
@@ -338,18 +340,18 @@ function _factor(c::Context, n::Placed, locals)
     if !isempty(n.indices)
         is = _indices(c, n, locals, d)
         (i == 0 && length(is) == 1 && only(is) isa Integer) ||
-            _fail("`$(text(e))` is not a component of the $what")
+            fail_resolution("`$(text(e))` is not a component of the $what")
         i = only(is)
         _check_component(e, i, d)
     end
-    i == 0 && d > 1 && _fail("`$(text(e))` is the whole $what, not a number")
+    i == 0 && d > 1 && fail_resolution("`$(text(e))` is the whole $what, not a number")
     x = Entry(what, Int(i), d, text(e))
     return Monomial(x, _entry_expression(n.factor, x), r.uses)
 end
 
 function _indices(c::Context, n::Placed, locals, last)
     values = (_values(n.factor, locals), last)
-    return Any[_call(f, expression(n), values) for f in n.indices]
+    return Any[call_reported(f, QuantumSyntax.expression(n), values) for f in n.indices]
 end
 
 # the value of a coefficient is checked by the model
@@ -385,11 +387,11 @@ end
 _monomials(c::Context, n::Factor, locals) = [_factor(c, n, locals)]
 
 function _monomials(c::Context, n::Placed, locals)
-    what, i = _means(c.tab, n.name)
+    what, i = meaning_of(c.tab, n.name)
     what === :operator || return [_factor(c, n, locals)]
-    e = expression(n)
+    e = QuantumSyntax.expression(n)
     if i > 0 || (isempty(n.indices) && _numbered(string(n.name))[2] === 0)
-        isempty(n.indices) || _fail(
+        isempty(n.indices) || fail_resolution(
             "`$(text(e))`: `$(n.name)` is already on a site";
             suggestion="write `*` between two operators",
         )
@@ -409,24 +411,25 @@ function _check_not_defined(n::Placed, p::Int)
     n.name in n.factor.captured.undefined && return nothing
     base, k = _numbered(string(n.name))
     i = k::Int
-    1 ≤ i ≤ p || _fail(
+    1 ≤ i ≤ p || fail_resolution(
         "`$(n.name)` is read as the operator `$base` on the site $i, which does not exist";
         suggestion="write `\$$(n.name)` for the value defined outside the block",
     )
-    return _fail(
+    return fail_resolution(
         "`$(n.name)` is the operator `$base` on the site $i, and also a value defined outside the block";
-        suggestion="write `$base$(_subscript(i))` or `$base[$i]` for the operator, and `\$$(n.name)` for the value",
+        suggestion="write `$base$(subscript(i))` or `$base[$i]` for the operator, and `\$$(n.name)` for the value",
     )
 end
 
 # the sites are fixed when the block is run
 function _check_sites(c::Context, n::Placed)
-    e = text(expression(n))
-    n.has_end &&
-        _fail("`$e`: `end` is not a site"; suggestion="write the number of the site")
+    e = text(QuantumSyntax.expression(n))
+    n.has_end && fail_resolution(
+        "`$e`: `end` is not a site"; suggestion="write the number of the site"
+    )
     for s in sort!(collect(n.names))
         isnothing(lookup(c.tab, s)) && continue
-        _fail(
+        fail_resolution(
             "`$e`: the site contains `$s`, a name of the problem";
             suggestion="write `\$$s` for a value of yours with this name",
         )
@@ -436,11 +439,11 @@ end
 
 function _place(c::Context, name, i, sites, e)
     all(s -> s isa Integer, sites) ||
-        _fail("`$(text(e))`: the sites $(join(sites, ", ")) are not integers")
+        fail_resolution("`$(text(e))`: the sites $(join(sites, ", ")) are not integers")
     p = length(c.dims)
     for s in sites
         1 ≤ s ≤ p && continue
-        _fail(
+        fail_resolution(
             "`$(text(e))`: there is no site $s: the problem has $p site$(p == 1 ? "" : "s")"
         )
     end
@@ -451,7 +454,7 @@ function _place(c::Context, name, i, sites, e)
             F[sites...]
         catch err
             err isa IncorrectArgument || rethrow()
-            _fail("`$(text(e))`: $(err.reason)"; suggestion=err.suggestion)
+            fail_resolution("`$(text(e))`: $(err.reason)"; suggestion=err.suggestion)
         end
     end
 end
@@ -475,15 +478,16 @@ function _monomials(c::Context, n::Product, locals)
 end
 
 function _inverse(c::Context, n::Product, f::Node, locals)
-    _has_operator(c, f) && _fail(
-        "`$(text(n.expr))`: division by an operator, `$(text(expression(f)))`";
+    _has_operator(c, f) && fail_resolution(
+        "`$(text(n.expr))`: division by an operator, `$(text(QuantumSyntax.expression(f)))`";
         suggestion=_undivided(n.expr),
     )
     out = Monomial(true)
     for m in _inside(c, f, locals)
-        isnothing(m.operator) || _fail("`$(text(n.expr))`: division by an operator")
+        isnothing(m.operator) ||
+            fail_resolution("`$(text(n.expr))`: division by an operator")
         z = m.scale * m.unit
-        iszero(z) && _fail("`$(text(n.expr))`: division by zero")
+        iszero(z) && fail_resolution("`$(text(n.expr))`: division by zero")
         x = Monomial(inv(z))
         gs = Pair{Any,Any}[_inverted(g) => Expr(:call, :/, 1, e) for (g, e) in m.factors]
         out = out * Monomial(x.scale, x.unit, gs, m.uses, nothing)
@@ -532,7 +536,9 @@ function _monomials(c::Context, n::Power, locals)
         k.unit == 1 &&
         isinteger(k.scale) &&
         k.scale ≥ 0
-    ) || _fail("`$(text(n.expr))`: the power of an operator is a nonnegative integer")
+    ) || fail_resolution(
+        "`$(text(n.expr))`: the power of an operator is a nonnegative integer"
+    )
     base = _inside(c, n.base, locals)
     out = [Monomial(LocalOperator{ComplexF64}(c.dims, [Int[] => ones(ComplexF64, 1, 1)]))]
     for _ in 1:Int(k.scale)
@@ -552,7 +558,7 @@ end
 function _monomials(c::Context, n::Each, locals)
     _check_ranges(c, n)
     out = Monomial[]
-    for values in _call(n.iterator, n.expr, locals)
+    for values in call_reported(n.iterator, n.expr, locals)
         append!(out, _monomials(c, n.body, values))
     end
     return out
@@ -560,7 +566,7 @@ end
 function _check_ranges(c::Context, n::Each)
     for s in sort!(collect(n.names))
         isnothing(lookup(c.tab, s)) && continue
-        _fail(
+        fail_resolution(
             "`$(text(n.expr))`: the range of a sum contains `$s`, a name of the problem";
             suggestion="write `\$$s` for a value of yours with this name",
         )
@@ -586,7 +592,7 @@ function _summands!(out, c::Context, n::Sum, locals, positive)
 end
 function _summands!(out, c::Context, n::Each, locals, positive)
     _check_ranges(c, n)
-    for values in _call(n.iterator, n.expr, locals)
+    for values in call_reported(n.iterator, n.expr, locals)
         _summands!(out, c, n.body, values, positive)
     end
     return out
@@ -594,8 +600,9 @@ end
 function _summands!(out, c::Context, n::Node, locals, positive)
     ms = _monomials(c, n, locals)
     for m in ms
-        isnothing(m.operator) &&
-            _fail("the summand `$(text(expression(n)))` has no operator")
+        isnothing(m.operator) && fail_resolution(
+            "the summand `$(text(QuantumSyntax.expression(n)))` has no operator"
+        )
     end
     push!(out, Summand(n, positive ? ms : map(_negative, ms)))
     return out
@@ -668,7 +675,9 @@ function hamiltonian_terms_of(pre::PreModel, tab::NameTable, n::Node)
             push!(out, ParsedTerm(p.sites, M, _coefficient(p.monomial), p.monomial.uses))
         end
     end
-    isempty(out) && _fail("the Hamiltonian `$(text(expression(n)))` has no term")
+    isempty(out) && fail_resolution(
+        "the Hamiltonian `$(text(QuantumSyntax.expression(n)))` has no term"
+    )
     return out, c.undefined
 end
 
@@ -695,8 +704,8 @@ function _sum(c::Context, ps::Vector{Part})
 end
 
 function _not_hermitian(c::Context, p::Part)
-    e = expression(p.node)
-    return _fail(
+    e = QuantumSyntax.expression(p.node)
+    return fail_resolution(
         "`$(text(e))`: the matrix on $(_sites_text(p.sites)) is not Hermitian";
         suggestion=_with_adjoint(c, p),
     )
@@ -715,15 +724,15 @@ function _with_adjoint(c::Context, p::Part)
     ops, others = Any[], Any[]
     for (_, f) in fs
         if _has_operator(c, f)
-            push!(ops, expression(f))
+            push!(ops, QuantumSyntax.expression(f))
             continue
         end
         is_complex = _may_be_complex(c, f, p.monomial.unit)
         isnothing(is_complex) && return gather
         if !is_complex
-            push!(others, expression(f))
+            push!(others, QuantumSyntax.expression(f))
         elseif _is_outside(c, f)
-            push!(ops, expression(f))
+            push!(ops, QuantumSyntax.expression(f))
         else
             return "for a complex coefficient `c` and its conjugate, write `real(c)*(A + A') + imag(c)*im*(A - A')`"
         end
@@ -738,10 +747,14 @@ end
 # For the suggestions only: whether a factor without operator is complex, or `nothing` when it is
 # not known. `unit` is the product of the complex constants of the summand.
 function _may_be_complex(c::Context, n::Node, unit)
-    _contains(expression(n), (:im, :cis)) && return true
+    _contains(QuantumSyntax.expression(n), (:im, :cis)) && return true
     (isreal(unit) || !_is_outside(c, n)) && return false
     f = _whole(n)
-    return isempty(f.locals) ? !(_constant(f, expression(f), ()) isa Real) : nothing
+    return if isempty(f.locals)
+        !(_constant(f, QuantumSyntax.expression(f), ()) isa Real)
+    else
+        nothing
+    end
 end
 _contains(e, names) = e in names
 _contains(e::Expr, names) = any(a -> _contains(a, names), e.args)
@@ -765,28 +778,28 @@ function Resolution.prepare(x::OperatorArgument, tab::NameTable, captured::Captu
     a = tab.state
     a isa QuantumState || return nothing
     is_defined(e) = isdisjoint(setdiff(free_names(e), (:∑,)), captured.undefined)
-    is_defined(x.name) && _call(x.f, x.name) === expectation || return nothing
-    names = sort!(_names_of_problem(tab, x.expr))
-    ops = filter(n -> _means(tab, n)[1] === :operator, names)
+    is_defined(x.name) && call_reported(x.f, x.name) === expectation || return nothing
+    names = sort!(names_of_problem(tab, x.expr))
+    ops = filter(n -> meaning_of(tab, n)[1] === :operator, names)
     if isempty(ops)
         isempty(names) && is_defined(x.expr) || return nothing
-        F = Expectation(_call(x.value, x.expr))
+        F = Expectation(call_reported(x.value, x.expr))
         # a matrix can also be for a part of the state, or for a constant
         reason = x.state === Symbol(name(a)) ? operator_reason(F, a) : nothing
-        isnothing(reason) || _fail("`$(text(x.expr))`: $reason")
+        isnothing(reason) || fail_resolution("`$(text(x.expr))`: $reason")
         return F
     end
     e = text(x.expr)
     others = setdiff(names, ops)
     if !isempty(others)
         # `u` rather than `t` in `u(t)`
-        n = argmin(n -> _means(tab, n)[1] === :time, others)
-        c = _means(tab, n)[1] === :variable ? n : :c
-        _fail(
+        n = argmin(n -> meaning_of(tab, n)[1] === :time, others)
+        c = meaning_of(tab, n)[1] === :variable ? n : :c
+        fail_resolution(
             "`$e`: the operator of `expectation` contains `$n`, which is not constant";
             suggestion="write the factor" *
                        (c === n ? "" : " `c`") *
-                       " before, as in `$c*expectation($(name(a))($(_time_name(tab))), $(first(ops)))`",
+                       " before, as in `$c*expectation($(name(a))($(time_variable_name(tab))), $(first(ops)))`",
         )
     end
     return Expectation(_operator(tab, a, x, first(ops)))
@@ -798,11 +811,11 @@ function _operator(tab::NameTable, a::QuantumState, x::OperatorArgument, n::Symb
         tab, a.dims, sources, Dict{Any,LocalOperator}(), IdDict(), Set{Symbol}(), "operator"
     )
     if isnothing(x.node)
-        x.expr === n && _fail(
+        x.expr === n && fail_resolution(
             "the operator `$n` has no site";
             suggestion="write `$(n)₁`, or `$n[a]` for the site `a`",
         )
-        _fail(
+        fail_resolution(
             "`$(text(x.expr))` is not a sum of products of constants and operators";
             suggestion="write the operator with `+`, `-`, `*`, `/`, `^`, `'` and `∑`",
         )
@@ -820,7 +833,7 @@ end
 function factor_value(tab::NameTable, n::Factor)
     r = resolve(tab, n.captured)
     is_of_problem(r) && return nothing
-    v = _call(n.value, expression(n), ())
+    v = call_reported(n.value, QuantumSyntax.expression(n), ())
     return v isa Number ? v : nothing
 end
 

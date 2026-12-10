@@ -180,7 +180,7 @@ constant symbol, the result is inferred (the points are type parameters).
 end
 
 # other names for the interior points that are keys of `names`
-function _renamed(r::TimeRegistry, names)
+function renamed_points(r::TimeRegistry, names)
     points = map(values(r.interior)) do p
         nm = get(names, p.name, p.name)
         return p isa FixedTime ? FixedTime(nm, p.value) : FreeTime(nm, p.index)

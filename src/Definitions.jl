@@ -14,7 +14,7 @@ using ..Constraints
 using ..Models
 using ..Syntax: Statement, Captured, Derivative, statement_text, text
 using ..Resolution: NameTable, StatementFunction, meaning
-using ..Models: _callbacks, _dimensions, _known_time_dependence
+using ..Models: collect_callbacks, _dimensions, _known_time_dependence
 using ..Basics: obsolete_reason, unfit_reason
 using ..PreModels: PreModels, current_definition, without_time
 using ..Models: Models, expression
@@ -105,27 +105,29 @@ end
 # Live and obsolete records
 # ---------------------------------------------------------------------------------------
 
-"What the item is in the pre-model, or `nothing`. Each type of item has a method of `_current`."
-current_item(pre::PreModel, item::Tuple) = _current(Val(item[1]), pre, item[2:end]...)
+"What the item is in the pre-model, or `nothing`. Each type of item has a method of `current_argument`."
+function current_item(pre::PreModel, item::Tuple)
+    return current_argument(Val(item[1]), pre, item[2:end]...)
+end
 
-_current(::Val{:state}, pre) = pre.state
-_current(::Val{:control}, pre) = pre.control
-_current(::Val{:variable}, pre) = pre.variable
-function _current(::Val{:time}, pre)
+current_argument(::Val{:state}, pre) = pre.state
+current_argument(::Val{:control}, pre) = pre.control
+current_argument(::Val{:variable}, pre) = pre.variable
+function current_argument(::Val{:time}, pre)
     ta = pre.time
     return isnothing(ta) ? nothing : (name(ta), _end_times(pre))
 end
-function _current(::Val{:dynamics}, pre)
+function current_argument(::Val{:dynamics}, pre)
     return pre.dynamics isa PartialDynamics ? nothing : pre.dynamics
 end
-function _current(::Val{:dynamics}, pre, rows)
+function current_argument(::Val{:dynamics}, pre, rows)
     d = pre.dynamics
     d isa PartialDynamics || return nothing
     k = findfirst(p -> first(p) == rows, d.parts)
     return isnothing(k) ? nothing : last(d.parts[k])
 end
-_current(::Val{:objective}, pre) = pre.objective
-_current(::Val{:constraint}, pre, label) = get(pre.constraints, label, nothing)
+current_argument(::Val{:objective}, pre) = pre.objective
+current_argument(::Val{:constraint}, pre, label) = get(pre.constraints, label, nothing)
 
 function _end_times(pre::PreModel)
     reg = pre.times
@@ -149,7 +151,7 @@ end
 function _is_obsolete(@nospecialize(c), pre::PreModel)
     dims = _dimensions(pre)
     c isa StatementFunction && return !isnothing(obsolete_reason(c, dims))
-    return any(_callbacks(c)) do b
+    return any(collect_callbacks(c)) do b
         return !isnothing(obsolete_reason(b.f, dims; rows=b.rows)) ||
                !isnothing(unfit_reason(b.f, pre.state))
     end
@@ -177,8 +179,8 @@ function PreModels.current_definition(d::StatementDefinition, pre::PreModel)
     return StatementDefinition(rs, d.times)
 end
 
-_records(d::AbstractDefinition) = StatementRecord[]
-_records(d::StatementDefinition) = d.records
+statement_records(d::AbstractDefinition) = StatementRecord[]
+statement_records(d::StatementDefinition) = d.records
 
 "The names of the interior times that the statements declared by using them."
 statement_times(d::AbstractDefinition) = String[]
@@ -199,7 +201,7 @@ end
 The statements that define the problem, as `StatementRecord`s: those of the blocks from
 which it was written that still hold. Empty for a problem written with the functional API.
 """
-statements(x::Union{AbstractModel,PreModel}) = _records(definition(x))
+statements(x::Union{AbstractModel,PreModel}) = statement_records(definition(x))
 
 "The names in the declaration of the time, as `T` in `t ∈ [0, T], time`."
 function time_names(rs::Vector{StatementRecord})
@@ -214,13 +216,13 @@ _time_names!(out, e) = e isa Symbol && push!(out, e)
 _time_names!(out, e::Expr) = foreach(a -> _time_names!(out, a), e.args)
 
 "Symbols of an expression, except the interpolated ones."
-function _symbols!(out, e)
+function symbols!(out, e)
     e isa Symbol && push!(out, e)
-    e isa Expr && e.head !== :$ && foreach(a -> _symbols!(out, a), e.args)
+    e isa Expr && e.head !== :$ && foreach(a -> symbols!(out, a), e.args)
     return out
 end
-_symbols!(out, c::Captured) = _symbols!(out, c.expr)
-_symbols!(out, d::Derivative) = _symbols!(out, d.target)
+symbols!(out, c::Captured) = symbols!(out, c.expr)
+symbols!(out, d::Derivative) = symbols!(out, d.target)
 
 """
 $(TYPEDSIGNATURES)
@@ -231,8 +233,8 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
     made = current_item(pre, item)
     isnothing(made) && return nothing       # replaced in the same block by another item
     symbols = Set{Symbol}()
-    foreach(p -> _symbols!(symbols, p), s.parts)
-    _symbols!(symbols, s.derivative)
+    foreach(p -> symbols!(symbols, p), s.parts)
+    symbols!(symbols, s.derivative)
     names = Dict{Symbol,Any}(n => meaning(tab, n) for n in symbols)
     times = if isdisjoint(uses, (:initial, :final, :interior))
         nothing
@@ -249,7 +251,7 @@ function record!(pre::PreModel, s::Statement, item::Tuple, formulas, uses, tab::
         names,
         times,
     )
-    old = _records(pre.definition)
+    old = statement_records(pre.definition)
     rs = filter(x -> x.item != item, old)
     times = statement_times(pre.definition)
     definition!(pre, StatementDefinition(push!(rs, r), times); replace=true)
@@ -330,7 +332,7 @@ The texts of the formulas of a definition, by item; for the cost, by keyword of 
 """
 function formulas(d::AbstractDefinition)
     out = Dict{Any,String}()
-    for r in _records(d), (k, e) in r.formulas
+    for r in statement_records(d), (k, e) in r.formulas
         integral = !(k in (:f, :mayer))
         sum = integral && e isa Expr && e.head === :call && e.args[1] in (:+, :-)
         out[k === :f ? r.item : k] = sum ? "($(text(e)))" : text(e)

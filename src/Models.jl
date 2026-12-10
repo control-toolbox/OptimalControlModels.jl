@@ -150,38 +150,40 @@ struct Callback
     rows::Bool
 end
 
-_callbacks(::Nothing) = Callback[]
-_callbacks(@nospecialize(x)) = Callback[Callback(nothing, true, false)]
-_callbacks(@nospecialize(d::FullDynamics)) = Callback[Callback(d.f!, true, true)]
-_callbacks(d::PartialDynamics) = Callback[Callback(last(p), true, false) for p in d.parts]
-_callbacks(@nospecialize(t::MayerTerm)) = Callback[Callback(t.g, false, false)]
-_callbacks(@nospecialize(t::LagrangeTerm)) = Callback[Callback(t.f0, true, false)]
-function _callbacks(@nospecialize(o::ObjectiveFunction))
+collect_callbacks(::Nothing) = Callback[]
+collect_callbacks(@nospecialize(x)) = Callback[Callback(nothing, true, false)]
+collect_callbacks(@nospecialize(d::FullDynamics)) = Callback[Callback(d.f!, true, true)]
+function collect_callbacks(d::PartialDynamics)
+    return Callback[Callback(last(p), true, false) for p in d.parts]
+end
+collect_callbacks(@nospecialize(t::MayerTerm)) = Callback[Callback(t.g, false, false)]
+collect_callbacks(@nospecialize(t::LagrangeTerm)) = Callback[Callback(t.f0, true, false)]
+function collect_callbacks(@nospecialize(o::ObjectiveFunction))
     out = Callback[]
     for t in o.terms
-        append!(out, _callbacks(t))
+        append!(out, collect_callbacks(t))
     end
     return out
 end
-_callbacks(@nospecialize(d::BoxDeclaration)) = Callback[]
-function _callbacks(@nospecialize(d::NonlinearDeclaration))
-    return Callback[Callback(d.f, _has_time(d.kind), false)]
+collect_callbacks(@nospecialize(d::BoxDeclaration)) = Callback[]
+function collect_callbacks(@nospecialize(d::NonlinearDeclaration))
+    return Callback[Callback(d.f, has_time(d.kind), false)]
 end
 # whether the functions of a kind can have the time as an argument
-_has_time(::AbstractConstraintKind) = true
-_has_time(::BoundaryConstraint) = false
-function _callbacks(pre::PreModel)
-    out = _callbacks(pre.dynamics)
-    append!(out, _callbacks(pre.objective))
+has_time(::AbstractConstraintKind) = true
+has_time(::BoundaryConstraint) = false
+function collect_callbacks(pre::PreModel)
+    out = collect_callbacks(pre.dynamics)
+    append!(out, collect_callbacks(pre.objective))
     for d in values(pre.constraints)
-        append!(out, _callbacks(d))
+        append!(out, collect_callbacks(d))
     end
     return out
 end
 
 # What the callbacks say of the time dependence, and whether they all say something.
 function _known_time_dependence(pre::PreModel)
-    known = Any[reads_time(c.f) for c in _callbacks(pre) if c.path]
+    known = Any[reads_time(c.f) for c in collect_callbacks(pre) if c.path]
     # a dynamics without any function does not depend on the time
     some = !isempty(known) || !isnothing(pre.dynamics)
     complete = some && !any(isnothing, known)
@@ -238,7 +240,8 @@ function validate(pre::PreModel)
         w === :time_dependence && !isnothing(time_dependence(pre)) && continue
         is_declared(pre, w) && continue
         suggestion = "call $setter"
-        if w === :time_dependence && any(c -> !isnothing(reads_time(c.f)), _callbacks(pre))
+        if w === :time_dependence &&
+            any(c -> !isnothing(reads_time(c.f)), collect_callbacks(pre))
             suggestion *= ": a function given by hand may depend on the time"
         end
         push!(issues, Issue("$w is not declared"; suggestion, context="build"))
@@ -319,7 +322,7 @@ function validate(pre::PreModel)
             obsolete_reason(c.f, dims; rows=c.rows),
             unfit_reason(c.f, pre.state),
             Some(nothing),
-        ) for c in _callbacks(pre)
+        ) for c in collect_callbacks(pre)
     )
     for reason in filter(!isnothing, reasons)
         suggestion = "declare it again, with `replace`"
@@ -383,7 +386,7 @@ function freeze(state::StateArgument, pre, (TD, CD, VD, PD), ext, blocks, def)
         dyn,
         pre.objective,
         blocks,
-        PreModels._copy_declarations(pre.constraints),
+        PreModels.copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         def,
@@ -436,7 +439,7 @@ function PreModels.PreModel(ocp::AbstractModel)
     pre.extensions = OrderedDict{Symbol,AbstractArgument}(pairs(ocp.extensions))
     pre.dynamics = copy(ocp.dynamics_declaration)
     pre.objective = ocp.objective
-    pre.constraints = PreModels._copy_declarations(ocp.constraint_declarations)
+    pre.constraints = PreModels.copy_declarations(ocp.constraint_declarations)
     pre.default_labels = copy(ocp.default_labels)
     pre.definition = ocp.definition
     # when it was inferred, it is inferred again after the next edit
@@ -722,8 +725,8 @@ has_mayer_cost(ocp::AbstractModel) = has_term(ocp.objective, MayerTerm)
 "Whether the cost has a Lagrange term."
 has_lagrange_cost(ocp::AbstractModel) = has_term(ocp.objective, LagrangeTerm)
 
-_term_or_throw(t, what) = t
-function _term_or_throw(::Nothing, what)
+term_or_throw(t, what) = t
+function term_or_throw(::Nothing, what)
     return throw(
         PreconditionError(
             "the cost has no $what term";
@@ -734,10 +737,10 @@ function _term_or_throw(::Nothing, what)
 end
 
 "The Mayer cost `g(x0, xf, v)`."
-mayer(ocp::AbstractModel) = _term_or_throw(find_term(ocp.objective, MayerTerm), "Mayer").g
+mayer(ocp::AbstractModel) = term_or_throw(find_term(ocp.objective, MayerTerm), "Mayer").g
 "The Lagrange integrand `f0(t, x, u, v)`."
 function lagrange(ocp::AbstractModel)
-    return _term_or_throw(find_term(ocp.objective, LagrangeTerm), "Lagrange").f0
+    return term_or_throw(find_term(ocp.objective, LagrangeTerm), "Lagrange").f0
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1011,19 +1014,19 @@ end
 struct _Value{D,C,F} <: Function
     f!::F
 end
-function _value(f!::F, d, ocp) where {F}
+function constraint_value(f!::F, d, ocp) where {F}
     return _Value{dimension(d),is_complex(ocp.state),F}(f!)
 end
 
 function (c::_Value{D,C})(args::Vararg{Any,N}) where {D,C,N}
-    T = float(promote_type(map(_number_type, args)...))
+    T = float(promote_type(map(number_type, args)...))
     val = Vector{C ? real(T) : T}(undef, D)
     c.f!(val, args...)
     return D == 1 ? val[1] : val
 end
-_number_type(::Nothing) = Bool
-_number_type(a::Number) = typeof(a)
-function _number_type(a)   # an abstract element type: that of the values
+number_type(::Nothing) = Bool
+number_type(a::Number) = typeof(a)
+function number_type(a)   # an abstract element type: that of the values
     T = eltype(a)
     return isconcretetype(T) ? T : mapreduce(typeof, promote_type, a; init=Bool)
 end
@@ -1048,7 +1051,7 @@ function constraint_function(
     kind::AbstractConstraintKind, d::AbstractConstraintDeclaration, ocp::AbstractModel
 )
     hasproperty(d, :f) || Constraints._missing_method(:constraint_function, kind)
-    return _value(d.f, d, ocp)
+    return constraint_value(d.f, d, ocp)
 end
 function constraint_function(kind::AbstractBoxKind, d::BoxDeclaration, ocp::AbstractModel)
     what = box_argument(kind)

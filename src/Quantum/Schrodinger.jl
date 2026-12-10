@@ -50,7 +50,7 @@ Basics.dimension(a::QuantumState) = prod(a.dims)
 Arguments.is_time_dependent(::QuantumState) = true
 Arguments.is_complex(::QuantumState) = true
 
-_entry(a::QuantumState, i::Integer) = string(a.name, Arguments._subscript(i))
+_entry(a::QuantumState, i::Integer) = string(a.name, Arguments.subscript(i))
 Basics.components(::QuantumState) = String[]
 function Basics.components(a::QuantumState{:state})
     e = a.entries
@@ -74,7 +74,7 @@ function component_index(a::QuantumState{:state}, nm::AbstractString)
     (isempty(digits) || length(digits) > 18) && return nothing
     k = 0
     for c in digits
-        d = findfirst(==(c), Arguments._SUBSCRIPTS)
+        d = findfirst(==(c), Arguments.SUBSCRIPTS)
         isnothing(d) && return nothing
         k = 10k + d - 1
     end

@@ -61,7 +61,7 @@ How agents behave on these repositories is described in
 - **It is extended by new types and methods**: constraint kinds, cost terms, dynamics forms,
   arguments, display hooks (developer guide). **Domain submodules** (`src/Quantum/`, and
   others to come) add a new kind of problem: state, model type, `@def` statements. They use
-  only the public API and a declared domain interface (being set up, see below).
+  only the public API and the domain interface (see "Adding a domain submodule" below).
 
 ---
 
@@ -89,6 +89,7 @@ Each is deliberate; do not "fix" it without asking.
 | `PERF3`, `PERF6` | JET runs as a separate CI job (`test/jet.jl`), not in the test suite | JET's versions follow Julia's minor versions, and the matrix includes Julia 1.10 |
 | `PERF5` | allocations are checked with `@allocated` after a warm-up, not `@ballocated` | deterministic, and no BenchmarkTools dependency |
 | type names | `quModel` (lowercase prefix) | consistency with quOC.jl |
+| `MOD5` | in a domain submodule, the names of an internal module of the core are qualified or listed, never brought by a bare `using ..M` | the guard test of the domain interface reads them from the source |
 
 ### Not yet aligned
 
@@ -98,8 +99,23 @@ mix a realignment into an unrelated change.
 - One folder per submodule (`MOD1`, `MOD2`), qualified sibling imports (`MOD5`, `MOD6`).
 - The dotted `using OptimalControlModels.Sub: …` of the tests and docs (`MOD4`).
 - The test file template and the `test/suite/` layout (`TST1`).
-- The declared interface of the domain submodules, and its guard test.
 - CI on the CTActions callers.
+
+---
+
+## Adding a domain submodule
+
+- Read the chapter "Adding a domain submodule" of the developer guide
+  (`docs/src-templates/developer.md`) and start from `test/domains/MatrixDomain.jl`.
+- Use the public API and the names of `OptimalControlModels.DOMAIN_INTERFACE` only (hooks:
+  add methods; helpers: call). From an internal module (`Syntax`, `Resolution`,
+  `Definitions`, `Abstract`), qualify the names (`using ..Resolution: Resolution`, then
+  `Resolution.resolve`) or list them (`using ..Resolution: resolve`), never a bare
+  `using ..Resolution` or an alias with `as`: the guard test (`test/test_meta.jl`) reads
+  these lines (a standing deviation of `MOD5`, above).
+- A change to the domain interface (a name added, renamed or removed) is a change of the
+  same pull request to `DOMAIN_INTERFACE`, to the domain submodules of the repository, to
+  `CHANGELOG.md` and to `BREAKING.md` (with the code to change).
 
 ---
 

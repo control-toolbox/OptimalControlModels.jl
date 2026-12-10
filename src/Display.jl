@@ -44,7 +44,7 @@ struct DisplayNames
 end
 
 _nm(a, default) = isnothing(a) ? default : name(a)
-_cs(a) = isnothing(a) ? String[] : collect(String, components(a))
+component_strings(a) = isnothing(a) ? String[] : collect(String, components(a))
 
 function _names(
     time, times, state, control, variable, extensions=nothing, formulas=Dict{Any,String}()
@@ -66,9 +66,9 @@ function _names(
     )
     comps = Dict{Symbol,Vector{String}}(
         (k => collect(String, components(a)) for (k, a) in ext)...,
-        :state => _cs(state),
-        :control => _cs(control),
-        :variable => _cs(variable),
+        :state => component_strings(state),
+        :control => component_strings(control),
+        :variable => component_strings(variable),
     )
     timed = Dict{Symbol,Bool}(
         (k => is_time_dependent(a) for (k, a) in ext)...,
@@ -172,20 +172,22 @@ shape_arguments(::AbstractShape, nm) = "…"
 shape_arguments(::PathShape, nm::DisplayNames) = path_arguments(nm)
 shape_arguments(::EndpointShape, nm::DisplayNames) = endpoint_arguments(nm)
 
-_fmt(x::Real) = isinf(x) ? (x > 0 ? "∞" : "-∞") : string(x)
-_fmt(x::AbstractFloat) = isinf(x) ? (x > 0 ? "∞" : "-∞") : string(Float64(x))
-_fmt(v::AbstractVector) = length(v) == 1 ? _fmt(v[1]) : "[" * join(_fmt.(v), ", ") * "]"
+number_text(x::Real) = isinf(x) ? (x > 0 ? "∞" : "-∞") : string(x)
+number_text(x::AbstractFloat) = isinf(x) ? (x > 0 ? "∞" : "-∞") : string(Float64(x))
+function number_text(v::AbstractVector)
+    return length(v) == 1 ? number_text(v[1]) : "[" * join(number_text.(v), ", ") * "]"
+end
 
-function _bounds_text(lb, ub, expr)
-    lb == ub && return "$expr = $(_fmt(lb))"
-    lo = all(isinf, lb) ? "" : "$(_fmt(lb)) ≤ "
-    hi = all(isinf, ub) ? "" : " ≤ $(_fmt(ub))"
+function bounds_text(lb, ub, expr)
+    lb == ub && return "$expr = $(number_text(lb))"
+    lo = all(isinf, lb) ? "" : "$(number_text(lb)) ≤ "
+    hi = all(isinf, ub) ? "" : " ≤ $(number_text(ub))"
     return lo * expr * hi
 end
 
-_count(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
+count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
 
-_rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
+rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
 
 _labels(ls) = join(":" .* string.(ls), ", ")
 
@@ -219,16 +221,16 @@ function show_math(io::IO, kind::AbstractBoxKind, block::BoxBlock, nm::DisplayNa
     for (i, labs) in rws
         c = idx[i]
         # without the names of the problem: the default component names (spec § Names)
-        cn = c ≤ length(comps) ? comps[c] : string(base, Arguments._subscript(c))
+        cn = c ≤ length(comps) ? comps[c] : string(base, Arguments.subscript(c))
         expr = timed ? "$cn($t)" : cn
-        print(io, "\n      ", rpad(labs, w), "  ", _bounds_text(lb[i:i], ub[i:i], expr))
+        print(io, "\n      ", rpad(labs, w), "  ", bounds_text(lb[i:i], ub[i:i], expr))
     end
     return nothing
 end
 
-_function_name(::PathConstraint) = "c"
-_function_name(::BoundaryConstraint) = "b"
-_function_name(k::AbstractNonlinearKind) = string(kind_symbol(k))
+function_name(::PathConstraint) = "c"
+function_name(::BoundaryConstraint) = "b"
+function_name(k::AbstractNonlinearKind) = string(kind_symbol(k))
 
 function show_math(
     io::IO, kind::AbstractNonlinearKind, block::NonlinearBlock, nm::DisplayNames
@@ -248,12 +250,12 @@ function show_math(
         expr = if haskey(nm.formulas, (:constraint, l))
             nm.formulas[(:constraint, l)]
         elseif dimension(block) == 1
-            "$(_function_name(kind))($args)"
+            "$(function_name(kind))($args)"
         else
-            "$(_function_name(kind))($args)[$rr]"
+            "$(function_name(kind))($args)[$rr]"
         end
         print(
-            io, "\n      ", rpad(":" * string(l), w), "  ", _bounds_text(lb[r], ub[r], expr)
+            io, "\n      ", rpad(":" * string(l), w), "  ", bounds_text(lb[r], ub[r], expr)
         )
     end
     return nothing
@@ -264,15 +266,15 @@ end
 # ---------------------------------------------------------------------------------------
 
 const _SUPERSCRIPTS = ('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
-_superscript(k::Integer) = join(_SUPERSCRIPTS[d + 1] for d in reverse(digits(k)))
+superscript(k::Integer) = join(_SUPERSCRIPTS[d + 1] for d in reverse(digits(k)))
 
 # whether the components have names to show: not the case of a scalar named as its argument
 _has_own_names(a) = !(dimension(a) == 1 && components(a)[1] == name(a))
 
-function _argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
+function argument_line(io, label, a::Union{Nothing,AbstractArgument}, timed, t)
     isnothing(a) && return nothing
     n = dimension(a)
-    space = n == 1 ? "R" : "R" * _superscript(n)
+    space = n == 1 ? "R" : "R" * superscript(n)
     print(
         io,
         "\n  ",
@@ -288,12 +290,12 @@ end
 
 function _extension_lines(io, extensions, t)
     for (k, a) in pairs(extensions)
-        _argument_line(io, string(k), a, is_time_dependent(a), t)
+        argument_line(io, string(k), a, is_time_dependent(a), t)
     end
     return nothing
 end
 
-_time_text(p::FixedTime, v) = _fmt(p.value)
+_time_text(p::FixedTime, v) = number_text(p.value)
 function _time_text(p::FreeTime, v)
     return if isnothing(v) || p.index > dimension(v)
         "free (index $(p.index))"
@@ -369,12 +371,12 @@ type.
 declaration_text(d) = string(nameof(typeof(d)))
 function declaration_text(d::BoxDeclaration)
     what = isnothing(d.rg) ? "all components" : "components $(d.rg)"
-    return what * ", " * _bounds_text(d.lb, d.ub, "·")
+    return what * ", " * bounds_text(d.lb, d.ub, "·")
 end
-declaration_text(d::NonlinearDeclaration) = "nonlinear, " * _bounds_text(d.lb, d.ub, "·")
+declaration_text(d::NonlinearDeclaration) = "nonlinear, " * bounds_text(d.lb, d.ub, "·")
 
 _declaration_text(d, formula) = declaration_text(d)
-_declaration_text(d::NonlinearDeclaration, f::String) = _bounds_text(d.lb, d.ub, f)
+_declaration_text(d::NonlinearDeclaration, f::String) = bounds_text(d.lb, d.ub, f)
 
 _criterion_text(o) = criterion(o) === :min ? "minimise" : "maximise"
 
@@ -402,7 +404,7 @@ function dynamics_text(d::PartialDynamics, nm::DisplayNames, n)
         return _dynamics_formulas(d, nm, n)
     s = dynamics_text(FullDynamics(nothing), nm, n)
     rs = sort(first.(d.parts); by=first)
-    s *= ", given on rows " * join(map(_rows_text, rs), ", ")
+    s *= ", given on rows " * join(map(rows_text, rs), ", ")
     missing_rows = setdiff(1:n, (i for r in rs for i in r))
     isempty(missing_rows) || (s *= "; rows " * join(missing_rows, ", ") * " missing")
     return s
@@ -413,7 +415,7 @@ function _dynamics_formulas(d::PartialDynamics, nm::DisplayNames, n)
     x, t = argument_name(nm, :state), argument_name(nm, :time)
     comps = component_names(nm, :state)
     lines = map(sort(d.parts; by=p -> first(first(p)))) do (r, _)
-        left = length(r) == 1 && r[1] ≤ length(comps) ? comps[r[1]] : "$x[$(_rows_text(r))]"
+        left = length(r) == 1 && r[1] ≤ length(comps) ? comps[r[1]] : "$x[$(rows_text(r))]"
         f = get(() -> "f($(path_arguments(nm)))", nm.formulas, (:dynamics, r))
         return "d$left/d$t = $f"
     end
@@ -489,9 +491,9 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::AbstractModel)
         ")",
     )
     _times_line(io, ocp.times, ocp.time, ocp.variable)
-    _argument_line(io, "state", ocp.state, true, t)
-    _argument_line(io, "control", ocp.control, true, t)
-    _argument_line(io, "variable", ocp.variable, false, t)
+    argument_line(io, "state", ocp.state, true, t)
+    argument_line(io, "control", ocp.control, true, t)
+    argument_line(io, "variable", ocp.variable, false, t)
     _extension_lines(io, ocp.extensions, t)
     _state_lines(io, ocp, nm)
     _objective_line(io, ocp.objective, nm)
@@ -499,7 +501,7 @@ function Base.show(io::IO, ::MIME"text/plain", ocp::AbstractModel)
     if !isempty(ocp.constraints)
         print(io, "\n  constraints")
         for (k, blk) in pairs(ocp.constraints)
-            print(io, "\n    ", k, " (", _count(dimension(blk), "row"), ")")
+            print(io, "\n    ", k, " (", count_text(dimension(blk), "row"), ")")
             show_math(io, block_kind(blk), blk, nm)
         end
     end
@@ -518,7 +520,7 @@ function Base.show(io::IO, ocp::AbstractModel)
         ", q = ",
         variable_dimension(ocp),
         ", ",
-        _count(length(ocp.constraint_declarations), "constraint"),
+        count_text(length(ocp.constraint_declarations), "constraint"),
         ")",
     )
     return nothing
@@ -529,9 +531,9 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
     t = argument_name(nm, :time)
     print(io, "Pre-model of an optimal control problem (", _td(time_dependence(pre)), ")")
     _times_line(io, pre.times, pre.time, pre.variable)
-    _argument_line(io, "state", pre.state, true, t)
-    _argument_line(io, "control", pre.control, true, t)
-    _argument_line(io, "variable", pre.variable, false, t)
+    argument_line(io, "state", pre.state, true, t)
+    argument_line(io, "control", pre.control, true, t)
+    argument_line(io, "variable", pre.variable, false, t)
     _extension_lines(io, pre.extensions, t)
     _state_lines(io, pre, nm)
     _objective_line(io, pre.objective, nm)
@@ -568,7 +570,12 @@ end
 function Base.show(io::IO, ::MIME"text/plain", b::AbstractConstraintBlock)
     k = block_kind(b)
     print(
-        io, "Constraints of kind :", kind_symbol(k), " (", _count(dimension(b), "row"), ")"
+        io,
+        "Constraints of kind :",
+        kind_symbol(k),
+        " (",
+        count_text(dimension(b), "row"),
+        ")",
     )
     show_math(io, k, b, default_names())
     return nothing
@@ -580,7 +587,7 @@ function Base.show(io::IO, b::AbstractConstraintBlock)
         "(:",
         kind_symbol(block_kind(b)),
         ", ",
-        _count(dimension(b), "row"),
+        count_text(dimension(b), "row"),
         ")",
     )
     return nothing
@@ -605,7 +612,7 @@ end
 Base.show(io::IO, a::TimeArgument) = print(io, "TimeArgument(", name(a), ")")
 function Base.show(io::IO, a::AbstractArgument)
     n = dimension(a)
-    print(io, nameof(typeof(a)), "(", name(a), " ∈ R", n == 1 ? "" : _superscript(n))
+    print(io, nameof(typeof(a)), "(", name(a), " ∈ R", n == 1 ? "" : superscript(n))
     _has_own_names(a) && print(io, ", components ", join(components(a), ", "))
     print(io, ")")
     return nothing
@@ -634,13 +641,13 @@ Base.show(io::IO, term::Union{MayerTerm,LagrangeTerm}) = print(io, nameof(typeof
 
 Base.show(io::IO, ::FullDynamics) = print(io, "FullDynamics")
 function Base.show(io::IO, d::PartialDynamics)
-    print(io, "PartialDynamics(rows ", join(map(_rows_text ∘ first, d.parts), ", "), ")")
+    print(io, "PartialDynamics(rows ", join(map(rows_text ∘ first, d.parts), ", "), ")")
     return nothing
 end
 
 function Base.show(io::IO, s::Stacked)
-    print(io, "Stacked(", _count(length(s.fs), "function"))
-    isempty(s.ranges) || print(io, ", rows ", join(map(_rows_text, s.ranges), ", "))
+    print(io, "Stacked(", count_text(length(s.fs), "function"))
+    isempty(s.ranges) || print(io, ", rows ", join(map(rows_text, s.ranges), ", "))
     print(io, ")")
     return nothing
 end
@@ -648,14 +655,14 @@ end
 # subtypes of `Function`, whose `text/plain` display has a method of its own
 const _ConstraintFunction = Union{Models._Value,Models._Components}
 function Base.show(io::IO, ::Models._Value{D}) where {D}
-    print(io, "constraint function (", _count(D, "row"), ")")
+    print(io, "constraint function (", count_text(D, "row"), ")")
     return nothing
 end
 function Base.show(io::IO, c::Models._Components)
     print(
         io,
         "constraint function (components ",
-        _rows_text(c.indices),
+        rows_text(c.indices),
         " of argument ",
         c.position,
         ")",
@@ -665,7 +672,7 @@ end
 Base.show(io::IO, ::MIME"text/plain", c::_ConstraintFunction) = show(io, c)
 
 function Base.show(io::IO, pre::PreModel)
-    print(io, "PreModel(", _count(length(pre.constraints), "constraint"), ")")
+    print(io, "PreModel(", count_text(length(pre.constraints), "constraint"), ")")
     return nothing
 end
 

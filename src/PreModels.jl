@@ -223,7 +223,7 @@ end
 # Helpers
 # ---------------------------------------------------------------------------------------
 
-function _check_once(pre::PreModel, what::Symbol, replace::Bool, setter::String)
+function check_once(pre::PreModel, what::Symbol, replace::Bool, setter::String)
     if is_declared(pre, what) && !replace
         throw(
             PreconditionError(
@@ -249,7 +249,7 @@ function _require(pre::PreModel, what::Symbol, setter::String, why::String)
     return nothing
 end
 
-function _check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, setter::String)
+function check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, setter::String)
     # duplicates inside the new declaration
     issues = check_names([nm => string(what) for nm in new])
     isempty(issues) || throw(
@@ -311,7 +311,7 @@ function _check_callback(@nospecialize(f), what::String, setter::String)
     return nothing
 end
 
-function _check_name(nm::String, what::String, setter::String)
+function check_name(nm::String, what::String, setter::String)
     isempty(nm) && throw(
         IncorrectArgument(
             "empty name for the $what";
@@ -323,10 +323,10 @@ function _check_name(nm::String, what::String, setter::String)
 end
 
 function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
-    _check_once(pre, what, replace, setter)
+    check_once(pre, what, replace, setter)
     _check_dimension(n, string(what), setter)
     nm = string(nm)
-    _check_name(nm, string(what), setter)
+    check_name(nm, string(what), setter)
     isnothing(comps) ||
         comps isa Union{AbstractVector,Tuple} ||
         throw(
@@ -338,7 +338,7 @@ function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
         )
     comps = isnothing(comps) ? default_components(nm, n) : string.(collect(comps))
     for c in comps
-        _check_name(c, "component of the $what", setter)
+        check_name(c, "component of the $what", setter)
     end
     length(comps) == n || throw(
         IncorrectArgument(
@@ -348,7 +348,7 @@ function _argument(T, pre, what::Symbol, n, nm, comps, replace, setter)
         ),
     )
     a = T(nm, comps)
-    _check_new_names(pre, argument_names(a), what, setter)
+    check_new_names(pre, argument_names(a), what, setter)
     setfield!(pre, what, a)
     return nothing
 end
@@ -402,14 +402,14 @@ function argument!(pre::PreModel, key::Symbol, a::AbstractArgument; replace::Boo
             context=setter,
         ),
     )
-    _check_once(pre, key, replace, setter)
+    check_once(pre, key, replace, setter)
     _check_dimension(dimension(a), string(key), setter)
-    _check_new_names(pre, argument_names(a), key, setter)
+    check_new_names(pre, argument_names(a), key, setter)
     pre.extensions[key] = a
     return nothing
 end
 
-function _check_declared(pre::PreModel, what::Symbol, setter::String)
+function check_declared(pre::PreModel, what::Symbol, setter::String)
     is_declared(pre, what) || throw(
         PreconditionError(
             "$what is not declared"; suggestion="nothing to remove", context=setter
@@ -441,7 +441,7 @@ function remove_argument!(pre::PreModel, key::Symbol)
             context=setter,
         ),
     )
-    _check_declared(pre, key, setter)
+    check_declared(pre, key, setter)
     delete!(pre.extensions, key)
     return nothing
 end
@@ -453,7 +453,7 @@ Remove the control: the problem becomes control-free. What refers to it (box con
 on the control, callbacks) is checked again by `build` and `validate`.
 """
 function remove_control!(pre::PreModel)
-    _check_declared(pre, :control, "remove_control!")
+    check_declared(pre, :control, "remove_control!")
     pre.control = nothing
     return nothing
 end
@@ -465,7 +465,7 @@ Remove the variable. What refers to it (free times, box constraints on the varia
 checked again by `build` and `validate`.
 """
 function remove_variable!(pre::PreModel)
-    _check_declared(pre, :variable, "remove_variable!")
+    check_declared(pre, :variable, "remove_variable!")
     pre.variable = nothing
     return nothing
 end
@@ -502,7 +502,7 @@ end
 # Declarations are copied (bounds vectors included) when a pre-model is copied, and when a
 # model is built or reopened, so that they share no mutable state (`copy` of a declaration
 # has a generic method, field by field).
-function _copy_declarations(ds::OrderedDict{Symbol,Any})
+function copy_declarations(ds::OrderedDict{Symbol,Any})
     new = OrderedDict{Symbol,Any}()
     for k in keys(ds)
         _store!(new, k, copy(ds[k]))
@@ -533,7 +533,7 @@ function Base.copy(pre::PreModel)
         copy(pre.extensions),
         isnothing(d) ? nothing : copy(d),
         pre.objective,
-        _copy_declarations(pre.constraints),
+        copy_declarations(pre.constraints),
         copy(pre.default_labels),
         pre.time_dependence,
         pre.definition,
@@ -666,7 +666,7 @@ function time!(
     replace::Bool=false,
 )
     setter = "time!"
-    _check_once(pre, :time, replace, setter)
+    check_once(pre, :time, replace, setter)
     p0 = _time_point(pre, "t0", t0, ind0, "0", setter)
     pf = _time_point(pre, "tf", tf, indf, "f", setter)
     # fixed times of one problem share one floating-point type
@@ -692,8 +692,8 @@ function time!(
         )
     end
     tn = string(time_name)
-    _check_name(tn, "time", setter)
-    _check_new_names(pre, [tn], :time, setter)
+    check_name(tn, "time", setter)
+    check_new_names(pre, [tn], :time, setter)
     reg = pre.times
     # the interior points kept are checked against the new initial and final times, as
     # time_point! checks a new point
@@ -749,7 +749,7 @@ function time_point!(
     _require(pre, :time, setter, "interior points come after the initial and final times")
     reg = pre.times::TimeRegistry
     nm = string(name)
-    _check_name(nm, "time point", setter)
+    check_name(nm, "time point", setter)
     nm in (Times.name(initial_point(reg)), Times.name(final_point(reg))) && throw(
         IncorrectArgument(
             "\"$nm\" is the name of the initial or final time";
@@ -834,7 +834,7 @@ $(TYPEDSIGNATURES)
 Declare the full dynamics: `f!(dx, t, x, u, v)` writes ``f(t, x, u, v)`` into `dx`.
 """
 function dynamics!(pre::PreModel, f!; replace::Bool=false)
-    _check_once(pre, :dynamics, replace, "dynamics!")
+    check_once(pre, :dynamics, replace, "dynamics!")
     _check_callback(f!, "the dynamics", "dynamics!")
     check_dynamics(pre.state, nothing, "dynamics!")
     pre.dynamics = FullDynamics(f!)
@@ -863,7 +863,7 @@ Declare the dynamics in a form given as an `AbstractDynamics` (a form of an exte
 or `FullDynamics(f!)`).
 """
 function dynamics!(pre::PreModel, d::AbstractDynamics; replace::Bool=false)
-    _check_once(pre, :dynamics, replace, "dynamics!")
+    check_once(pre, :dynamics, replace, "dynamics!")
     check_dynamics(pre.state, d, "dynamics!")
     pre.dynamics = copy(d)   # the caller's object is not shared
     return nothing
@@ -974,7 +974,7 @@ function objective!(
     others...,
 )
     setter = "objective!"
-    _check_once(pre, :objective, replace, setter)
+    check_once(pre, :objective, replace, setter)
     criterion = _criterion(criterion, setter)
     suggestion = cost_suggestion(pre.state)
     for k in keys(others)
@@ -1026,7 +1026,7 @@ function objective!(
     replace::Bool=false,
 )
     setter = "objective!"
-    _check_once(pre, :objective, replace, setter)
+    check_once(pre, :objective, replace, setter)
     criterion = _criterion(criterion, setter)
     ts = (term, terms...)
     tn = [Base.typename(typeof(x)).wrapper for x in ts]
@@ -1050,7 +1050,7 @@ syntax: it is then inferred. A statement that contains the time makes the proble
 non-autonomous, whatever is declared.
 """
 function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
-    _check_once(pre, :time_dependence, replace, "time_dependence!")
+    check_once(pre, :time_dependence, replace, "time_dependence!")
     pre.time_dependence = autonomous ? Autonomous() : NonAutonomous()
     return nothing
 end
@@ -1062,7 +1062,7 @@ Store an abstract definition of the problem. An `Expr` is copied and wrapped in 
 `ExpressionDefinition`.
 """
 function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
-    _check_once(pre, :definition, replace, "definition!")
+    check_once(pre, :definition, replace, "definition!")
     pre.definition = d
     return nothing
 end

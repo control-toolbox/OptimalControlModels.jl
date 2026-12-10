@@ -18,16 +18,16 @@ using ..Editing
 using ..Syntax
 using ..Syntax: statement_text, text
 using ..Resolution
-using ..Resolution: _fail, _instant, _means, _time_name
+using ..Resolution: fail_resolution, _instant, meaning_of, time_variable_name
 using ..Definitions:
     StatementDefinition,
     record!,
     record_times!,
     statement_times,
     time_names,
-    _symbols!,
+    symbols!,
     _time_names!,
-    _records
+    statement_records
 
 export @def, @update, @update!
 
@@ -394,7 +394,8 @@ end
 function _names_of_times(pre::PreModel, stmts)
     out = Set{Symbol}()
     k = findlast(s -> s.role === :time, stmts)      # the last one holds
-    isnothing(k) && return time_names(_records(current_definition(pre.definition, pre)))
+    isnothing(k) &&
+        return time_names(statement_records(current_definition(pre.definition, pre)))
     foreach(p -> _time_names!(out, p.expr), stmts[k].parts)
     return out
 end
@@ -420,7 +421,7 @@ function _check_aliases!(failures, stmts, pre::PreModel)
         s.role === :alias || continue
         if no_dynamics && _is_state(tab, Syntax.undotted(s.name))
             reason = "`=` defines an alias, and the dynamics is an equation"
-            suggestion = "write `$(s.name)($(_time_name(tab))) == …`"
+            suggestion = "write `$(s.name)($(time_variable_name(tab))) == …`"
             push!(failures, Failure(s, ResolutionFailure(reason, suggestion)))
             continue
         end
@@ -437,7 +438,7 @@ end
 "What a name is, in a message."
 described(::Val{what}, i) where {what} = i == 0 ? "the $what" : "a component of the $what"
 
-_is_state(tab::NameTable, n) = _means(tab, n) == (:state, 0)
+_is_state(tab::NameTable, n) = meaning_of(tab, n) == (:state, 0)
 
 function _apply!(declared, pre::PreModel, s::Statement, tab::NameTable)
     d = apply_statement!(Val(s.role), pre, s, tab)
@@ -471,7 +472,7 @@ function apply_statement! end
 for (role, setter) in ((:variable, :variable!), (:state, :state!), (:control, :control!))
     @eval function apply_statement!(::Val{$(QuoteNode(role))}, pre, s::Statement, tab)
         n = constant(resolve(tab, s.parts[1]), "the dimension")
-        n isa Integer || _fail(
+        n isa Integer || fail_resolution(
             "the dimension `$(text(s.parts[1].expr))` is `$(repr(n))`, not an integer"
         )
         comps = isempty(s.components) ? nothing : string.(s.components)
@@ -488,10 +489,10 @@ function apply_statement!(::Val{:time}, pre::PreModel, s::Statement, tab::NameTa
 end
 
 function apply_statement!(::Val{:remove}, pre::PreModel, s::Statement, tab::NameTable)
-    what, i = _means(tab, s.name)
+    what, i = meaning_of(tab, s.name)
     label = s.name in constraint_labels(pre)
     if label && what !== :none
-        _fail(
+        fail_resolution(
             "`$(s.name)` is both a label and a name of the $what";
             suggestion="use remove_constraint!, or the function that removes the $what",
         )
@@ -511,7 +512,7 @@ end
 
 "Remove what the name `n` is, `(what, i)`; by default, it cannot be."
 function remove_name!(@nospecialize(what::Val), pre::PreModel, n::Symbol, i::Int)
-    return _fail(
+    return fail_resolution(
         "`$n` cannot be removed";
         suggestion="$(removable(pre.state)) can; the others are replaced",
     )
@@ -524,12 +525,13 @@ removable(state) = "constraints, the control and the variable"
 
 _is_timed(r::Resolved) = :time in r.uses
 
-_formula(r::Resolved) = r.captured.expr
+resolved_formula(r::Resolved) = r.captured.expr
 
 function _no_endpoint(r::Resolved, what)
     isdisjoint(r.uses, (:initial, :final)) ||
-        _fail("$what cannot contain the state at the initial or final time")
-    :interior in r.uses && _fail("$what cannot contain the state at an interior time")
+        fail_resolution("$what cannot contain the state at the initial or final time")
+    :interior in r.uses &&
+        fail_resolution("$what cannot contain the state at an interior time")
     return nothing
 end
 
@@ -546,12 +548,12 @@ function equation!(@nospecialize(state), pre::PreModel, s::Statement, tab::NameT
     d = s.derivative
     # `q̇(0) == 0`: a dotted name that is one of the problem is not a derivative
     if !isnothing(d) && !(d.dotted && !isnothing(lookup(tab, s.parts[1].sites[1].name)))
-        outside = _is_outside(tab, d.target)
+        outside = is_outside(tab, d.target)
         ref = outside ? nothing : reference(tab, resolve(tab, d.target))
         if !isnothing(ref) && ref.what === :state
             return _dynamics!(pre, s, tab, ref)
         elseif !d.dotted || !isnothing(ref) || outside
-            _fail(
+            fail_resolution(
                 "the left-hand side is not the derivative of the state, or of some of its components, at the current time";
                 suggestion="write `∂(x)(t) == …`, with the names of the state and of the time",
             )
@@ -562,19 +564,19 @@ function equation!(@nospecialize(state), pre::PreModel, s::Statement, tab::NameT
         isnothing(lookup(tab, d.target.sites[1].name)) &&
         _is_now(tab, d)
         x = d.target.sites[1].name
-        _fail("`$x` is not the state, nor one of its components")
+        fail_resolution("`$x` is not the state, nor one of its components")
     end
-    _check_derivatives(tab, s.parts[1], s.parts[2])
+    check_derivatives(tab, s.parts[1], s.parts[2])
     left, right = resolve(tab, s.parts[1]), resolve(tab, s.parts[2])
-    e, b = _sides(tab, left, right, "==")
-    v = _bound(b, "the value")
-    return _constraint!(pre, s, tab, e, v, v)
+    e, b = split_sides(tab, left, right, "==")
+    v = resolved_bound(b, "the value")
+    return statement_constraint!(pre, s, tab, e, v, v)
 end
 
 # `ẋ(t)` with `t` a variable outside the block
-function _is_outside(tab::NameTable, c::Captured)
+function is_outside(tab::NameTable, c::Captured)
     return any(c.sites) do s
-        what, _ = _means(tab, s.name)
+        what, _ = meaning_of(tab, s.name)
         return what === :state &&
                s.kind in (:call, :member) &&
                _instant(tab, c, s) === :outside
@@ -582,8 +584,8 @@ function _is_outside(tab::NameTable, c::Captured)
 end
 
 # derivatives written in a way that is not that of the syntax
-function _check_derivatives(tab::NameTable, left, right)
-    t = _time_name(tab)
+function check_derivatives(tab::NameTable, left, right)
+    t = time_variable_name(tab)
     for (c, side) in ((left, :left), (right, :right))
         e = c.expr
         x = _derived_state(tab, c)
@@ -591,11 +593,13 @@ function _check_derivatives(tab::NameTable, left, right)
         # `ẋ(t)` for the state, `∂(q)(t)` for a component
         d = _is_state(tab, x) ? Unicode.normalize("$x\u0307") : "∂($x)"
         form = "$d($t) == …"
-        side === :right && _fail(
+        side === :right && fail_resolution(
             "the derivative `$(text(e))` is on the right";
             suggestion="write `$form`, with the derivative on the left",
         )
-        _fail("`$(text(e))` is not how the dynamics is written"; suggestion="write `$form`")
+        fail_resolution(
+            "`$(text(e))` is not how the dynamics is written"; suggestion="write `$form`"
+        )
     end
     return nothing
 end
@@ -611,14 +615,15 @@ function _derived_state(tab::NameTable, c)
         f.args[1]
     end
     x isa Symbol || return nothing
-    return _means(tab, x)[1] === :state ? x : nothing
+    return meaning_of(tab, x)[1] === :state ? x : nothing
 end
 
-_is_now(tab, d::Derivative) = _means(tab, d.target.sites[1].arg)[1] === :time
+_is_now(tab, d::Derivative) = meaning_of(tab, d.target.sites[1].arg)[1] === :time
 
 function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
-    isnothing(s.label) ||
-        _fail("the dynamics cannot have a label"; suggestion="remove `$(s.label)`")
+    isnothing(s.label) || fail_resolution(
+        "the dynamics cannot have a label"; suggestion="remove `$(s.label)`"
+    )
     r = resolve(tab, s.parts[2])
     _no_endpoint(r, "the dynamics")
     _check_length(r, tab, reference_length(ref), "the state, or its rows on the left,")
@@ -630,7 +635,7 @@ function _dynamics!(pre::PreModel, s::Statement, tab::NameTable, ref)
         dynamics!(pre, ref.rg, f!; replace=s.replace)
         item = (:dynamics, Dynamics._rows(ref.rg))
     end
-    return Declared(item, [:f => _formula(r)], r.uses, r.undefined)
+    return Declared(item, [:f => resolved_formula(r)], r.uses, r.undefined)
 end
 
 # the number of values, when the expression shows it
@@ -644,7 +649,7 @@ function _check_length(r, tab, n, what)
     m = _shown_length(r, tab)
     isnothing(m) ||
         m == n ||
-        _fail("`$(text(r.captured.expr))` has length $m, and $what length $n")
+        fail_resolution("`$(text(r.captured.expr))` has length $m, and $what length $n")
     return nothing
 end
 
@@ -655,29 +660,31 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     txt = statement_text(s.source)
     for c in factors
         r = resolve(tab, c)
-        r.uses ⊆ (:variable,) || _fail(
+        r.uses ⊆ (:variable,) || fail_resolution(
             "the factor `$(text(c.expr))` of an integral is not constant";
             suggestion="a factor contains constants and the variable only: move it inside the integral",
         )
     end
     for c in (mayer, lagrange)
-        isnothing(c) || !c.literal || _fail("the cost `$(text(c.expr))` is not a scalar")
+        isnothing(c) ||
+            !c.literal ||
+            fail_resolution("the cost `$(text(c.expr))` is not a scalar")
     end
     formulas = Pair{Symbol,Any}[]
     uses, undefined = Set{Symbol}(), Set{Symbol}()
     kw = Dict{Symbol,Any}()
     if !isnothing(mayer)
         r = resolve(tab, mayer)
-        :interior in r.uses && _fail(
+        :interior in r.uses && fail_resolution(
             "`$(text(mayer.expr))` contains the state at an interior time";
             suggestion="a cost contains the state at the initial and final times, or in an integral",
         )
-        isdisjoint(r.uses, (:time, :state, :control)) || _fail(
+        isdisjoint(r.uses, (:time, :state, :control)) || fail_resolution(
             "`$(text(mayer.expr))` depends on the current time, outside an integral";
             suggestion="write `∫(…)`, or the state at the initial or final time",
         )
         kw[:mayer] = endpoint_cost(tab.state, tab, r, txt)
-        push!(formulas, :mayer => _formula(r))
+        push!(formulas, :mayer => resolved_formula(r))
         union!(uses, r.uses)
         union!(undefined, r.undefined)
     end
@@ -686,7 +693,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
         _no_endpoint(r, "an integral")
         keyword, f0 = integral_cost(tab.state, tab, r, txt)
         kw[keyword] = f0
-        push!(formulas, keyword => _formula(r))
+        push!(formulas, keyword => resolved_formula(r))
         union!(uses, r.uses)
         union!(undefined, r.undefined)
     end
@@ -738,26 +745,26 @@ end
 # a wrong name is often the state: it comes before what the constraint depends on
 function _check_defined(rs::Resolved...; before="")
     for r in rs, n in r.undefined
-        _fail("$(before)`$n` is not defined"; suggestion="check the name `$n`")
+        fail_resolution("$(before)`$n` is not defined"; suggestion="check the name `$n`")
     end
     return nothing
 end
 
 function _time_only(tab::NameTable, txt, uses, e)
     on = :variable in uses ? "the time and on the variable" : "the time"
-    return _fail(
+    return fail_resolution(
         "`$txt` depends on $on only, not on the state nor on the control";
         suggestion=_hidden(tab, e),
     )
 end
 
 # the side with the problem, and the constant one
-function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
+function split_sides(tab::NameTable, a::Resolved, b::Resolved, op)
     if is_of_problem(a) && is_of_problem(b)
         _check_defined(a, b; before="both sides depend on the problem, and ")
         _check_timed(tab, a, b, op)
         x = _difference(tab, a, b, op)
-        _fail(
+        fail_resolution(
             "both sides depend on the problem";
             suggestion=isnothing(x) ? _MIXED : "write `$x`",
         )
@@ -765,7 +772,7 @@ function _sides(tab::NameTable, a::Resolved, b::Resolved, op)
     is_of_problem(a) && return a, b
     is_of_problem(b) && return b, a
     _check_defined(a, b; before="no name of the problem in this constraint, and ")
-    return _fail("no name of the problem in this constraint")
+    return fail_resolution("no name of the problem in this constraint")
 end
 const _MIXED = "a constraint cannot relate the current time to the initial or final time"
 
@@ -776,7 +783,7 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
         if !is_of_problem(e)
             none = "no name of the problem in `$(text(e.captured.expr))`"
             _check_defined(e; before="$none, and ")
-            _fail(none)
+            fail_resolution(none)
         end
         halves = ((lower, e), (e, upper))
         if is_of_problem(lower) || is_of_problem(upper)
@@ -791,7 +798,7 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
             is_of_problem(b) || continue
             x, y = side == "lower" ? (b, e) : (e, b)
             possible = all(h -> !isnothing(_difference(tab, h..., "≤")), halves)
-            _fail(
+            fail_resolution(
                 "the $side bound `$(text(b.captured.expr))` depends on the problem";
                 suggestion=if possible
                     "write two constraints, one of them `$(_difference(tab, x, y, "≤"))`"
@@ -800,28 +807,28 @@ function apply_statement!(::Val{:inequality}, pre::PreModel, s::Statement, tab::
                 end,
             )
         end
-        return _constraint!(
+        return statement_constraint!(
             pre,
             s,
             tab,
             e,
-            _bound(lower, "the lower bound"),
-            _bound(upper, "the upper bound"),
+            resolved_bound(lower, "the lower bound"),
+            resolved_bound(upper, "the upper bound"),
         )
     end
     a, b = rs
-    e, c = _sides(tab, a, b, "≤")
-    v = _bound(c, "the bound")
+    e, c = split_sides(tab, a, b, "≤")
+    v = resolved_bound(c, "the bound")
     return if e === a
-        _constraint!(pre, s, tab, e, nothing, v)
+        statement_constraint!(pre, s, tab, e, nothing, v)
     else
-        _constraint!(pre, s, tab, e, v, nothing)
+        statement_constraint!(pre, s, tab, e, v, nothing)
     end
 end
 
-function _bound(r::Resolved, what)
+function resolved_bound(r::Resolved, what)
     v = constant(r, what)
-    (v isa Real || (v isa AbstractVector && all(a -> a isa Real, v))) || _fail(
+    (v isa Real || (v isa AbstractVector && all(a -> a isa Real, v))) || fail_resolution(
         "$what `$(text(r.captured.expr))` is a `$(typeof(v))`, not a number nor a vector of numbers",
     )
     return v
@@ -829,13 +836,15 @@ end
 
 const BOXES = (:state, :control, :variable)
 
-function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, lb, ub)
+function statement_constraint!(
+    pre::PreModel, s::Statement, tab::NameTable, e::Resolved, lb, ub
+)
     ref = reference(tab, e)
     check_constraint(tab.state, s, e, ref)
     n = _shown_length(e, tab)
     for b in (lb, ub)
         (isnothing(n) || isnothing(b)) && continue
-        length(b) == n || _fail(
+        length(b) == n || fail_resolution(
             "`$(text(e.captured.expr))` has length $n, and a bound has length $(length(b))";
             suggestion="give one bound per component",
         )
@@ -845,7 +854,7 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
     kind, kw = if !isnothing(ref) && ref.what in BOXES
         ref.what, (; rg=ref.rg, lb, ub)
     elseif endpoint && (path || _is_timed(e))
-        _fail(
+        fail_resolution(
             "`$(text(e.captured.expr))` mixes the current time with the initial or final time";
             suggestion="write two constraints",
         )
@@ -855,8 +864,8 @@ function _constraint!(pre::PreModel, s::Statement, tab::NameTable, e::Resolved, 
         _check_defined(e)
         _time_only(tab, text(e.captured.expr), e.uses, e.captured.expr)
     end
-    label = _declare!(pre, s, kind, kw)
-    return Declared((:constraint, label), [:f => _formula(e)], e.uses, e.undefined)
+    label = declare_statement!(pre, s, kind, kw)
+    return Declared((:constraint, label), [:f => resolved_formula(e)], e.uses, e.undefined)
 end
 
 "Throws when the expression `e`, the reference `ref` or `nothing`, cannot be constrained by `s`."
@@ -883,15 +892,17 @@ end
 
 # a local name with the name of a state or of a control: `sum(q(t) for q in 1:2)`
 function _hidden(tab::NameTable, e)
-    for n in sort!(collect(_symbols!(Set{Symbol}(), e)))
-        _means(tab, n)[1] in (:state, :control) &&
+    for n in sort!(collect(symbols!(Set{Symbol}(), e)))
+        meaning_of(tab, n)[1] in (:state, :control) &&
             return "`$n` is a local name here, not the one of the problem: rename it"
     end
     return ""
 end
 
 # returns the label; not specialised on `kw`, which holds a function of its own for each statement
-function _declare!(pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple))
+function declare_statement!(
+    pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple)
+)
     s.replace && return _redeclare!(pre, s, kind, kw)
     return Constraints._constraint!(pre, kind, s.label, untyped(kw))
 end
@@ -900,7 +911,7 @@ function _redeclare!(
     pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple)
 )
     l = s.label
-    isnothing(l) && _fail(
+    isnothing(l) && fail_resolution(
         "the constraint to replace is given by its label";
         suggestion="write `…, label, replace`",
     )
