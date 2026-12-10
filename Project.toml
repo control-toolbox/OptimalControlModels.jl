@@ -1,6 +1,6 @@
 name = "OptimalControlModels"
 uuid = "52a8b12f-c57c-45e4-b824-48f740bed6d1"
-version = "0.1.0"
+version = "0.1.1-DEV"
 authors = ["Jean-Baptiste Caillau and contributors"]
 
 [deps]
