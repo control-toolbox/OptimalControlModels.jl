@@ -6,7 +6,8 @@ using OptimalControlModels.Quantum: InputCostTerm, LocalOperator
 using OptimalControlModels.Quantum: StateEntries, PointDeclaration
 
 using Random: Random
-# random draws from a fixed seed, so that a failure can be reproduced
+# random draws from a seed set again at the start of each testset, so that a failure can be
+# reproduced
 const RNG_QC = Random.MersenneTwister(3)
 random_state(n, k) = Matrix(qr(randn(RNG_QC, ComplexF64, n, n)).Q)[:, 1:k]
 random_state(n) = random_state(n, 1)[:, 1]
@@ -28,6 +29,7 @@ function transfer(; shape=:state)
 end
 
 @testset "functionals: values" begin
+    Random.seed!(RNG_QC, 3)
     Random.seed!(1)
     for (n, k) in ((4, 4), (6, 2), (5, 1))
         q, V = random_state(n, k), random_state(n, k)
@@ -81,6 +83,7 @@ end
 end
 
 @testset "functionals: checks, equality, display" begin
+    Random.seed!(RNG_QC, 3)
     bad(f) = quantum_error(f) isa IncorrectArgument
     @test bad(() -> GateInfidelity(2CNOT)) && bad(() -> TransferInfidelity([1.0, 1.0]))
     @test bad(() -> GateInfidelity(CNOT; phase=:none)) && bad(() -> GateInfidelity("CNOT"))
@@ -114,6 +117,7 @@ end
 end
 
 @testset "costs" begin
+    Random.seed!(RNG_QC, 3)
     # functionals by value, functions by identity
     function gate(F; kw...)
         pre = two_spins()
@@ -173,6 +177,7 @@ end
 end
 
 @testset ":input and :static" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     c! = (c, t, u, v) -> (c[1]=u^2; c[2]=t + v[1]; nothing)
     constraint!(pre, :input; f=c!, lb=[0, -1], ub=[1, 5], codim_f=2, label=:c)
@@ -216,6 +221,7 @@ end
 end
 
 @testset ":point" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     time_point!(pre, "τ"; ind=2)
     time_point!(pre, "s"; t=0.5)
@@ -276,6 +282,7 @@ end
 end
 
 @testset "strict target" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     time_point!(pre, "s"; t=0.5)
     φ = basis_state([3, 2], (2, 0)) * cis(0.3)
@@ -361,6 +368,7 @@ end
 end
 
 @testset "extension arguments, real state, consumers" begin
+    Random.seed!(RNG_QC, 3)
     # they come last
     pre = transfer()
     argument!(pre, :parameter, LambdaArgument("λ", ["λ"]))
@@ -431,6 +439,7 @@ end
 end
 
 @testset "time dependence and display" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     time_point!(pre, "s"; t=0.5)
     constraint!(pre, :input; f=(c, t, u, v) -> (c[1]=u; nothing), ub=1, label=:c)
@@ -442,8 +451,8 @@ end
     constraint!(pre, :point; equals=[0, 1], rg=1:2, label=:target)
     s = sprint(show, MIME"text/plain"(), build(pre))
     for text in (
-        "minimise ∫ ℓ(t, u(t), v) dt",
-        ":c  c(t, u(t), v) ≤ 1.0",
+        "minimise ∫ ℓ(u(t), v) dt",
+        ":c  c(u(t), v) ≤ 1.0",
         ":h  h(v) ≤ 1.0",
         "d(ψ(tf), v) ≤ 1.0",
         "transfer infidelity of ψ(s) ≤ 1.0",
@@ -468,6 +477,7 @@ end
 end
 
 @testset "costs, for both types of models" begin
+    Random.seed!(RNG_QC, 3)
     ocp = @def begin
         t ∈ [0, 1], time
         x ∈ R, state
@@ -498,6 +508,7 @@ end
 end
 
 @testset "equal operators have equal hashes" begin
+    Random.seed!(RNG_QC, 3)
     table(W) =
         OCM.Quantum.QuantumSetters.OperatorTable(OCM.OrderedDict{Symbol,Any}(:W => W))
     a, b = table([0.0 1; 1 0]), table([-0.0 1; 1 0])
@@ -507,6 +518,7 @@ end
 end
 
 @testset "the identity as a target" begin
+    Random.seed!(RNG_QC, 3)
     U = ComplexF64[0.6 0.8im; 0.8im 0.6]
     E = Matrix(LinearAlgebra.I, 2, 2)
     for phase in (:free, :fixed)
@@ -526,6 +538,7 @@ end
 end
 
 @testset "a target changed into a bound, and the reverse" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     constraint!(pre, :point; equals=0, rg=1, label=:c)
     d!(r, q, v) = (r[1]=abs2(q[1]); nothing)
@@ -542,6 +555,7 @@ end
 end
 
 @testset "a constraint at the initial time" begin
+    Random.seed!(RNG_QC, 3)
     pre = transfer()
     time_point!(pre, "start"; t=0.0)
     constraint!(pre, :point; equals=0, rg=1, time="start", label=:c)

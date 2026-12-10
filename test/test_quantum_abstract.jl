@@ -4,7 +4,7 @@ using OptimalControlModels
 using OptimalControlModels.Quantum
 using LinearAlgebra: LinearAlgebra, diagm, kron, norm
 using Test
-# the helpers of runtests.jl
+# the helpers of runtests.jl, which runs this file
 using Main: allocs, reasons
 const OCM = OptimalControlModels
 

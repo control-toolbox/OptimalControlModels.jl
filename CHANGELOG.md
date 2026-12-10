@@ -40,6 +40,18 @@ First release: the description of optimal control problems through a functional 
 - **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
 - `QuantumSyntax` no longer exports `expression`, which `Definitions` also has; the docstring of `quModel` says why its prefix is lowercase.
 
+### 🖥️ Display
+
+- **The functions of an autonomous problem are shown without the time**: `f(x(t), u(t))`, `∫ f⁰(x(t), u(t)) dt`, and, for a quantum model, `c(u(t), v)`. `DisplayNames` has the field `autonomous`, read with `is_autonomous(names)`; its constructor without it is kept and shows the time. A model type without `time_dependence` is shown with the time. A block shown on its own, out of its model, keeps the time.
+
+### 🧪 Tests
+
+- **Reproducible draws**: the random matrices of the quantum tests come from seeded generators, set again at the start of each testset.
+- **Testsets named by what they check**; the review they come from is in a comment.
+- **`@inferred` with the allocation checks** of the functions of the test problems, and **`JET.@test_opt`** in `test/jet.jl` on their dynamics, path constraints and costs.
+- **One `allocs` and one `reasons`**, in `runtests.jl`.
+- **A coefficient with twelve factors** checks that the product of the factors of a quantum coefficient stays inferred and allocation-free.
+
 ### 📚 Documentation
 
 - **Agent and contributor files**: `AGENTS.md` (ct-conventions v0.15.0 and ct-agents v0.5.0 pinned, read from git-ignored clones), `CONTRIBUTING.md` (including how to propose a domain submodule), `.markdownlint.json` and `_typos.toml`; `CLAUDE.md` reads `AGENTS.md`.

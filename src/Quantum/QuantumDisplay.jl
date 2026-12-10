@@ -53,7 +53,7 @@ Display.component_strings(::QuantumState) = String[]          # not used, and th
 
 function Display.shape_arguments(::InputShape, nm::DisplayNames)
     t = argument_name(nm, :time)
-    args = String[t]
+    args = is_autonomous(nm) ? String[] : String[t]      # as in path_arguments
     nm.has_control && push!(args, "$(argument_name(nm, :control))($t)")
     nm.has_variable && push!(args, argument_name(nm, :variable))
     append!(args, (timed ? "$e($t)" : e for (e, timed) in nm.extensions))

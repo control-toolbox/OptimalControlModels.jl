@@ -269,6 +269,12 @@ end
     # the names object
     nm = OCM.Display._names(ocp)
     @test nm isa DisplayNames
+    @test is_autonomous(nm)       # the constructor without the time dependence shows the time
+    @test !is_autonomous(
+        DisplayNames(
+            nm.names, nm.components, nm.extensions, nm.timed, true, true, nm.formulas
+        ),
+    )
     @test argument_name(nm, :state) == "x" && argument_name(nm, :time) == "t"
     @test argument_name(nm, :initial_time) == "t0" && argument_name(nm, :nope) == "nope"
     @test component_names(nm, :state) == ["r", "s"] &&
