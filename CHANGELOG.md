@@ -25,6 +25,13 @@ First release: the description of optimal control problems through a functional 
 - **Display** of pre-models and models in mathematical form.
 - **Extensions by new types and methods**: arguments, constraint kinds, cost terms, dynamics forms. `TestKit` checks them.
 
+### 🔧 Exceptions
+
+- **`NotImplemented`**, a new subtype of `OCMException` with the field `required_method`: thrown by the fallbacks of the extension interfaces (dynamics forms, objective terms, constraint kinds and declarations) when a method is missing, in place of an `IncorrectArgument`.
+- **`IncorrectArgument` has the fields `got` and `expected`** (keywords, empty by default), shown by `showerror` when set, and filled where the value received is known.
+- **Every `IncorrectArgument` and `PreconditionError` has a suggestion.**
+- **The error table of the specification** lists `NotImplemented` and the `DimensionMismatch` of the functions made from statements.
+
 ### 📚 Documentation
 
 - **Agent and contributor files**: `AGENTS.md` (ct-conventions v0.15.0 and ct-agents v0.5.0 pinned, read from git-ignored clones), `CONTRIBUTING.md` (including how to propose a domain submodule), `.markdownlint.json` and `_typos.toml`; `CLAUDE.md` reads `AGENTS.md`.

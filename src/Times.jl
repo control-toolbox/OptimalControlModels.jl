@@ -84,6 +84,9 @@ function time_value(p::FreeTime, v::AbstractVector)
     checkbounds(Bool, v, p.index) || throw(
         IncorrectArgument(
             "variable of length $(length(v)) given for time \"$(p.name)\" of index $(p.index)";
+            got="a variable of length $(length(v))",
+            expected="a variable of length at least $(p.index)",
+            suggestion="pass the whole variable",
             context="time_value",
         ),
     )
@@ -102,6 +105,9 @@ function _bad_index(p::FreeTime)
     return throw(
         IncorrectArgument(
             "scalar variable given for time \"$(p.name)\" of index $(p.index)";
+            got="a scalar variable",
+            expected="a vector of length at least $(p.index)",
+            suggestion="pass the whole variable, as a vector",
             context="time_value",
         ),
     )
@@ -129,18 +135,23 @@ struct TimeRegistry{P0<:AbstractTimePoint,PF<:AbstractTimePoint,I<:NamedTuple}
         (name(p0) == "t0" && name(pf) == "tf") || throw(
             IncorrectArgument(
                 "the initial and final time points are named \"t0\" and \"tf\"";
+                suggestion="name the initial and final time points \"t0\" and \"tf\"",
                 context="TimeRegistry",
             ),
         )
         for (k, p) in pairs(interior)
             p isa AbstractTimePoint || throw(
                 IncorrectArgument(
-                    "interior point :$k is not a time point"; context="TimeRegistry"
+                    "interior point :$k is not a time point";
+                    suggestion="give time points as interior points",
+                    context="TimeRegistry",
                 ),
             )
             Symbol(name(p)) === k || throw(
                 IncorrectArgument(
-                    "interior point :$k is named \"$(name(p))\""; context="TimeRegistry"
+                    "interior point :$k is named \"$(name(p))\"";
+                    suggestion="name the interior point after its key",
+                    context="TimeRegistry",
                 ),
             )
         end

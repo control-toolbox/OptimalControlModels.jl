@@ -170,7 +170,11 @@ function update(x, stmts::Vector{Statement})
     return throw(
         IncorrectArgument(
             "`@update` applies to a model, not to a $(nameof(typeof(x)))";
-            suggestion=x isa PreModel ? "use `@update!`" : "",
+            suggestion=if x isa PreModel
+                "use `@update!`"
+            else
+                "pass a model built with `@def` or `build`"
+            end,
             context="@update",
         ),
     )
@@ -191,7 +195,7 @@ function update!(x, stmts::Vector{Statement})
             suggestion=if x isa AbstractModel
                 "use `@update`, which returns a new model"
             else
-                ""
+                "pass a pre-model, for example `PreModel()`"
             end,
             context="@update!",
         ),
@@ -234,9 +238,9 @@ function _throw(failures)
     sort!(failures; by=f -> f.statement.line.line, alg=MergeSort)
     if length(failures) == 1
         (; statement, error) = only(failures)
-        if error isa Union{IncorrectArgument,PreconditionError}
+        if error isa Union{IncorrectArgument,PreconditionError,NotImplemented}
             context = string(error.context, ", in ", _where(statement))
-            throw(typeof(error)(error.reason, _suggestion(error), context))
+            throw(Basics.amend(error; suggestion=_suggestion(error), context))
         end
     end
     return throw(ParsingError(map(_issue, failures)))
@@ -247,7 +251,10 @@ function _attempt(f, failures, s::Statement)
         f()
     catch e
         e isa InterruptException && rethrow()
-        if !(e isa Union{ResolutionFailure,IncorrectArgument,PreconditionError})
+        if !(
+            e isa
+            Union{ResolutionFailure,IncorrectArgument,PreconditionError,NotImplemented}
+        )
             # a value that a setter does not take
             e = ResolutionFailure("not accepted: $(sprint(showerror, e))", "")
         end

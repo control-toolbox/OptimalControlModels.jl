@@ -335,8 +335,13 @@ function hermitian(
 )
     T = float(real(eltype(M)))
     A = Matrix{Complex{T}}(M)
-    all(isfinite, A) ||
-        throw(IncorrectArgument("$what has an entry that is not finite"; context))
+    all(isfinite, A) || throw(
+        IncorrectArgument(
+            "$what has an entry that is not finite";
+            suggestion="give finite entries",
+            context,
+        ),
+    )
     norm(A - A') ≤ 100 * eps(T) * scale ||
         throw(IncorrectArgument("$what is not Hermitian"; suggestion, context))
     return (A + A') / 2 .+ zero(Complex{T})      # no -0.0: equal matrices have the same hash
@@ -573,6 +578,9 @@ end
     return throw(
         IncorrectArgument(
             "the vector of the coefficients has length $m, and the Hamiltonian has $n terms";
+            got="length $m",
+            expected="length at least $n",
+            suggestion="give one coefficient per term of the Hamiltonian",
             context="hamiltonian_coefficients",
         ),
     )
@@ -685,6 +693,9 @@ function _check_sizes(dq, q, n)
     (size(q, 1) == n && size(dq) == size(q)) || throw(
         IncorrectArgument(
             "the state has size $(size(q)) and its derivative $(size(dq)), for a space of dimension $n";
+            got="size $(size(q)), derivative $(size(dq))",
+            expected="$n rows, the same size for both",
+            suggestion="give a state and a derivative of the dimension of the space",
             context="dynamics",
         ),
     )

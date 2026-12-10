@@ -48,6 +48,9 @@ function _check_same_size(q, V, context)
     size(q) == size(V) || throw(
         IncorrectArgument(
             "the state is $(_size_text(size(q))), and the target $(_size_text(size(V)))";
+            got=_size_text(size(V)),
+            expected=_size_text(size(q)),
+            suggestion="give a target of the size of the state",
             context,
         ),
     )
@@ -154,8 +157,13 @@ end
         context,
     ),
 )
-@noinline _wrong_dimension(what, n, context) =
-    throw(IncorrectArgument("the operator is $what, and the state has $n rows"; context))
+@noinline _wrong_dimension(what, n, context) = throw(
+    IncorrectArgument(
+        "the operator is $what, and the state has $n rows";
+        suggestion="give an operator of the dimension of the space",
+        context,
+    ),
+)
 
 # ---------------------------------------------------------------------------------------
 # Objects
@@ -169,7 +177,11 @@ function _target(V, context)
             context,
         ),
     )
-    isempty(V) && throw(IncorrectArgument("the target is empty"; context))
+    isempty(V) && throw(
+        IncorrectArgument(
+            "the target is empty"; suggestion="give a nonempty target", context
+        ),
+    )
     C = complex(float(eltype(V)))
     A = Array{C}(V) .+ zero(C)                 # no -0.0: equal targets have the same hash
     check_norms(A, "the target", context)
@@ -264,6 +276,8 @@ struct Expectation{O<:Union{Matrix{<:Complex},LocalOperator},T} <: AbstractFunct
         return throw(
             IncorrectArgument(
                 "the operator must be a matrix of numbers or a local operator, got a $(typeof(P))";
+                got="a $(typeof(P))",
+                suggestion="give a matrix of numbers or a local operator",
                 context="Expectation",
             ),
         )

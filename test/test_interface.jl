@@ -187,7 +187,7 @@ end
     catch e
         e
     end
-    @test e isa IncorrectArgument && occursin("Base.copy", e.suggestion)
+    @test e isa NotImplemented && occursin("Base.copy", e.required_method)
     # a model shares no declaration with what is read from it (scenario A of the review)
     pre = base_pre()
     constraint!(pre, :bare_test; lb=0, label=:b)
@@ -234,7 +234,9 @@ end
         catch e
             e
         end
-        @test e isa IncorrectArgument && occursin("no method $f", e.reason)
+        @test e isa NotImplemented &&
+            occursin("no method $f", e.reason) &&
+            startswith(e.required_method, string(f))
     end
     # requirements checked by core at build for every kind (the box below loses its control)
     pre = base_pre()
@@ -251,7 +253,7 @@ end
     constraint!(pre, :odd_test; f=c1!, lb=0, label=:o)
     ocp = build(pre)
     @test Constraints.block_kind(constraint_block(ocp, :bare_test)) == MinimalKinds.Bare()
-    @test_throws IncorrectArgument constraint_function(ocp, :b)   # declarations without f
+    @test_throws NotImplemented constraint_function(ocp, :b)   # declarations without f
     text = sprint(show, MIME"text/plain"(), ocp)
     @test occursin("bare_test (1 row)\n      bare 1", text)
     @test Display.term_text(MinimalKinds.MyTerm(), default_names()) == "my"

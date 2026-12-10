@@ -59,7 +59,8 @@ using .Display:
     component_names
 
 # User API
-export OCMException, IncorrectArgument, PreconditionError, InconsistentModel, ParsingError
+export OCMException,
+    IncorrectArgument, PreconditionError, NotImplemented, InconsistentModel, ParsingError
 export @def, @update, @update!
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree

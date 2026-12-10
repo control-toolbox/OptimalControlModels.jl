@@ -8,7 +8,12 @@ using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Compat: @compat
 
 export OCMException,
-    IncorrectArgument, PreconditionError, InconsistentModel, ParsingError, Issue
+    IncorrectArgument,
+    PreconditionError,
+    NotImplemented,
+    InconsistentModel,
+    ParsingError,
+    Issue
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
@@ -33,20 +38,29 @@ abstract type OCMException <: Exception end
 """
 $(TYPEDEF)
 
-A setter or a getter received an invalid value.
+A setter or a getter received an invalid value. `got` and `expected`, when set, say
+what was received and what was expected.
 
 $(TYPEDFIELDS)
 """
 struct IncorrectArgument <: OCMException
     "what is wrong"
     reason::String
+    "what was received (empty if not given)"
+    got::String
+    "what was expected (empty if not given)"
+    expected::String
     "how to fix it"
     suggestion::String
     "where it was detected"
     context::String
 end
-function IncorrectArgument(reason::AbstractString; suggestion="", context="")
-    return IncorrectArgument(string(reason), string(suggestion), string(context))
+function IncorrectArgument(
+    reason::AbstractString; got="", expected="", suggestion="", context=""
+)
+    return IncorrectArgument(
+        string(reason), string(got), string(expected), string(suggestion), string(context)
+    )
 end
 
 """
@@ -67,6 +81,33 @@ struct PreconditionError <: OCMException
 end
 function PreconditionError(reason::AbstractString; suggestion="", context="")
     return PreconditionError(string(reason), string(suggestion), string(context))
+end
+
+"""
+$(TYPEDEF)
+
+A method that an extension type must define is missing: a fallback of an extension
+interface (a dynamics form, an objective term, a constraint kind or declaration) was
+reached. `required_method` names the method to add.
+
+$(TYPEDFIELDS)
+"""
+struct NotImplemented <: OCMException
+    "what is wrong"
+    reason::String
+    "the method to define"
+    required_method::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+end
+function NotImplemented(
+    reason::AbstractString; required_method="", suggestion="", context=""
+)
+    return NotImplemented(
+        string(reason), string(required_method), string(suggestion), string(context)
+    )
 end
 
 """
@@ -144,9 +185,34 @@ function _show_fields(io::IO, e)
     return nothing
 end
 
-function Base.showerror(io::IO, e::Union{IncorrectArgument,PreconditionError})
+function Base.showerror(io::IO, e::PreconditionError)
     print(io, nameof(typeof(e)), ": ", e.reason)
     return _show_fields(io, e)
+end
+
+function Base.showerror(io::IO, e::IncorrectArgument)
+    print(io, nameof(typeof(e)), ": ", e.reason)
+    isempty(e.got) || print(io, "\n  got: ", e.got)
+    isempty(e.expected) || print(io, "\n  expected: ", e.expected)
+    return _show_fields(io, e)
+end
+
+function Base.showerror(io::IO, e::NotImplemented)
+    print(io, nameof(typeof(e)), ": ", e.reason)
+    isempty(e.required_method) || print(io, "\n  required method: ", e.required_method)
+    return _show_fields(io, e)
+end
+
+# The same exception with another suggestion or context, every other field kept: for an
+# error rethrown where more is known of where it happened.
+function amend(e::IncorrectArgument; suggestion=e.suggestion, context=e.context)
+    return IncorrectArgument(e.reason; e.got, e.expected, suggestion, context)
+end
+function amend(e::PreconditionError; suggestion=e.suggestion, context=e.context)
+    return PreconditionError(e.reason; suggestion, context)
+end
+function amend(e::NotImplemented; suggestion=e.suggestion, context=e.context)
+    return NotImplemented(e.reason; e.required_method, suggestion, context)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", i::Issue)
@@ -283,7 +349,7 @@ closing them over a fixed parameter, is written with it without listing these fa
 
 An extension that defines a dynamics form, an objective term or a constraint
 declaration holding callbacks adds its method; the fallbacks of the abstract types throw
-an `IncorrectArgument`, so that no callback is left untouched silently.
+a `NotImplemented`, so that no callback is left untouched silently.
 """
 function map_functions end
 

@@ -20,6 +20,27 @@
     @test occursin("1. a (sa)", msg)
     @test occursin("2. b [cb]", msg)
     @test_throws IncorrectArgument throw(e)
+    # got and expected, shown when set
+    @test e.got == "" && e.expected == ""
+    g = IncorrectArgument("bad"; got="1", expected="2", suggestion="fix")
+    @test (g.got, g.expected) == ("1", "2")
+    @test sprint(showerror, g) ==
+        "IncorrectArgument: bad\n  got: 1\n  expected: 2\n  suggestion: fix"
+    # a missing method of an extension interface
+    n = NotImplemented("no f"; required_method="f(::T)", suggestion="add it", context="c")
+    @test n isa OCMException
+    @test (n.reason, n.required_method, n.suggestion, n.context) ==
+        ("no f", "f(::T)", "add it", "c")
+    @test sprint(showerror, n) ==
+        "NotImplemented: no f\n  required method: f(::T)\n  suggestion: add it\n  context: c"
+    @test sprint(showerror, NotImplemented("no f")) == "NotImplemented: no f"
+    # amend: another suggestion or context, the other fields kept
+    a = OptimalControlModels.Basics.amend(g; context="there")
+    @test (a.got, a.expected, a.suggestion, a.context) == ("1", "2", "fix", "there")
+    a = OptimalControlModels.Basics.amend(n; suggestion="other")
+    @test (a.required_method, a.suggestion, a.context) == ("f(::T)", "other", "c")
+    a = OptimalControlModels.Basics.amend(p; context="here")
+    @test a isa PreconditionError && a.context == "here"
 end
 
 @testset "traits and predicates" begin
