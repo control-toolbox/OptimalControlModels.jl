@@ -2,7 +2,7 @@
 
 This file lists the breaking changes of OptimalControlModels, with the code to change. The other changes are in [CHANGELOG.md](CHANGELOG.md).
 
-## Non-breaking note (Unreleased)
+## Non-breaking note (0.1.0)
 
 - **First release**: there is no earlier stable version, so nothing breaks. No migration required.
 
