@@ -904,7 +904,7 @@ function declare_statement!(
     pre::PreModel, s::Statement, kind::Symbol, @nospecialize(kw::NamedTuple)
 )
     s.replace && return _redeclare!(pre, s, kind, kw)
-    return Constraints.statement_constraint!(pre, kind, s.label, untyped(kw))
+    return Constraints._constraint!(pre, kind, s.label, untyped(kw))
 end
 
 function _redeclare!(
@@ -918,7 +918,7 @@ function _redeclare!(
     old = constraint(pre, l)
     if !isnothing(old) && kind_symbol(declaration_kind(old)) !== kind
         remove_constraint!(pre, l)
-        Constraints.statement_constraint!(pre, kind, l, untyped(kw))
+        Constraints._constraint!(pre, kind, l, untyped(kw))
     else
         Editing._update_constraint!(pre, l, untyped(kw))       # the position is kept
     end
