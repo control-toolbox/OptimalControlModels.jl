@@ -2,8 +2,8 @@
 
 This page is the specification of OptimalControlModels.jl (OCM). It fixes the problem
 class, the data model, the setters and their rules, the editing operations, the getters,
-the errors and the public API. The implementation follows it; any deviation is first
-recorded in the development notes of the team and then here.
+the errors and the public API. The implementation follows it; a change of design is
+recorded here.
 
 OCM *describes* optimal control problems: a model holds the mathematics of a problem
 (functions, dimensions, bounds, times, names and labels) and nothing else. Nothing in
@@ -537,8 +537,8 @@ has a fallback, so that a model with members unknown to the display still prints
 
 The five kinds of v0.1 are ordinary implementations of this interface; a new kind
 (interior-point constraints, integral constraints, …) is a new type with these methods,
-and needs no change to existing code. The method called `finalize` in the plan is named
-`assemble`, to avoid any confusion with `Base.finalize` ([D3](#Decisions)).
+and needs no change to existing code. The method that completes a block is named
+`assemble`, not `finalize`, to avoid any confusion with `Base.finalize` ([D3](#Decisions)).
 
 ## [Not in v0.1](@id not-in-v01)
 
@@ -558,16 +558,16 @@ implemented in the first release.
 
 ## Decisions
 
-Decisions that make the plan more precise are logged in the development notes; those that shape
-this page are the following.
+The design decisions that shape this page are the following.
 
-1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (the plan's
-   `OCM.Base` would shadow Julia's `Base` inside the package).
+1. **D1.** The submodule of aliases, exceptions and traits is `OCM.Basics` (`OCM.Base`
+   would shadow Julia's `Base` inside the package).
 2. **D2.** `time_dependence!` is required before `build`, with no default.
-3. **D3.** The kind-interface method `finalize` of the plan is named `assemble`; the
-   interface also has `kind_symbol`, `kind_issues` and `empty_block` (D7).
+3. **D3.** The kind-interface method that completes a block is named `assemble` (not
+   `finalize`, which is a function of `Base`); the
+   interface also has `kind_symbol`, `kind_issues` and `empty_block`.
 4. **D4.** Setters impose an order only when they need a dimension to check their input;
-   the reference implementation is stricter (state and times before the objective and
+   CTModels is stricter (state and times before the objective and
    the constraints).
 5. **D5.** The default constraint label is `Symbol(kind, "_", k)`, deterministic, so that
    reopening and rebuilding a model gives the same labels.
