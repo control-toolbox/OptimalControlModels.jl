@@ -227,7 +227,7 @@ The model keeps its statements, with the aliases replaced, and shows their formu
    in the block.
 3. A record is dropped when it no longer holds: its item was removed or declared again with
    the functional API, or one of its names or times has changed. The display then comes
-   back to the generic form, `f(t, x(t), u(t))`.
+   back to the generic form, `f(t, x(t), u(t))` (`f(x(t), u(t))` for an autonomous problem).
 4. An update replaces a definition given with `definition!`, which no longer holds.
 
 ## Functions
