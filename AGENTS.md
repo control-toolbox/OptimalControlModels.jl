@@ -1,0 +1,126 @@
+# OptimalControlModels.jl — Agent Navigation Guide
+
+Quick-reference for any agent working on this repository.
+
+---
+
+## Repository Layout
+
+```text
+src/              # the package: one submodule per file (src/<Name>.jl); domain submodules in their own folder (src/Quantum/)
+test/             # test suite: test_<name>.jl files run by runtests.jl; extensions/ (extensions written outside the package), ctmodels/ and ctparser/ (the tests of the legacy packages, rewritten), snapshots/ (display)
+docs/             # documentation site (DocumenterVitepress); docs/src-templates/ for pages assembled by make.jl
+.ct-conventions/  # ct-conventions, cloned at the pinned tag (git-ignored)
+.ct-agents/       # ct-agents, cloned at the pinned tag (git-ignored)
+```
+
+---
+
+## Conventions
+
+The coding conventions live in
+[ct-conventions](https://github.com/control-toolbox/ct-conventions), pinned below to a
+SemVer release tag (`vX.Y.Z`). Read them from a local clone in `.ct-conventions/`
+(git-ignored, not a submodule). If it is missing, or `git -C .ct-conventions describe --tags`
+is not the pinned tag, (re)create it:
+
+```bash
+rm -rf .ct-conventions
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.15.0 https://github.com/control-toolbox/ct-conventions.git .ct-conventions
+```
+
+**Pinned version: ct-conventions v0.15.0.** Cite rules by identifier (`MOD3`, `TST1`), and
+state the version you applied in plans and reports.
+
+Read in this order:
+
+| File | Content |
+| :--- | :--- |
+| [`rules/general.md`](.ct-conventions/rules/general.md) | Rules that hold everywhere — **always read** |
+| [`README.md`](.ct-conventions/README.md) | Index of the rule files, one per area (`MOD`, `TYP`, `DIM`, `EXC`, `PERF`, `DOC`, `TST`, `SITE`, `CHG`, `REL`) |
+| [`method.md`](.ct-conventions/method.md) | How to work: tests, coverage, docs build, output capture |
+| [`plan-template.md`](.ct-conventions/plan-template.md) | Template for a substantial piece of work |
+
+How agents behave on these repositories is described in
+[ct-agents](https://github.com/control-toolbox/ct-agents).
+
+---
+
+## What this package is
+
+- **It describes optimal control problems, and nothing else.** No solver, discretisation,
+  automatic differentiation or optimisation modeller appears anywhere in the package. The
+  specification page of the documentation (`docs/src/spec.md`) is the reference for the
+  description of problems: arguments, callback shapes, setters, getters, errors.
+- **It depends on no other control-toolbox package**, CTBase included. Where a rule of
+  ct-conventions assumes CTBase (its exceptions, its API reference generator, its test
+  runner), OCM has its own equivalent, listed under "Standing deviations".
+- **It is a user-facing package** (`MOD8`): `using OptimalControlModels` exports the user
+  API; the developer API (extension interfaces) is public but not exported, declared with
+  `Compat.@compat public` (Julia 1.10 compatible); the rest is internal.
+- **It is extended by new types and methods**: constraint kinds, cost terms, dynamics forms,
+  arguments, display hooks (developer guide). **Domain submodules** (`src/Quantum/`, and
+  others to come) add a new kind of problem: state, model type, `@def` statements. They use
+  only the public API and a declared domain interface (being set up, see below).
+
+---
+
+## Key Conventions
+
+- **English everywhere** — code, docs, commits, issues, PRs (`GEN1`).
+- **User-facing exports** — the package exports its user API; internals stay qualified (`MOD8`, `MOD9`).
+- **Qualified imports** — `using Pkg: Pkg`, never bare `using Pkg`; `import` is never used (`MOD3`, `MOD4`).
+- **Fake types at module top-level** — never inside test functions (`TST3`).
+- **Structured errors** — OCM's own typed exceptions (`OCMException` and its subtypes), picked by the choice rule (`EXC1`); `build` and `@def` report every problem at once.
+- **Type stability enforced** — the functions assembled from a model are `@inferred`-clean and allocation-free, verified with JET (`TYP8`, `PERF1`–`PERF5`).
+- **1-D is a scalar** — a one-dimensional state/control/variable is a `Number` (`DIM1`).
+- **Plan before code** — a local agent proposes a plan ([`plan-template.md`](.ct-conventions/plan-template.md)) and waits for confirmation before working on code. The process for remote agents is still to be defined.
+- **Docstrings last** — written once the implementation is stable (`DOC1`–`DOC8`).
+- **The human merges** — an agent never merges a pull request, except a release PR in `autonomous` mode, and then only with `release.jl merge`. The team's own sessions follow `CLAUDE.md`, which adds the rules of the team.
+
+### Standing deviations
+
+Each is deliberate; do not "fix" it without asking.
+
+| Rule | In OCM | Why |
+| :--- | :--- | :--- |
+| `EXC1`–`EXC4` | OCM's own exceptions, with the fields `reason`, `suggestion`, `context` on every type | no control-toolbox dependency |
+| `SITE1`, `SITE2`, `SITE10` | the API page is generated by `docs/make.jl` itself | no control-toolbox dependency |
+| `PERF3`, `PERF6` | JET runs as a separate CI job (`test/jet.jl`), not in the test suite | JET's versions follow Julia's minor versions, and the matrix includes Julia 1.10 |
+| `PERF5` | allocations are checked with `@allocated` after a warm-up, not `@ballocated` | deterministic, and no BenchmarkTools dependency |
+| type names | `quModel` (lowercase prefix) | consistency with quOC.jl |
+
+### Not yet aligned
+
+Known gaps, to be closed in their own pull requests. Follow the rule in new code; do not
+mix a realignment into an unrelated change.
+
+- `import` is still used in some files (`MOD3`).
+- One folder per submodule (`MOD1`, `MOD2`), qualified sibling imports (`MOD5`, `MOD6`).
+- The test file template and the `test/suite/` layout (`TST1`).
+- `NotImplemented` for the missing methods of the extension interfaces (`TYP4`).
+- The declared interface of the domain submodules, and its guard test.
+- CI on the CTActions callers.
+
+---
+
+## Recurring tasks
+
+How a recurring task is done lives in [ct-agents](https://github.com/control-toolbox/ct-agents),
+pinned below to a SemVer release tag (`vX.Y.Z`). Read it from a local clone in `.ct-agents/`
+(git-ignored, not a submodule). If it is missing, or `git -C .ct-agents describe --tags` is
+not the pinned tag, (re)create it:
+
+```bash
+rm -rf .ct-agents
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.5.0 https://github.com/control-toolbox/ct-agents.git .ct-agents
+```
+
+**Pinned version: ct-agents v0.5.0.** State it, with the ct-conventions version, in
+plans and reports.
+
+- **Release.** When asked, in any language, to prepare a release, follow
+  [`recipes/release.md`](.ct-agents/recipes/release.md) (rules `REL1`–`REL7`). Stable or
+  beta is the human's choice: if the request does not say, ask; never infer it. State in
+  the proposal the versions you apply: ct-agents, ct-conventions, and the commit of the
+  CTActions clone `release.jl` runs from.

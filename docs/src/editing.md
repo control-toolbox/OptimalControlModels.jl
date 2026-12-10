@@ -34,7 +34,10 @@ end
 ```
 
 ```@example edit
-dynamics!(pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = 2u; nothing); replace=true)
+dynamics!(
+    pre, (dx, t, x, u, v) -> (dx[1] = x[2]; dx[2] = 2u; nothing);
+    replace=true,
+)
 ```
 
 Changing a dimension is allowed; the declarations that depend on it are checked again by
