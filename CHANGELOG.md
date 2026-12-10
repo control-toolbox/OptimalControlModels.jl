@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-10
+
 ### ✨ New Features
 
+- **First stable version.** It holds everything of the betas 0.0.1-beta to 0.0.4-beta below, the quantum models of `OptimalControlModels.Quantum` included (they are in v0.1.0, contrary to the note of 0.0.4-beta), and the changes listed here, which were released as 0.0.5-beta.
 - **`NotImplemented`**, a new subtype of `OCMException` with the field `required_method`: thrown by the fallbacks of the extension interfaces (dynamics forms, objective terms, constraint kinds and declarations) when a method is missing, in place of an `IncorrectArgument`.
 - **`IncorrectArgument` has the fields `got` and `expected`** (keywords, empty by default), shown by `showerror` when set, and filled where the value received is known.
 - **`OptimalControlModels.DOMAIN_INTERFACE`** lists the internal names of the core that a domain submodule (`src/<Domain>/`, such as `Quantum`) may use: 76 hooks, to which a domain adds methods, and 98 helpers, which it calls. It is not public: it may change in any release, and every change is recorded here and in [BREAKING.md](BREAKING.md).
