@@ -9,43 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ New Features
 
-**Quantum models**, in the submodule `OptimalControlModels.Quantum`. They are not in v0.1.0, and are planned for the next version.
-
-- **Problems covered**: a complex state on a product of sites, which follows the Schrödinger equation with a Hamiltonian given by its local terms; infidelities of a gate and of a transfer, expectation of an operator, integral cost on the control; constraints of kinds `:input`, `:static` and `:point`, with strict targets.
-- **The same ways to write a problem**: the functional API, `@def`, `@update` and `@update!` give a `quModel`, whose getters keep the sites and the terms.
-- **Test problems** in `Quantum.QuantumTestKit`.
-
-First release: the description of optimal control problems through a functional API.
-
-- **Writing a problem**: a `PreModel`, its setters (`time!`, `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`, `time_dependence!`, `definition!`), then `build`, which reports all the inconsistencies at once; `validate` lists them without building.
-- **Problems covered**: fixed or free initial and final times, with or without control and variable, dynamics given at once or by pieces on any sets of rows, Mayer, Lagrange and Bolza costs, box constraints on the state, the control and the variable, nonlinear path and boundary constraints.
-- **Abstract syntax**: `@def begin … end` writes a problem as on paper (`ẋ(t) == [v(t), u(t)]`, `∫(u(t)^2) → min`) and gives the same model as the functional API. All the errors of a block are reported at once, in a `ParsingError`, with their lines. `@update ocp` and `@update! pre` add, replace or remove statements, in a new model or in a pre-model. The model keeps its statements (`expression(ocp)`) and shows their formulas.
-- **Reading a model**: getters for every part of a problem, traits and predicates, and `check_supported`, with which a package refuses the models it does not handle.
-- **Editing a model**: `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` return a new one; `map_functions` transforms all its functions.
-- **Display** of pre-models and models in mathematical form.
-- **Extensions by new types and methods**: arguments, constraint kinds, cost terms, dynamics forms. `TestKit` checks them.
-
-### 🔧 Exceptions
-
 - **`NotImplemented`**, a new subtype of `OCMException` with the field `required_method`: thrown by the fallbacks of the extension interfaces (dynamics forms, objective terms, constraint kinds and declarations) when a method is missing, in place of an `IncorrectArgument`.
 - **`IncorrectArgument` has the fields `got` and `expected`** (keywords, empty by default), shown by `showerror` when set, and filled where the value received is known.
-- **Every `IncorrectArgument` and `PreconditionError` has a suggestion.**
-- **The error table of the specification** lists `NotImplemented` and the `DimensionMismatch` of the functions made from statements.
-
-### 🧩 Domain interface
-
 - **`OptimalControlModels.DOMAIN_INTERFACE`** lists the internal names of the core that a domain submodule (`src/<Domain>/`, such as `Quantum`) may use: 76 hooks, to which a domain adds methods, and 98 helpers, which it calls. It is not public: it may change in any release, and every change is recorded here and in [BREAKING.md](BREAKING.md).
-- **62 names of the core lose their `_`**, since they are part of the domain interface (list in BREAKING.md); `Quantum` lists what it takes from the internal modules `Syntax` and `Resolution`, so that the guard test reads it (a standing deviation of MOD5, in `AGENTS.md`).
-- **A guard test** checks that the domain submodules use only the public API and the domain interface.
-- **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
-- `QuantumSyntax` no longer exports `expression`, which `Definitions` also has; the docstring of `quModel` says why its prefix is lowercase.
 
-### 🖥️ Display
+### 🛠 Enhancements
 
+- **Every `IncorrectArgument` and `PreconditionError` has a suggestion.**
 - **The functions of an autonomous problem are shown without the time**: `f(x(t), u(t))`, `∫ f⁰(x(t), u(t)) dt`, and, for a quantum model, `c(u(t), v)`. `DisplayNames` has the field `autonomous`, read with `is_autonomous(names)`; its constructor without it is kept and shows the time. A model type without `time_dependence` is shown with the time. A block shown on its own, out of its model, keeps the time.
 
-### 🧪 Tests
+### 🔄 Refactoring
 
+- **62 names of the core lose their `_`**, since they are part of the domain interface (list in BREAKING.md); `Quantum` lists what it takes from the internal modules `Syntax` and `Resolution`, so that the guard test reads it (a standing deviation of MOD5, in `AGENTS.md`).
+- `QuantumSyntax` no longer exports `expression`, which `Definitions` also has; the docstring of `quModel` says why its prefix is lowercase.
+
+### 🧪 Testing
+
+- **A guard test** checks that the domain submodules use only the public API and the domain interface.
 - **Reproducible draws**: the random matrices of the quantum tests come from seeded generators, set again at the start of each testset.
 - **Testsets named by what they check**; the review they come from is in a comment.
 - **`@inferred` with the allocation checks** of the functions of the test problems, and **`JET.@test_opt`** in `test/jet.jl` on their dynamics, path constraints and costs.
@@ -56,6 +36,76 @@ First release: the description of optimal control problems through a functional 
 
 - **Agent and contributor files**: `AGENTS.md` (ct-conventions v0.15.0 and ct-agents v0.5.0 pinned, read from git-ignored clones), `CONTRIBUTING.md` (including how to propose a domain submodule), `.markdownlint.json` and `_typos.toml`; `CLAUDE.md` reads `AGENTS.md`.
 - **Documentation pages**: the specification states its design decisions on its own terms; every table column states its alignment (`SITE19`); code lines stay within 75 characters (`SITE9`).
+- **The error table of the specification** lists `NotImplemented` and the `DimensionMismatch` of the functions made from statements.
+- **A minimal domain submodule**, `test/domains/MatrixDomain.jl` (a real square-matrix state), written outside the package with the public API and the domain interface, tested, and shown in the new chapter "Adding a domain submodule" of the developer guide; `CONTRIBUTING.md` says how to propose a domain from a fork.
+
+### ✅ Compatibility
+
+- **No breaking change for a stable version**: these change the behaviour of the betas v0.0.x only (`NotImplemented` in the fallbacks, the fields of `IncorrectArgument`, the display of autonomous problems, the renamed internal names of the domain interface). See [BREAKING.md](BREAKING.md).
+
+## [0.0.4-beta] - 2026-12-08
+
+### ✨ New Features
+
+**Quantum models**, in the submodule `OptimalControlModels.Quantum`. They are not in v0.1.0, and are planned for the next version.
+
+- **Problems covered**: a complex state on a product of sites, which follows the Schrödinger equation with a Hamiltonian given by its local terms; infidelities of a gate and of a transfer, expectation of an operator, integral cost on the control; constraints of kinds `:input`, `:static` and `:point`, with strict targets.
+- **The same ways to write a problem**: the functional API, `@def`, `@update` and `@update!` give a `quModel`, whose getters keep the sites and the terms.
+- **Test problems** in `Quantum.QuantumTestKit`.
+
+Also new:
+
+- **`a = b, replace` and `a = b, remove` are errors** in `@def` and `@update` (#46).
+
+### ✅ Compatibility
+
+- **No breaking changes**: beta. See [BREAKING.md](BREAKING.md).
+
+## [0.0.3-beta] - 2026-12-07
+
+### ✨ New Features
+
+- **Abstract syntax**: `@def begin … end` writes a problem as on paper (`ẋ(t) == [v(t), u(t)]`, `∫(u(t)^2) → min`) and gives the same model as the functional API. All the errors of a block are reported at once, in a `ParsingError`, with their lines. `@update ocp` and `@update! pre` add, replace or remove statements, in a new model or in a pre-model. The model keeps its statements (`expression(ocp)`) and shows their formulas. (#44)
+- **Comparison with CTParser**, with the reason of each difference, in `legacy.md`, §9.
+
+### ✅ Compatibility
+
+- **No breaking changes**: beta. See [BREAKING.md](BREAKING.md).
+
+## [0.0.2-beta] - 2026-12-06
+
+### ✨ New Features
+
+- **Transformation of all the callbacks of a problem at once**: `map_functions` (#21).
+- **`TestKit.check_conventions`** checks the callbacks of extensions too, and reports what it cannot check (#22).
+- **`unsupported_members` and `check_supported`**: a package that reads a model can refuse what it does not handle (#24).
+- **Constraints by label** (`constraint_rows`, `constraint_bounds`, `constraint_function`, `has_default_label`), `expression`, dimensions of a pre-model, criteria `:MIN` and `:MAX` (#29).
+- **One-line display of the parts of a problem**; the length of the variable is checked when a free time is read (#30).
+
+### 🐛 Bug Fixes
+
+- **An edit that merges boxes on a new component gives its warning** (#28).
+
+### 📚 Documentation
+
+- **Comparison with CTModels**, with the reason of each difference, in `legacy.md` (#26, #29, #30).
+
+### ✅ Compatibility
+
+- **No breaking changes**: beta. See [BREAKING.md](BREAKING.md).
+
+## [0.0.1-beta] - 2026-12-06
+
+### ✨ New Features
+
+First release: the description of optimal control problems through a functional API.
+
+- **Writing a problem**: a `PreModel`, its setters (`time!`, `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`, `time_dependence!`, `definition!`), then `build`, which reports all the inconsistencies at once; `validate` lists them without building.
+- **Problems covered**: fixed or free initial and final times, with or without control and variable, dynamics given at once or by pieces on any sets of rows, Mayer, Lagrange and Bolza costs, box constraints on the state, the control and the variable, nonlinear path and boundary constraints.
+- **Reading a model**: getters for every part of a problem, traits and predicates, and `check_supported`, with which a package refuses the models it does not handle.
+- **Editing a model**: `PreModel(ocp)` reopens it; `rebuild`, `add_constraint`, `update_constraint` and `remove_constraint` return a new one; `map_functions` transforms all its functions.
+- **Display** of pre-models and models in mathematical form.
+- **Extensions by new types and methods**: arguments, constraint kinds, cost terms, dynamics forms. `TestKit` checks them.
 
 ### ✅ Compatibility
 
