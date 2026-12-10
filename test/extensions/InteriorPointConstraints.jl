@@ -10,7 +10,6 @@ module InteriorPointConstraints
 using OptimalControlModels
 using OptimalControlModels: Constraints, Display, Times, Basics, Issue
 using OptimalControlModels.Constraints: declare
-using OptimalControlModels: map_functions
 using OptimalControlModels.Display: DisplayNames, argument_name
 using OptimalControlModels.Constraints:
     AbstractConstraintKind,

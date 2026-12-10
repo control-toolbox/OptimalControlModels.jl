@@ -100,6 +100,7 @@ end # module
 
 using .MinimalKinds
 using .MinimalKinds: OtherForm, OtherDefinition
+using OptimalControlModels: Constraints, Display
 using OptimalControlModels.Constraints: accepted_keywords, block_kind, declare, empty_block
 using OptimalControlModels.Display:
     show_math,

@@ -4,7 +4,6 @@ module ExtensionArguments
 
 using OptimalControlModels
 using OptimalControlModels: Arguments
-using OptimalControlModels.Arguments: parameter_dependence
 
 # A parameter λ: constant, and a parameter of the problem.
 struct ParameterArgument <: OptimalControlModels.AbstractArgument
