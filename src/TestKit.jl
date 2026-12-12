@@ -27,9 +27,9 @@ using ..Models
 using ..Constraints: rows, declaration_kind
 using ..Arguments: is_complex
 using ..Trajectories: AbstractTrajectory, time_grid
-using ..Times: find_point, interior_points, time_value
+using ..Times: interior_points, time_value
 using ..Solutions
-using ..Solutions: argument_shape, arguments_along, arguments_at_ends
+using ..Solutions: argument_shape, arguments_along, arguments_at_ends, point_time
 
 export TestProblem, problems, problem
 export check_getters, check_round_trip, check_conventions, check_problem
@@ -1001,12 +1001,14 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         kind = kind_symbol(k)
         shape = argument_shape(k)
         # the state at a time point: the final one, or an interior one
-        inside = Ref(false)
+        inside, outside = Ref(false), Ref(false)
         function at(nm, b)
-            p = find_point(times(ocp), Symbol(nm))
-            p === time_point(ocp, "tf") && return b
+            τ = point_time(sol, nm)
+            τ === nothing && (outside[]=true; return b)
+            # another time point may be at the final time
+            abs(τ - tf) ≤ 8 * eps(max(1.0, abs(tf))) && return b
             inside[] = true
-            return X(time_value(p, v))
+            return X(τ)
         end
         along = shape !== nothing && arguments_along(shape, t0, x0, u0, v) !== nothing
         ending =
@@ -1014,6 +1016,10 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
             arguments_at_ends(shape, d, x0, xf, v, nm -> at(nm, xf)) !== nothing
         if !(along || ending)
             report("constraint :$l not checked: its callbacks have another shape")
+            continue
+        end
+        if outside[]        # its violation is infinite, reported with the constraints
+            report("the time point of :$l is outside [t0, tf] = [$t0, $tf]")
             continue
         end
         inside[] && report(

@@ -175,6 +175,7 @@ end
     @test allocs(S, zeros(3, 2, 2), [0.5, 1.5]) == 0
     @test_throws IncorrectArgument SampledTrajectory([0.0, 1.0], V)
     @test_throws IncorrectArgument SampledTrajectory(g, V; size=(2, 3))
+    @test_throws IncorrectArgument SampledTrajectory([0.0], fill(1.0))
     @test_throws IncorrectArgument OCM.SelectedTrajectory(S, [1])
     # sizes written as tuples for numbers and vectors
     @test FunctionTrajectory(sin, ()) isa OCM.AbstractTrajectory{1}

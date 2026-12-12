@@ -196,6 +196,42 @@ end
     @test any(contains("jump"), reasons(s; grid=[0.5, 1.0]))
 end
 
+@testset "a time point at the final time, or after it" begin
+    # a fixed time point equal to tf is the final time
+    pre = PreModel(model(exact_solution(:spin_flip)))
+    time_point!(pre, "end"; t=1)
+    target = -im * basis_state([2], [1])
+    remove_constraint!(pre, :target)
+    constraint!(pre, :point; equals=target, time="end", label=:target)
+    s = exact_solution(:spin_flip)
+    sol = Solution(
+        build(pre);
+        state=state(s),
+        control=control(s),
+        costate=costate(s),
+        objective=objective(s),
+        successful=true,
+        multipliers=(point=multipliers(s, :point),),
+    )
+    @test isempty(reasons(sol))
+    # a free final time before a fixed time point: an infeasible iterate, not an error
+    qu = build(problem(:state_transfer).pre)
+    early = Solution(
+        qu;
+        state=t -> ComplexF64[1, 0, 0],
+        control=t -> [0.0, 0.0],
+        variable=0.4,
+        costate=t -> zeros(ComplexF64, 3),
+        objective=1.0,
+        successful=false,
+    )
+    g = [0.0, 0.2, 0.4]
+    @test constraints_violation(early, :middle) == Inf
+    @test constraints_violation(early, :duration) ≈ 0.6
+    @test constraints_violation(early; grid=g) == Inf
+    @test any(contains("outside"), reasons(early; grid=g))
+end
+
 @testset "display" begin
     file = joinpath(@__DIR__, "snapshots", "solution_spin_flip.txt")
     sol = exact_solution(:spin_flip)

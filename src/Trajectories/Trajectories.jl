@@ -217,6 +217,14 @@ function SampledTrajectory(
         )
     end
     given = Base.size(values)
+    isempty(given) && throw(
+        IncorrectArgument(
+            "the values are not a vector or an array with one value per node";
+            got="an array of dimension 0",
+            expected="$K values along the last dimension",
+            context=ctx,
+        ),
+    )
     # in dimension 1, the values are a vector, unless the size says otherwise
     if size === nothing && length(given) == 2 && given[1] == 1
         throw(

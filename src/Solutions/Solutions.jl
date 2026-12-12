@@ -700,7 +700,8 @@ computed, the largest over the constraints of the model whose violation can be c
 of the state) for a constraint on all times. The violation of a row with bounds ``c_l`` and
 ``c_u`` at a value ``c`` is ``\\max(c_l - c, c - c_u, 0)``. It can be computed for the
 kinds of the package, those of the quantum models included; a kind of an extension, whose
-callbacks have a shape of their own, throws a `PreconditionError`.
+callbacks have a shape of their own, throws a `PreconditionError`. It is `Inf` for a
+constraint at a time point outside ``[t_0, t_f]``, as a fixed one after a free final time.
 """
 function constraints_violation(sol::Solution; grid=nothing)
     grid === nothing && return sol.constraints_violation
@@ -727,6 +728,21 @@ end
 function _computed_violation(sol, label, grid)
     ocp = sol.model
     d = Models.constraint(ocp, label)
+    shape = argument_shape(declaration_kind(d))
+    shape === nothing && return nothing
+    x, u, v = sol.state, sol.control, sol.variable
+    t0, tf = sol.times
+    # the arguments first: nothing else is asked of a kind of unknown shape
+    outside = Ref(false)
+    function at(nm)
+        τ = point_time(sol, nm)
+        τ === nothing || return x(τ)
+        outside[] = true
+        return x(tf)
+    end
+    along(t) = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
+    ends = arguments_at_ends(shape, d, x(t0), x(tf), v, at)
+    ends === nothing && along(t0) === nothing && return nothing
     isempty(Models.extension_arguments(ocp)) || throw(
         PreconditionError(
             "the model has extension arguments, of which a solution has no values";
@@ -734,16 +750,10 @@ function _computed_violation(sol, label, grid)
             context="constraints_violation",
         ),
     )
-    shape = argument_shape(declaration_kind(d))
-    shape === nothing && return nothing
+    outside[] && return Inf
     lb, ub = Models.constraint_bounds(ocp, label)
     f = Models.constraint_function(ocp, label)
-    x, u, v = sol.state, sol.control, sol.variable
-    t0, tf = sol.times
-    ends = arguments_at_ends(shape, d, x(t0), x(tf), v, nm -> state_at(sol, nm))
     ends === nothing || return _violation(f(ends...), lb, ub)
-    along(t) = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
-    along(t0) === nothing && return nothing
     g = grid === nothing ? time_grid(sol) : grid
     g === nothing && throw(
         PreconditionError(
@@ -755,10 +765,12 @@ function _computed_violation(sol, label, grid)
     return mapreduce(t -> _violation(f(along(t)...), lb, ub), max, g; init=0.0)
 end
 
-# the state at the time point of name nm
-function state_at(sol, nm)
+# the time of the time point of name nm, nothing when it is outside [t0, tf]: a fixed time
+# point can be after a free final time
+function point_time(sol, nm)
     p = find_point(Models.times(sol.model), Symbol(nm))
-    return sol.state(time_value(p, sol.variable))
+    τ = time_value(p, sol.variable)
+    return _covers(sol.state, τ) ? τ : nothing
 end
 
 # the shape of the arguments of constraint_function for a kind

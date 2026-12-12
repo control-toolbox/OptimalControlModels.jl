@@ -671,7 +671,8 @@ largest violation of the rows of the constraint: at the points of `grid` for a c
 of path shape (by default the grid of the state; a `PreconditionError` when there is no
 grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint shape.
 For a quantum model, an `:input` constraint is computed on the grid, a `:static` one at
-``v``, and a `:point` one at the state at its time point.
+``v``, and a `:point` one at the state at its time point, where it is infinite when this
+time is outside ``[t_0, t_f]`` (a fixed time point after a free final time).
 It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
 `PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
 model with extension arguments, of which a solution has no values.
