@@ -204,14 +204,7 @@ function Solution(
         if control === nothing
             (issue("the control is missing"; suggestion="give control = …"); nothing)
         else
-            _trajectory(
-                control,
-                value_size(ocp.control),
-                times,
-                PiecewiseConstant(),
-                "control",
-                issue,
-            )
+            _trajectory(control, _vector_size(m), times, PiecewiseConstant(), "control", issue)
         end
     end
     P = if costate === nothing
@@ -431,6 +424,8 @@ end
 _what(y::AbstractVector) = "a $(typeof(y)) of length $(length(y))"
 _what(y::AbstractArray) = "a $(typeof(y)) of size $(join(size(y), " × "))"
 _what(y) = "a $(typeof(y))"
+# the size of a value of dimension n: a number, or a vector
+_vector_size(n) = n == 1 ? () : (n,)
 # what a value of size sz is, for a message
 _size_text(::Tuple{}) = "a number"
 _size_text(sz::Tuple{Int}) = "a vector of length $(sz[1])"
@@ -505,9 +500,7 @@ function _kind_multipliers(ocp, kind, given, times, issue)
             if x === nothing
                 _zero_trajectory(r, times)
             else
-                _trajectory(
-                    x, r == 1 ? () : (r,), times, PiecewiseConstant(), "$p $what", issue
-                )
+                _trajectory(x, _vector_size(r), times, PiecewiseConstant(), "$p $what", issue)
             end
         else
             if x === nothing
