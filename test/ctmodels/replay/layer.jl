@@ -74,6 +74,7 @@ module Components
     Base.:(==)(a::Definition, b::Definition) = a.expr == b.expr
     Base.hash(d::Definition, h::UInt) = hash(d.expr, hash(:Definition, h))
     O.expression(d::Definition) = deepcopy(d.expr)
+    O.Display.definition_text(d::Definition) = string(d.expr)
     const Autonomous, NonAutonomous = O.Autonomous, O.NonAutonomous
     name(x) = O.name(x)
     name(::Nothing) = ""
@@ -338,8 +339,10 @@ module Building
     )
         @eval $f(p::PreModel, a...; kw...) = O.$f(raw(p), a...; kw...)
     end
-    definition!(p::PreModel, d::AbstractDefinition; kw...) = O.definition!(raw(p), d; kw...)
-    definition!(p::PreModel, ex::Expr; kw...) = definition!(p, Definition(ex); kw...)
+    definition!(p::PreModel, d; kw...) = O.definition!(raw(p), d; kw...)
+    function definition!(p::PreModel, ex::Expr; kw...)
+        return definition!(p, Main.CTModels.Components.Definition(ex); kw...)
+    end
     variable!(p::PreModel, q::Int, a...) = q == 0 ? nothing : O.variable!(raw(p), q, a...)
     build(p::PreModel; kw...) = O.build(raw(p); kw...)
     for f in (:state_dimension, :control_dimension, :variable_dimension)
