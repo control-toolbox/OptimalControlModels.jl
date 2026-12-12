@@ -13,6 +13,7 @@
         OCM.PreModels,
         OCM.Constraints,
         OCM.Models,
+        OCM.Solutions,
         OCM.Editing,
         OCM.Display,
         OCM.Abstract,

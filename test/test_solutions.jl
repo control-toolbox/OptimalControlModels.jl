@@ -1,0 +1,257 @@
+using OptimalControlModels.Trajectories:
+    FunctionTrajectory, ConstantTrajectory, SampledTrajectory, Linear, PiecewiseConstant
+
+# double integrator, fixed times, minimum energy
+const DI = @def begin
+    t ∈ [0, 1], time
+    x ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0]
+    x(1) == [0, 0]
+    ẋ(t) == [x₂(t), u(t)]
+    ∫(0.5u(t)^2) → min
+end
+
+# free final time, a variable of dimension 1, maximisation
+const FT = @def begin
+    tf ∈ R, variable
+    t ∈ [0, tf], time
+    x ∈ R, state
+    u ∈ R, control
+    ẋ(t) == u(t)
+    tf → max
+end
+
+# no control, a variable of dimension 2
+const NC = @def begin
+    v ∈ R², variable
+    t ∈ [0, 1], time
+    x ∈ R, state
+    ẋ(t) == v₁ * x(t)
+    x(1)^2 + v₂^2 → min
+end
+
+const G = collect(range(0.0, 1.0; length=11))
+xs(g) = [(@. -1 + 3g^2 - 2g^3)'; (@. 6g - 6g^2)']
+
+@testset "a solution gives its trajectories and the report of its producer" begin
+    sol = Solution(
+        DI;
+        state=(G, xs(G)),
+        control=t -> 6 - 12t,
+        costate=t -> [12.0, 6 - 12t],
+        objective=6.0,
+        successful=true,
+        status=:first_order,
+        message="converged",
+        iterations=7,
+        constraints_violation=1e-9,
+        infos=Dict(:solver => "any"),
+    )
+    @test sol isa Solution && sol isa AbstractSolution
+    @test model(sol) === DI
+    @test state(sol)(0.5) ≈ [-0.5, 1.5]
+    @test state(sol)([0.0, 1.0]) ≈ [-1.0 0.0; 0.0 0.0]
+    @test state(sol) isa SampledTrajectory
+    @test control(sol)(0.25) == 3.0
+    @test costate(sol)(0.5) == [12.0, 0.0]
+    @test variable(sol) === nothing
+    @test initial_time(sol) == 0.0 && final_time(sol) == 1.0
+    @test time_grid(sol) == G
+    @test objective(sol) == 6.0 && successful(sol) && status(sol) === :first_order
+    @test message(sol) == "converged" && iterations(sol) == 7
+    @test constraints_violation(sol) == 1e-9 && infos(sol)[:solver] == "any"
+    @test costate_normalisation(sol) == -1
+    @test state_dimension(sol) == 2 && control_dimension(sol) == 1
+    @test variable_dimension(sol) == 0 && state_name(sol) == "x"
+    @test time_name(sol) == "t" && criterion(sol) === :min
+    @test has_fixed_final_time(sol)
+    @test_throws DomainError state(sol)(1.5)
+    @test sprint(show, sol) == "Solution(status = :first_order, objective = 6.0)"
+end
+
+@testset "defaults of the report, and absent parts" begin
+    sol = Solution(DI; state=t -> [t, 1.0], control=t -> 0.0, objective=0, successful=false)
+    @test status(sol) === :unknown && message(sol) == "" && iterations(sol) === nothing
+    @test constraints_violation(sol) === nothing && isempty(infos(sol))
+    @test costate(sol) === nothing && time_grid(sol) === nothing
+    @test !successful(sol)
+end
+
+@testset "free times are read from the variable, p⁰ follows the criterion" begin
+    sol = Solution(
+        FT;
+        state=t -> t,
+        control=ConstantTrajectory(1.0),
+        variable=2.0,
+        objective=2.0,
+        successful=true,
+    )
+    @test final_time(sol) == 2.0 && variable(sol) == 2.0
+    @test state(sol)(2.0) == 2.0
+    @test_throws DomainError state(sol)(2.5)
+    @test costate_normalisation(sol) == 1
+    @test costate_normalisation(
+        Solution(
+            FT;
+            state=t -> t,
+            control=t -> 1.0,
+            variable=2.0,
+            objective=2.0,
+            successful=true,
+            costate_normalisation=0,
+        ),
+    ) == 0
+    @test_throws InconsistentSolution Solution(
+        FT;
+        state=t -> t,
+        control=t -> 1.0,
+        variable=2.0,
+        objective=2.0,
+        successful=true,
+        costate_normalisation=-1,
+    )
+    # a grid that ends at tf up to rounding
+    tf = 0.1 + 0.2
+    s = Solution(
+        FT;
+        state=([0.0, tf], [0.0, tf]),
+        control=t -> 1.0,
+        variable=0.3,
+        objective=0.3,
+        successful=true,
+    )
+    @test state(s)(0.3) ≈ 0.3
+end
+
+@testset "a model without control takes no control, a variable of dimension 2" begin
+    sol = Solution(NC; state=t -> 1.0, variable=[0.0, 1.0], objective=2.0, successful=true)
+    @test control(sol) === nothing && variable(sol) == [0.0, 1.0]
+    @test_throws InconsistentSolution Solution(
+        NC;
+        state=t -> 1.0,
+        control=t -> 0.0,
+        variable=[0.0, 1.0],
+        objective=2.0,
+        successful=true,
+    )
+end
+
+@testset "every inconsistency is reported at once" begin
+    e = try
+        Solution(DI; state=(G, ones(3, 11)), variable=1.0, multipliers=(path=1,))
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution
+    reasons = [i.reason for i in e.issues]
+    @test any(contains("cost is missing"), reasons)
+    @test any(contains("succeeded is missing"), reasons)
+    @test any(contains("has no variable"), reasons)
+    @test any(contains("state has dimension 3"), reasons)
+    @test any(contains("control is missing"), reasons)
+    @test any(contains("multipliers"), reasons)
+    @test length(e.issues) == 6
+    @test contains(sprint(showerror, e), "6 inconsistencies found")
+end
+
+@testset "grids, dimensions and the variable are checked" begin
+    base = (control=t -> 0.0, objective=0.0, successful=true)
+    @test_throws InconsistentSolution Solution(DI; state=([0.0, 2.0], ones(2, 2)), base...)
+    @test_throws InconsistentSolution Solution(DI; state=([1.0, 0.0], ones(2, 2)), base...)
+    @test_throws InconsistentSolution Solution(DI; state="x", base...)
+    @test_throws InconsistentSolution Solution(DI; state=t -> 0.0, base...)
+    @test_throws InconsistentSolution Solution(
+        DI; state=t -> [0.0, 0.0], costate=t -> 0.0, base...
+    )
+    fb = (state=t -> t, control=t -> 1.0, objective=0.0, successful=true)
+    @test_throws InconsistentSolution Solution(FT; fb...)                  # no variable
+    @test_throws InconsistentSolution Solution(FT; variable=[2.0], fb...)  # DIM1
+    @test_throws InconsistentSolution Solution(FT; variable=-1.0, fb...)   # tf < t0
+    @test_throws InconsistentSolution Solution(
+        NC; state=t -> 1.0, variable=[1.0], objective=0.0, successful=true
+    )
+end
+
+@testset "evaluation through a solution is type-stable" begin
+    sol = Solution(
+        DI; state=(G, xs(G)), control=(G, collect(6 .- 12G)), objective=6.0, successful=true
+    )
+    X = state(sol)
+    u = control(sol)
+    @test @inferred(u(0.25)) == 6 - 12 * 0.2
+    o = zeros(2)
+    @test allocs(X, o, 0.3) == 0
+    @test allocs(u, 0.3) == 0
+end
+
+# a callable object that is not a Function
+struct Ramp
+    a::Float64
+end
+(r::Ramp)(t) = r.a * t
+
+@testset "a callable object is a function of the time" begin
+    sol = Solution(
+        FT; state=Ramp(2.0), control=t -> 2.0, variable=1.0, objective=1.0, successful=true
+    )
+    @test state(sol)(0.5) == 1.0
+end
+
+@testset "wrong inputs of the producer are reported, not thrown" begin
+    base = (state=t -> [0.0, 0.0], control=t -> 0.0)
+    e = try
+        Solution(
+            DI;
+            base...,
+            objective=1.0,
+            successful=true,
+            status="ok",
+            message=1,
+            iterations=7.5,
+            constraints_violation="small",
+            costate_normalisation=big(2)^70,
+            infos=Dict("a" => 1),
+            multipliers=1,
+        )
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution
+    @test length(e.issues) == 7
+    e = try
+        Solution(
+            DI;
+            state=(G, [xs(G)[:, k] for k in eachindex(G)]),
+            control=t -> 0.0,
+            objective=1.0,
+            successful=true,
+        )
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution && contains(e.issues[1].suggestion, "reduce(hcat")
+    @test_throws InconsistentSolution Solution(
+        DI;
+        state=(Any[0.0, 1.0], ones(2, 2)),
+        control=t -> 0.0,
+        objective=1.0,
+        successful=true,
+    )
+    @test_throws InconsistentSolution Solution(
+        DI; state=(G, xs(G), 1), control=t -> 0.0, objective=1.0, successful=true
+    )
+end
+
+# a trajectory type whose domain cannot change
+struct Rigid <: OCM.Trajectories.AbstractTrajectory{2} end
+OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
+
+@testset "a trajectory that refuses the domain is reported" begin
+    e = try
+        Solution(DI; state=Rigid(), control=t -> 0.0, objective=1.0, successful=true)
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution && e.issues[1].suggestion == "rigid"
+end

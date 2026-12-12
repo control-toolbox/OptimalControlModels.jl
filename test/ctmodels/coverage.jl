@@ -50,9 +50,10 @@ include("names.jl")
         @test public(s)
     end
     # `Times` is a submodule of OCM, without relation to the alias of CTModels;
-    # `interpolation` and `time_grid` are getters of OCM's trajectories (and solutions),
+    # `interpolation`, `costate` and `time_grid` are getters of OCM's trajectories and solutions,
     # with another form than in CTModels' solutions
-    @test filter(s -> isdefined(OCM, s), absent) == [:Times, :interpolation, :time_grid]
+    @test filter(s -> isdefined(OCM, s), absent) ==
+        [:Times, :interpolation, :costate, :time_grid]
 end
 
 @testset "setters" include("setters.jl")

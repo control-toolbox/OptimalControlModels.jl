@@ -1,0 +1,428 @@
+"""
+Solutions of a model: the state, the control and the variable, the costate and the
+multipliers of the constraints, the value of the cost, and the report of whoever produced
+the solution, checked against the model and read with getters.
+"""
+module Solutions
+
+using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+using ..Basics: Basics, Issue, IncorrectArgument, InconsistentSolution, dimension
+using ..Trajectories: Trajectories
+using ..Trajectories:
+    AbstractTrajectory,
+    FunctionTrajectory,
+    SampledTrajectory,
+    AbstractInterpolation,
+    Linear,
+    PiecewiseConstant,
+    with_domain,
+    time_grid
+using ..Objective: Objective, criterion
+using ..Models: Models, AbstractModel
+
+export AbstractSolution, Solution
+export model, costate, costate_normalisation
+export iterations, status, message, successful, infos, constraints_violation
+
+"""
+$(TYPEDEF)
+
+Abstract type of the solutions of a model. The getters apply to its subtypes, which have
+the fields of a `Solution` or add methods to the getters.
+"""
+abstract type AbstractSolution end
+
+"""
+$(TYPEDEF)
+
+A solution of a model, built by `Solution(ocp; …)`. Its fields are internal: it is read
+with getters. Its type parameters are not part of the API.
+
+$(TYPEDFIELDS)
+"""
+struct Solution{
+    M<:AbstractModel,
+    X<:AbstractTrajectory,
+    U<:Union{Nothing,AbstractTrajectory},
+    V,
+    P<:Union{Nothing,AbstractTrajectory},
+    L<:NamedTuple,
+    T<:Real,
+    O<:Real,
+    C<:Union{Nothing,Real},
+} <: AbstractSolution
+    "the model"
+    model::M
+    "the state"
+    state::X
+    "the control (`nothing` when the model has none)"
+    control::U
+    "the variable (`nothing` when the model has none)"
+    variable::V
+    "the costate (`nothing` when not given)"
+    costate::P
+    "the multipliers of the constraints, keyed by kind"
+    multipliers::L
+    "the initial and final times"
+    times::Tuple{T,T}
+    "``p^0``"
+    costate_normalisation::Int
+    "the value of the cost, as reported"
+    objective::O
+    "the number of iterations, as reported (`nothing` when not given)"
+    iterations::Union{Nothing,Int}
+    "the status, as reported"
+    status::Symbol
+    "the message, as reported"
+    message::String
+    "whether the producer succeeded, as reported"
+    successful::Bool
+    "the violation of the constraints, as reported (`nothing` when not given)"
+    constraints_violation::C
+    "anything else the producer keeps"
+    infos::Dict{Symbol,Any}
+end
+
+const _NOT_GIVEN = :__not_given__
+
+"""
+$(TYPEDSIGNATURES)
+
+The solution of `ocp` given by its arguments, checked against the model: every problem
+found is reported at once, in an `InconsistentSolution`.
+
+- `state` (required), `control` (required when the model has a control, not accepted
+  otherwise), `costate` (optional): an `AbstractTrajectory`, a function of the time, or
+  a pair `(grid, values)`, which makes a `SampledTrajectory`, interpolated linearly for
+  the state and the costate and piecewise constant for the control.
+- `variable` (required when the model has a variable, not accepted otherwise): a number
+  when its dimension is 1, a vector otherwise. Free initial and final times are read
+  from it.
+- `objective` (a number) and `successful` (a `Bool`), required; `status`
+  (default `:unknown`), `message` (default `""`), `iterations` and
+  `constraints_violation` (default `nothing`), `infos` (default empty), as reported.
+- `costate_normalisation`: ``p^0``, `0` or of the sign of the criterion (`-1` for
+  `:min`, `+1` for `:max`, the default).
+"""
+function Solution(
+    ocp::AbstractModel;
+    state=_NOT_GIVEN,
+    control=nothing,
+    variable=nothing,
+    costate=nothing,
+    multipliers=NamedTuple(),
+    objective=_NOT_GIVEN,
+    successful=_NOT_GIVEN,
+    status=:unknown,
+    message="",
+    iterations=nothing,
+    constraints_violation=nothing,
+    costate_normalisation=nothing,
+    infos=Dict{Symbol,Any}(),
+)
+    issues = Issue[]
+    issue(reason; suggestion="") =
+        push!(issues, Issue(reason; suggestion, context="Solution"))
+    n = Models.state_dimension(ocp)
+    m = Models.control_dimension(ocp)
+    q = Models.variable_dimension(ocp)
+
+    # report of the producer
+    objective === _NOT_GIVEN &&
+        issue("the value of the cost is missing"; suggestion="give objective = <number>")
+    objective === _NOT_GIVEN ||
+        objective isa Real ||
+        issue("the value of the cost is not a real number")
+    successful === _NOT_GIVEN && issue(
+        "whether the producer succeeded is missing";
+        suggestion="give successful = true or false",
+    )
+    successful === _NOT_GIVEN || successful isa Bool || issue("successful is not a Bool")
+    status isa Symbol ||
+        issue("the status is not a Symbol"; suggestion="got $(typeof(status))")
+    message isa AbstractString ||
+        issue("the message is not a string"; suggestion="got $(typeof(message))")
+    iterations === nothing ||
+        (iterations isa Integer && iterations ≥ 0) ||
+        issue(
+            "the number of iterations is not a non-negative integer";
+            suggestion="got $(repr(iterations))",
+        )
+    constraints_violation === nothing ||
+        constraints_violation isa Real ||
+        issue(
+            "the reported violation is not a real number";
+            suggestion="got $(typeof(constraints_violation))",
+        )
+    infos isa AbstractDict && all(k -> k isa Symbol, keys(infos)) || issue(
+        "infos is not a dictionary keyed by symbols"; suggestion="got $(typeof(infos))"
+    )
+
+    # variable, then the times
+    v = _variable(variable, q, issue)
+    times = _times(ocp, v, issue)
+
+    # trajectories
+    state === _NOT_GIVEN && issue("the state is missing"; suggestion="give state = …")
+    X = if state === _NOT_GIVEN
+        nothing
+    else
+        _trajectory(state, n, times, Linear(), "state", issue)
+    end
+    U = if m == 0
+        control === nothing ||
+            issue("the model has no control"; suggestion="do not give control")
+        nothing
+    else
+        if control === nothing
+            (issue("the control is missing"; suggestion="give control = …"); nothing)
+        else
+            _trajectory(control, m, times, PiecewiseConstant(), "control", issue)
+        end
+    end
+    P = if costate === nothing
+        nothing
+    else
+        _trajectory(costate, n, times, Linear(), "costate", issue)
+    end
+
+    # multipliers: phase S3
+    multipliers isa NamedTuple && isempty(multipliers) ||
+        issue("multipliers are not supported yet"; suggestion="give none")
+
+    # p⁰
+    s = criterion(ocp) === :max ? 1 : -1
+    p0 = costate_normalisation === nothing ? s : costate_normalisation
+    (p0 isa Integer && (p0 == 0 || p0 == s)) || issue(
+        "the costate normalisation has the wrong sign";
+        suggestion="p⁰ is 0 or of the sign of the criterion: $s for :$(criterion(ocp))",
+    )
+
+    isempty(issues) || throw(InconsistentSolution(issues))
+    return Solution(
+        ocp,
+        X,
+        U,
+        v,
+        P,
+        NamedTuple(),
+        times,
+        Int(p0),
+        objective,
+        iterations === nothing ? nothing : Int(iterations),
+        status,
+        string(message),
+        successful,
+        constraints_violation,
+        Dict{Symbol,Any}(infos),
+    )
+end
+
+# the variable: nothing when the model has none, a number in dimension 1, a vector
+function _variable(variable, q, issue)
+    if q == 0
+        variable === nothing ||
+            issue("the model has no variable"; suggestion="do not give variable")
+        return nothing
+    end
+    if variable === nothing
+        issue("the variable is missing"; suggestion="give variable = …")
+        return nothing
+    end
+    if q == 1
+        variable isa Real && return variable
+        issue(
+            "the variable of dimension 1 is a number";
+            suggestion="pass the number itself (DIM1), not $(typeof(variable))",
+        )
+        return nothing
+    end
+    if variable isa AbstractVector{<:Real} && length(variable) == q
+        return collect(variable)
+    end
+    issue("the variable is not a vector of length $q"; suggestion="got $(typeof(variable))")
+    return nothing
+end
+
+# the initial and final times, read from the variable when free
+function _times(ocp::AbstractModel, v, issue)
+    needs_v = Models.has_free_initial_time(ocp) || Models.has_free_final_time(ocp)
+    if needs_v && v === nothing
+        return (0.0, 0.0)   # the missing variable is already reported
+    end
+    t0 = float(Models.initial_time(ocp, v))
+    tf = float(Models.final_time(ocp, v))
+    t0, tf = promote(t0, tf)
+    t0 < tf || issue(
+        "the initial time is not before the final time";
+        suggestion="t0 = $t0, tf = $tf; check the free times in the variable",
+    )
+    return (t0, tf)
+end
+
+# a trajectory of dimension n on the domain times, from what the producer gives
+function _trajectory(x, n, times, interp, what, issue)
+    X = try
+        _make_trajectory(x, n, interp)
+    catch e
+        e isa IncorrectArgument || rethrow()
+        issue("the $what is not a valid trajectory: $(e.reason)"; suggestion=e.suggestion)
+        return nothing
+    end
+    X === nothing && (
+        issue(
+            "the $what is not a trajectory, a function or a pair (grid, values)";
+            suggestion="got $(typeof(x))",
+        );
+        return nothing
+    )
+    dimension(X) == n || (
+        issue(
+            "the $what has dimension $(dimension(X))";
+            suggestion="the model gives dimension $n",
+        );
+        return nothing
+    )
+    t0, tf = times
+    t0 < tf || return X
+    Y = try
+        with_domain(X, times)
+    catch e
+        e isa IncorrectArgument || rethrow()
+        g = time_grid(X)
+        issue(
+            "the $what is not defined on [t0, tf] = [$t0, $tf]";
+            suggestion=if g === nothing
+                e.reason
+            else
+                "its grid goes from $(first(g)) to $(last(g))"
+            end,
+        )
+        return nothing
+    end
+    # one evaluation, to check the shape of the values (a function is not known before)
+    y = try
+        Y(t0)
+    catch e
+        issue("the $what cannot be evaluated at t0 = $t0: $(sprint(showerror, e))")
+        return nothing
+    end
+    ok = n == 1 ? y isa Number : (y isa AbstractVector{<:Number} && length(y) == n)
+    ok || (
+        issue(
+            "the value of the $what at t0 has the wrong shape";
+            suggestion=if n == 1
+                "a number is expected (DIM1), got $(typeof(y))"
+            else
+                "a vector of length $n is expected, got $(typeof(y))"
+            end,
+        );
+        return nothing
+    )
+    return Y
+end
+
+_make_trajectory(x::AbstractTrajectory, n, interp) = x
+function _make_trajectory(p::Tuple, n, interp)
+    length(p) == 2 || return nothing
+    g, v = p
+    g isa AbstractVector{<:Real} || throw(
+        IncorrectArgument(
+            "the grid is not a vector of real numbers";
+            got=string(typeof(g)),
+            context="(grid, values)",
+        ),
+    )
+    v isa AbstractArray{<:Number} || throw(
+        IncorrectArgument(
+            "the values are not a vector or a matrix of numbers";
+            got=string(typeof(v)),
+            suggestion="for vector values, give a matrix with one column per time " *
+                       "(for instance reduce(hcat, values))",
+            context="(grid, values)",
+        ),
+    )
+    return SampledTrajectory(g, v; interpolation=interp)
+end
+# any other callable is a function of the time; its values are checked at t0
+function _make_trajectory(f, n, interp)
+    (f isa Function || !isempty(methods(f))) || return nothing
+    return FunctionTrajectory(f, n)
+end
+
+# ---------------------------------------------------------------------------------------
+# Getters
+
+"""
+$(TYPEDSIGNATURES)
+
+The model of a solution.
+"""
+model(sol::Solution) = sol.model
+
+Models.state(sol::Solution) = sol.state
+Models.control(sol::Solution) = sol.control
+Models.variable(sol::Solution) = sol.variable
+
+"""
+$(TYPEDSIGNATURES)
+
+The costate of a solution, a trajectory of the dimension of the state (`nothing` when
+not given).
+"""
+costate(sol::Solution) = sol.costate
+
+"""
+$(TYPEDSIGNATURES)
+
+``p^0``: `-1` for `:min` and `+1` for `:max` in the normal case, `0` in the abnormal one.
+"""
+costate_normalisation(sol::Solution) = sol.costate_normalisation
+
+Models.initial_time(sol::Solution) = sol.times[1]
+Models.final_time(sol::Solution) = sol.times[2]
+Trajectories.time_grid(sol::Solution) = time_grid(sol.state)
+
+Models.objective(sol::Solution) = sol.objective
+
+"The number of iterations, as reported (`nothing` when not given)."
+iterations(sol::Solution) = sol.iterations
+"The status, as reported."
+status(sol::Solution) = sol.status
+"The message, as reported."
+message(sol::Solution) = sol.message
+"Whether the producer succeeded, as reported."
+successful(sol::Solution) = sol.successful
+"Anything else the producer keeps."
+infos(sol::Solution) = sol.infos
+"The violation of the constraints, as reported (`nothing` when not given)."
+constraints_violation(sol::Solution) = sol.constraints_violation
+
+for f in (
+    :state_dimension,
+    :state_name,
+    :state_components,
+    :control_dimension,
+    :control_name,
+    :control_components,
+    :variable_dimension,
+    :variable_name,
+    :variable_components,
+    :time_name,
+    :initial_time_name,
+    :final_time_name,
+    :has_fixed_initial_time,
+    :has_free_initial_time,
+    :has_fixed_final_time,
+    :has_free_final_time,
+)
+    @eval Models.$f(sol::Solution) = Models.$f(sol.model)
+end
+Objective.criterion(sol::Solution) = criterion(sol.model)
+
+function Base.show(io::IO, sol::Solution)
+    print(io, "Solution(status = :", sol.status, ", objective = ", sol.objective, ")")
+    return nothing
+end
+
+end
