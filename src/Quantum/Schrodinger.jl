@@ -89,6 +89,8 @@ The size of the state, as an array: `(n,)` for a vector, `(n, k)` for a matrix.
 """
 state_size(a::QuantumState) = (dimension(a), a.columns)
 state_size(a::QuantumState{:state}) = (dimension(a),)
+# always an array, also in dimension 1
+Basics.value_size(a::QuantumState) = state_size(a)
 
 # the default names of the entries are not listed
 function Arguments.implicit_names(a::QuantumState, names)

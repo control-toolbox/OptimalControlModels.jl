@@ -8,14 +8,15 @@ using OptimalControlModels.Quantum.QuantumTestKit: problem, problems
 const OCM = OptimalControlModels
 
 @testset "every problem passes every checker" begin
-    @test problems() == [:two_spin_gate, :state_transfer, :spin_chain]
+    @test problems() == [:two_spin_gate, :state_transfer, :spin_chain, :spin_flip]
     for p in problems()
         issues = check_problem(problem(p))
         @test isempty(issues)
         isempty(issues) || foreach(i -> @info(p, i.reason), issues)
         # the dynamics is that of the matrix of the Hamiltonian
         qu = build(problem(p).pre)
-        q, u = initial_state(qu), fill(0.3, control_dimension(qu))
+        q, m = initial_state(qu), control_dimension(qu)
+        u = m == 1 ? 0.3 : fill(0.3, m)
         v = has_variable(qu) ? 2.0 : nothing
         dq = similar(q)
         dynamics(qu)(dq, 0.2, q, u, v)

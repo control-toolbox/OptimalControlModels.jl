@@ -20,6 +20,7 @@ using ..Operators
 using ..PreModels
 using ..Constraints: constraint!
 using ..QuantumSetters
+using ..Solutions: Solution
 using ..TestKit: TestKit, TestProblem, samples, try_check
 using ..TestKit:
     TestKit,
@@ -27,12 +28,13 @@ using ..TestKit:
     block_callbacks,
     check_dynamics!,
     getter_modules,
+    known_initial_state,
     sample_arguments,
     state_sample,
     term_callback
 
 # not exported: `TestKit` exports the same names
-@compat public problems, problem
+@compat public problems, problem, exact_solutions, exact_solution
 
 # ---------------------------------------------------------------------------------------
 # Problems
@@ -164,8 +166,42 @@ function spin_chain()
     )
 end
 
+# a rotation of one spin between two given states, with the least energy: the control is constant
+function spin_flip()
+    X, _, _ = spin_matrices(2)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    quantum_state!(pre, [2], :state, "ψ")
+    control!(pre, 1)
+    initial_state!(pre, basis_state([2], [0]))
+    hamiltonian_term!(pre, 1, X, (t, u, v) -> u; uses=:control)
+    constraint!(pre, :point; equals=-im * basis_state([2], [1]), label=:target)
+    objective!(pre, :min; input=(t, u, v) -> u^2 / 2)
+    time_dependence!(pre; autonomous=true)
+    return TestProblem(
+        :spin_flip,
+        pre,
+        (
+            state_dimension=2,
+            control_dimension=1,
+            site_dimensions=[2],
+            state_count=1,
+            state_shape=:state,
+            initial_state=ComplexF64[1, 0],
+            has_mayer_cost=false,
+            has_input_cost=true,
+            is_autonomous=true,
+            constraint_kinds=(:point,),
+            constraint_labels=[:target],
+        ),
+    )
+end
+
 const _PROBLEMS = (
-    two_spin_gate=two_spin_gate, state_transfer=state_transfer, spin_chain=spin_chain
+    two_spin_gate=two_spin_gate,
+    state_transfer=state_transfer,
+    spin_chain=spin_chain,
+    spin_flip=spin_flip,
 )
 
 """
@@ -191,6 +227,46 @@ function problem(name::Symbol)
     return _PROBLEMS[name]()
 end
 
+# the costate follows the equation of the state, p' = -i H p
+function _exact_spin_flip()
+    qu = build(spin_flip().pre)
+    return Solution(
+        qu;
+        state=t -> [cos(π * t / 2) + 0im, -im * sin(π * t / 2)],
+        control=t -> float(π),
+        costate=t -> [-2π * sin(π * t / 2) + 0im, -2π * im * cos(π * t / 2)],
+        objective=π^2 / 2,
+        successful=true,
+        multipliers=(point=(equality=[-2π, 0.0, 0.0, 0.0],),),
+    )
+end
+
+const _EXACT = (spin_flip=_exact_spin_flip,)
+
+"""
+$(TYPEDSIGNATURES)
+
+The names of the quantum test problems with an exact solution.
+"""
+exact_solutions() = collect(keys(_EXACT))
+
+"""
+$(TYPEDSIGNATURES)
+
+The exact solution of the quantum test problem `name`, with its costate and multipliers, in
+the conventions of the specification. `TestKit.check_solution` checks it.
+"""
+function exact_solution(name::Symbol)
+    haskey(_EXACT, name) || throw(
+        IncorrectArgument(
+            "no exact solution for :$name";
+            suggestion="see QuantumTestKit.exact_solutions()",
+            context="QuantumTestKit.exact_solution",
+        ),
+    )
+    return _EXACT[name]()
+end
+
 # ---------------------------------------------------------------------------------------
 # Methods of the checkers
 # ---------------------------------------------------------------------------------------
@@ -201,6 +277,7 @@ function TestKit.getter_modules(::quModel)
 end
 
 TestKit.state_sample(qu::quModel, a) = initial_state(qu)        # columns of norm 1
+TestKit.known_initial_state(qu::quModel) = initial_state(qu)
 
 function TestKit.sample_arguments(::InputShape, ocp::AbstractModel)
     s = samples(ocp)

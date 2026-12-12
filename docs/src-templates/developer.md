@@ -138,7 +138,8 @@ can test its own on these problems.
 
 A solution holds its trajectories as subtypes of
 `OptimalControlModels.Trajectories.AbstractTrajectory{N}`, where `N` is the dimension of
-the values (a number when `N = 1`). A producer whose trajectories have their own
+the values (a number when `N = 1`), or their size when they are arrays, as
+`AbstractTrajectory{(4, 2)}` for matrices. A producer whose trajectories have their own
 representation (a polynomial on each interval of a mesh, for instance) gives them as
 they are, with a type of its own and these methods:
 
@@ -260,7 +261,13 @@ The pieces of a domain, with Quantum as the worked example:
    `Display` (`src/Quantum/QuantumDisplay.jl`).
 5. **The test kit**: `TestKit.sample_arguments`, `TestKit.check_dynamics!` and the test
    problems of the domain (`src/Quantum/QuantumTestKit.jl`).
-6. **The precompilation workload** of the domain (`src/Quantum/QuantumWorkload.jl`).
+6. **The solutions**: `Basics.value_size`, the size of a value of the state, when it is not
+   a vector of length `dimension` (`src/Quantum/Schrodinger.jl`); for callbacks of a new
+   shape, `Solutions.arguments_along` (called at each time) or `Solutions.arguments_at_ends`
+   (called once), from which the violation of the constraints is computed and the solution
+   checked (`src/Quantum/QuantumSolutions.jl`); `TestKit.known_initial_state` when the
+   initial value is a datum of the problem.
+7. **The precompilation workload** of the domain (`src/Quantum/QuantumWorkload.jl`).
 
 A minimal domain, problems whose state is a real square matrix, is in
 `test/domains/MatrixDomain.jl`, written outside the package with the public API and the

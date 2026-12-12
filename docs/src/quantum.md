@@ -296,6 +296,38 @@ check_supported(
 
 It checks the rest with the getters, for instance `locality(qu) ≤ 2` or `is_autonomous(qu)`.
 
+### Solutions
+
+A [`Solution`](spec.md#Solutions) of a quantum model has a state and a costate that are
+complex arrays of the size of the state, ``(n)`` or ``(n, k)``; on ``N`` times, or sampled on
+``N`` nodes, they have size ``(n, N)`` or ``(n, k, N)``. The multipliers of `:input` are
+functions of the time, those of `:static` and `:point` are vectors. The conventions are those
+of the specification for a [complex state](spec.md#Multipliers). The initial value is a datum
+of the problem, hence there is no condition on ``p(t_0)``. Without an integral cost nor a path
+constraint on the state, the costate follows the equation of the state,
+
+```math
+p'(t) = -i\,H\bigl(t, u(t), v\bigr)\,p(t).
+```
+
+The test problem `spin_flip` has an exact solution, which `TestKit.check_solution` checks:
+
+```@example qusol
+using OptimalControlModels, OptimalControlModels.Quantum
+using OptimalControlModels.TestKit: check_solution
+using OptimalControlModels.Quantum.QuantumTestKit: exact_solution
+
+sol = exact_solution(:spin_flip)
+```
+
+```@example qusol
+state(sol)(1.0), costate(sol)(1.0), size(state(sol)([0.0, 0.5, 1.0]))
+```
+
+```@example qusol
+check_solution(sol; grid=range(0, 1; length=11))
+```
+
 ## Abstract syntax
 
 ### Declarations

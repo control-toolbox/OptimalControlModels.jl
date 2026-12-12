@@ -6,7 +6,7 @@ vector of times, or in place. Used by the solutions of a model.
 module Trajectories
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
-using ..Basics: Basics, IncorrectArgument
+using ..Basics: Basics, IncorrectArgument, value_size
 
 export AbstractInterpolation, Linear, PiecewiseConstant
 export AbstractTrajectory, FunctionTrajectory, ConstantTrajectory, SampledTrajectory
@@ -46,9 +46,11 @@ struct PiecewiseConstant <: AbstractInterpolation end
 $(TYPEDEF)
 
 Abstract type of a trajectory with values of dimension `N`: a number when `N == 1`, a
-vector of length `N` otherwise. A trajectory `X` is evaluated as `X(t)` (at a time),
-`X(ts)` (on a vector of times: a vector when `N == 1`, an `N × length(ts)` matrix
-otherwise) and `X(out, ts)` or `X(out, t)` (in place). A trajectory has a domain, an
+vector of length `N` otherwise. For values that are arrays, `N` is their size, a tuple:
+`AbstractTrajectory{(4, 2)}` has values that are `4 × 2` matrices. A trajectory `X` is
+evaluated as `X(t)` (at a time), `X(ts)` (on a vector of times: a vector when `N == 1`,
+otherwise an array with one more dimension, the last one, for the times: an
+`N × length(ts)` matrix for vector values) and `X(out, ts)` or `X(out, t)` (in place). A trajectory has a domain, an
 interval of times outside of which it throws a `DomainError` (see `domain`).
 
 A new trajectory is a subtype with methods of `domain`, `with_domain` and of the
@@ -57,7 +59,17 @@ place) for vector values.
 """
 abstract type AbstractTrajectory{N} end
 
-Basics.dimension(::AbstractTrajectory{N}) where {N} = N
+Basics.dimension(X::AbstractTrajectory) = prod(value_size(X))
+
+# the size of the values: `()` for a number
+Basics.value_size(::AbstractTrajectory{N}) where {N} = _size(N)
+_size(n::Int) = n == 1 ? () : (n,)
+_size(sz::Tuple) = sz
+
+# the parameter of a trajectory with values of size `sz`
+_parameter(::Tuple{}) = 1
+_parameter(sz::Tuple{Int}) = sz[1] == 1 ? sz : sz[1]
+_parameter(sz::Tuple) = sz
 
 """
 $(TYPEDEF)
@@ -86,6 +98,21 @@ function FunctionTrajectory(f, n::Integer; domain::Tuple{Real,Real}=(-Inf, Inf))
 end
 
 """
+$(TYPEDSIGNATURES)
+
+The trajectory `t -> f(t)`, whose values are arrays of size `sz` (numbers for `()`), on
+the domain `(a, b)`.
+"""
+function FunctionTrajectory(
+    f, sz::Tuple{Vararg{Integer}}; domain::Tuple{Real,Real}=(-Inf, Inf)
+)
+    foreach(n -> _check_dimension(n, "FunctionTrajectory"), sz)
+    a, b = _check_domain(domain, "FunctionTrajectory")
+    N = _parameter(map(Int, sz))
+    return FunctionTrajectory{N,typeof(f),typeof(a)}(f, (a, b))
+end
+
+"""
 $(TYPEDEF)
 
 A trajectory with one value for all times.
@@ -93,7 +120,7 @@ A trajectory with one value for all times.
 $(TYPEDFIELDS)
 """
 struct ConstantTrajectory{N,V,T<:Real} <: AbstractTrajectory{N}
-    "the value: a number when `N == 1`, a vector otherwise"
+    "the value: a number when `N == 1`, an array otherwise"
     value::V
     "the domain, `(a, b)`"
     domain::Tuple{T,T}
@@ -102,8 +129,8 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The constant trajectory of value `value` (a number, or a vector of length at least 2),
-on the domain `(a, b)` (the whole real line by default).
+The constant trajectory of value `value` (a number, a vector of length at least 2, or an
+array with more dimensions), on the domain `(a, b)` (the whole real line by default).
 """
 function ConstantTrajectory(value; domain::Tuple{Real,Real}=(-Inf, Inf))
     a, b = _check_domain(domain, "ConstantTrajectory")
@@ -122,12 +149,15 @@ function ConstantTrajectory(value; domain::Tuple{Real,Real}=(-Inf, Inf))
         )
         v = collect(value)
         return ConstantTrajectory{n,typeof(v),typeof(a)}(v, (a, b))
+    elseif value isa AbstractArray{<:Number} && !isempty(value)
+        v = collect(value)
+        return ConstantTrajectory{_parameter(size(v)),typeof(v),typeof(a)}(v, (a, b))
     end
     return throw(
         IncorrectArgument(
-            "the value of a constant trajectory is a number or a vector of numbers";
+            "the value of a constant trajectory is a number or an array of numbers";
             got=string(typeof(value)),
-            expected="Number or AbstractVector{<:Number}",
+            expected="Number or a nonempty AbstractArray{<:Number}",
             context="ConstantTrajectory",
         ),
     )
@@ -145,7 +175,8 @@ struct SampledTrajectory{N,I<:AbstractInterpolation,T<:Real,V<:AbstractArray} <:
        AbstractTrajectory{N}
     "the grid, increasing"
     grid::Vector{T}
-    "the values: a vector when `N == 1`, an `N × length(grid)` matrix otherwise"
+    "the values: a vector when `N == 1`, otherwise an array whose last dimension is that of
+    the grid (an `N × length(grid)` matrix for vector values)"
     values::V
     "the interpolation"
     interpolation::I
@@ -157,14 +188,18 @@ end
 $(TYPEDSIGNATURES)
 
 The trajectory of values `values` at the nodes of `grid`, increasing: a vector of the
-length of the grid (dimension 1), or a matrix with one column per node. The domain is
-the interval of the grid by default; it must contain the grid.
+length of the grid (dimension 1), a matrix with one column per node (vector values), or
+an array whose last dimension is that of the grid (values that are arrays). The domain is
+the interval of the grid by default; it must contain the grid. The size of a value is read
+from `values`; given as `size`, it is checked, and `size=(1,)` is the only way to have
+vectors of length 1, with a `1 × length(grid)` matrix.
 """
 function SampledTrajectory(
     grid::AbstractVector{<:Real},
     values::AbstractArray{<:Number};
     interpolation::AbstractInterpolation=Linear(),
     domain::Union{Nothing,Tuple{Real,Real}}=nothing,
+    size::Union{Nothing,Tuple{Vararg{Integer}}}=nothing,
 )
     ctx = "SampledTrajectory"
     K = length(grid)
@@ -181,47 +216,40 @@ function SampledTrajectory(
             ),
         )
     end
-    if values isa AbstractVector
-        length(values) == K || throw(
-            IncorrectArgument(
-                "the values do not match the grid";
-                got="$(length(values)) values",
-                expected="$K values, one per node",
-                context=ctx,
-            ),
-        )
-        N = 1
-        vals = float.(collect(values))
-    elseif values isa AbstractMatrix
-        n, k = size(values)
-        k == K || throw(
-            IncorrectArgument(
-                "the values do not match the grid";
-                got="a $n × $k matrix",
-                expected="one column per node, $K columns",
-                context=ctx,
-            ),
-        )
-        n ≥ 2 || throw(
+    given = Base.size(values)
+    # in dimension 1, the values are a vector, unless the size says otherwise
+    if size === nothing && length(given) == 2 && given[1] == 1
+        throw(
             IncorrectArgument(
                 "the values of a trajectory of dimension 1 are a vector";
-                got="a 1 × $k matrix",
+                got="a 1 × $(given[2]) matrix",
                 expected="a vector of length $K",
                 suggestion="pass vec(values) (DIM1)",
                 context=ctx,
             ),
         )
-        N = n
-        vals = float.(Matrix(values))
-    else
-        throw(
-            IncorrectArgument(
-                "the values of a sampled trajectory are a vector or a matrix";
-                got=string(typeof(values)),
-                context=ctx,
-            ),
-        )
     end
+    sz = size === nothing ? Base.front(given) : map(Int, size)
+    (given == (sz..., K) && all(≥(1), sz)) || throw(
+        IncorrectArgument(
+            "the values do not match the grid";
+            got=if length(given) == 1
+                "$(given[1]) values"
+            else
+                "an array of size $(join(given, " × "))"
+            end,
+            expected=if isempty(sz)
+                "$K values, one per node"
+            elseif length(sz) == 1
+                "one column per node, size $(sz[1]) × $K"
+            else
+                "the nodes along the last dimension, size $(join((sz..., K), " × "))"
+            end,
+            context=ctx,
+        ),
+    )
+    N = _parameter(sz)
+    vals = float.(Array(values))
     g = float.(collect(grid))
     T = eltype(g)
     if domain === nothing
@@ -266,11 +294,11 @@ function SelectedTrajectory(
     X::AbstractTrajectory{M}, rows::AbstractVector{<:Integer}
 ) where {M}
     r = collect(Int, rows)
-    (M ≥ 2 && !isempty(r) && all(i -> 1 ≤ i ≤ M, r)) || throw(
+    (M isa Int && M ≥ 2 && !isempty(r) && all(i -> 1 ≤ i ≤ M, r)) || throw(
         IncorrectArgument(
             "the rows are not components of the trajectory";
             got=string(r),
-            expected="indices in 1:$M, for a trajectory of dimension at least 2",
+            expected="indices of components, for a trajectory with vector values",
             context="SelectedTrajectory",
         ),
     )
@@ -307,7 +335,9 @@ function with_domain(X::SelectedTrajectory, d::Tuple{Real,Real})
     return SelectedTrajectory(with_domain(X.parent, d), X.rows)
 end
 function with_domain(X::SampledTrajectory, d::Tuple{Real,Real})
-    return SampledTrajectory(X.grid, X.values; interpolation=X.interpolation, domain=d)
+    return SampledTrajectory(
+        X.grid, X.values; interpolation=X.interpolation, domain=d, size=value_size(X)
+    )
 end
 
 """
@@ -340,7 +370,7 @@ Base.values(X::SampledTrajectory) = X.values
     value_at(X, t)
 
 The value of the trajectory `X` at a time `t` of its domain, checked before the call: a
-number for a trajectory of dimension 1, a vector otherwise. A new trajectory type adds a
+number for a trajectory of dimension 1, an array of its size otherwise. A new trajectory type adds a
 method.
 """
 function value_at end
@@ -350,8 +380,9 @@ value_at(X::ConstantTrajectory, t) = copy(X.value)
 function value_at(X::SampledTrajectory{1}, t)
     return _interp_scalar(X.interpolation, X.grid, X.values, t)
 end
-function value_at(X::SampledTrajectory{N}, t) where {N}
-    out = Vector{promote_type(eltype(X.values), typeof(float(t)))}(undef, N)
+function value_at(X::SampledTrajectory, t)
+    T = promote_type(eltype(X.values), typeof(float(t)))
+    out = Array{T}(undef, value_size(X))
     value_at!(out, X, t)
     return out
 end
@@ -362,14 +393,14 @@ value_at(X::SelectedTrajectory, t) = value_at(X.parent, t)[X.rows]
 """
     value_at!(out, X, t)
 
-The value of the trajectory `X`, of vector values, at a time `t` of its domain, written
+The value of the trajectory `X`, whose values are arrays, at a time `t` of its domain, written
 into `out`. By default, from `value_at`; a new trajectory type may add a method that does
 not allocate.
 """
 value_at!(out, X::AbstractTrajectory, t) = (out.=value_at(X, t); out)
 value_at!(out, X::ConstantTrajectory, t) = (out.=X.value; out)
 function value_at!(out, X::SampledTrajectory, t)
-    return _interp_column!(out, X.interpolation, X.grid, X.values, t)
+    return _interp_value!(out, X.interpolation, X.grid, X.values, t)
 end
 
 # index of the interval [g[i], g[i+1]) that holds t, clamped to 1:K
@@ -389,26 +420,27 @@ function _interp_scalar(::Linear, g, v, t)
     w = (t - g[i]) / (g[i + 1] - g[i])
     return v[i] + w * (v[i + 1] - v[i])
 end
-function _interp_column!(out, ::PiecewiseConstant, g, v, t)
-    i = _bracket(g, t)
-    @inbounds for r in axes(v, 1)
-        out[r] = v[r, i]
+# the value at the node i is the part (i - 1) L + 1, …, i L of the values
+function _node!(out, v, i, L)
+    o = (i - 1) * L
+    @inbounds for r in 1:L
+        out[r] = v[o + r]
     end
     return out
 end
-function _interp_column!(out, ::Linear, g, v, t)
+function _interp_value!(out, ::PiecewiseConstant, g, v, t)
+    return _node!(out, v, _bracket(g, t), length(v) ÷ length(g))
+end
+function _interp_value!(out, ::Linear, g, v, t)
     K = length(g)
-    if t ≤ g[1] || t ≥ g[K]
-        i = t ≤ g[1] ? 1 : K
-        @inbounds for r in axes(v, 1)
-            out[r] = v[r, i]
-        end
-        return out
-    end
+    L = length(v) ÷ K
+    t ≤ g[1] && return _node!(out, v, 1, L)
+    t ≥ g[K] && return _node!(out, v, K, L)
     i = _bracket(g, t)
     w = (t - g[i]) / (g[i + 1] - g[i])
-    @inbounds for r in axes(v, 1)
-        out[r] = v[r, i] + w * (v[r, i + 1] - v[r, i])
+    o = (i - 1) * L
+    @inbounds for r in 1:L
+        out[r] = v[o + r] + w * (v[o + L + r] - v[o + r])
     end
     return out
 end
@@ -439,17 +471,24 @@ end
 function (X::AbstractTrajectory{1})(ts::AbstractVector{<:Real})
     return [X(t) for t in ts]
 end
-function (X::AbstractTrajectory{N})(ts::AbstractVector{<:Real}) where {N}
+function (X::AbstractTrajectory)(ts::AbstractVector{<:Real})
     K = length(ts)
-    K == 0 && return Matrix{Float64}(undef, N, 0)
-    first_value = X(ts[1])
-    out = Matrix{eltype(first_value)}(undef, N, K)
-    out[:, 1] .= first_value
-    for k in 2:K
-        _check_time(X, ts[k])
-        value_at!(view(out, :, k), X, ts[k])
+    sz = value_size(X)
+    K == 0 && return Array{Float64}(undef, sz..., 0)
+    first_value = X(first(ts))
+    out = Array{eltype(first_value)}(undef, sz..., K)
+    _slice(out, X, 1) .= first_value
+    for (k, t) in enumerate(ts)
+        k == 1 && continue
+        _check_time(X, t)
+        value_at!(_slice(out, X, k), X, t)
     end
     return out
+end
+
+# the value number k of batched values
+@inline function _slice(out, ::AbstractTrajectory{N}, k) where {N}
+    return view(out, ntuple(_ -> Colon(), Val(length(_size(N))))..., k)
 end
 
 function (X::AbstractTrajectory{1})(out::AbstractVector, ts::AbstractVector{<:Real})
@@ -459,25 +498,23 @@ function (X::AbstractTrajectory{1})(out::AbstractVector, ts::AbstractVector{<:Re
     end
     return out
 end
-function (X::AbstractTrajectory{N})(
-    out::AbstractMatrix, ts::AbstractVector{<:Real}
-) where {N}
-    _check_size(out, (N, length(ts)))
-    for k in eachindex(ts)
-        _check_time(X, ts[k])
-        value_at!(view(out, :, k), X, ts[k])
+function (X::AbstractTrajectory)(out::AbstractArray, ts::AbstractVector{<:Real})
+    _check_size(out, (value_size(X)..., length(ts)))
+    for (k, t) in enumerate(ts)
+        _check_time(X, t)
+        value_at!(_slice(out, X, k), X, t)
     end
     return out
 end
-function (X::AbstractTrajectory{N})(out::AbstractVector, t::Real) where {N}
-    N ≥ 2 || throw(
+function (X::AbstractTrajectory{N})(out::AbstractArray, t::Real) where {N}
+    N === 1 && throw(
         IncorrectArgument(
             "a trajectory of dimension 1 has scalar values";
             suggestion="call X(t)",
             context="in-place evaluation",
         ),
     )
-    _check_size(out, (N,))
+    _check_size(out, value_size(X))
     _check_time(X, t)
     return value_at!(out, X, t)
 end

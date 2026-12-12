@@ -13,11 +13,17 @@ function code_text(s)
     return join(lines, '\n')
 end
 
-# The folders of the domains: every folder `src/<Domain>/` of the package, and
+# The submodules of the core that are in a folder of their own (MOD1): not domains.
+const CORE_FOLDERS = ("Solutions", "Trajectories")
+
+# The folders of the domains: every other folder `src/<Domain>/` of the package, and
 # `test/domains/` for the domains written outside it.
 function domain_dirs(root)
     src = joinpath(root, "src")
-    dirs = [joinpath(src, d) for d in readdir(src) if isdir(joinpath(src, d))]
+    dirs = [
+        joinpath(src, d) for
+        d in readdir(src) if isdir(joinpath(src, d)) && !(d in CORE_FOLDERS)
+    ]
     isdir(joinpath(root, "test", "domains")) &&
         push!(dirs, joinpath(root, "test", "domains"))
     return dirs
@@ -32,9 +38,15 @@ end
 function core_modules(root)
     return filter!(
         !=("OptimalControlModels"),
-        sort!([
-            splitext(f)[1] for f in readdir(joinpath(root, "src")) if endswith(f, ".jl")
-        ]),
+        sort!(
+            [
+                [
+                    splitext(f)[1] for
+                    f in readdir(joinpath(root, "src")) if endswith(f, ".jl")
+                ]
+                collect(CORE_FOLDERS)
+            ],
+        ),
     )
 end
 

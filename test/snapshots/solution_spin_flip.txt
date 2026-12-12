@@ -1,0 +1,9 @@
+Solution (status :unknown, successful)
+  time       t ∈ [0.0, 1.0]
+  state      ψ(t) ∈ C², a function of the time
+  control    u(t) ∈ R, a function of the time
+  objective  4.934802200544679 (min)
+  costate    a function of the time, p⁰ = -1
+  multipliers :point
+
+Solution(status = :unknown, objective = 4.934802200544679)

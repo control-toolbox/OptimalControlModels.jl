@@ -29,6 +29,7 @@ using ..OptimalControlModels:
     Objective,
     PreModels,
     Resolution,
+    Solutions,
     Syntax,
     TestKit,
     Times
@@ -44,6 +45,7 @@ include("QuantumResolution.jl")
 include("Hamiltonians.jl")
 include("QuantumAbstract.jl")
 include("QuantumDisplay.jl")
+include("QuantumSolutions.jl")
 include("QuantumTestKit.jl")
 include("QuantumWorkload.jl")
 
