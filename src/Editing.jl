@@ -142,8 +142,8 @@ Replace each callback `f` of the pre-model (dynamics, objective terms, constrain
 declarations) by `w(f)`, with `map_functions` on each of them. The arguments, the time
 points and the abstract definition are kept. So is the time dependence, which is then
 declared if the new callbacks do not show it. If a callback family has no method, the
-`IncorrectArgument` is thrown before any change: reset the definition with `definition!`
-when the new callbacks no longer match it.
+`IncorrectArgument` is thrown before any change: reset the definition with
+`OptimalControlModels.definition!` when the new callbacks no longer match it.
 """
 function map_functions!(w, pre::PreModel)
     # all mapped first, then assigned: a family without a method leaves `pre` unchanged

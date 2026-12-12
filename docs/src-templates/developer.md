@@ -221,7 +221,25 @@ functions, and refuses those whose arguments have changed. This stays with the f
 through every edit.
 
 **Definitions.** The definition of a problem is a subtype of
-`OptimalControlModels.AbstractDefinition`. One that depends on the content of the problem
+`OptimalControlModels.AbstractDefinition`. A parser other than `@def` defines its own, and
+stores it with `OptimalControlModels.definition!(pre, d)`, which is public and not exported:
+
+```julia
+struct MyDefinition <: OptimalControlModels.AbstractDefinition
+    expr::Expr
+end
+# it holds a mutable object, hence these three methods
+Base.copy(d::MyDefinition) = MyDefinition(deepcopy(d.expr))
+Base.:(==)(a::MyDefinition, b::MyDefinition) = a.expr == b.expr
+Base.hash(d::MyDefinition, h::UInt) = hash(d.expr, hash(:MyDefinition, h))
+# optional: what `expression(ocp)` gives
+OptimalControlModels.expression(d::MyDefinition) = deepcopy(d.expr)
+
+OptimalControlModels.definition!(pre, MyDefinition(ex))
+```
+
+The display shows the name of the type, or the text given by a method of
+`OptimalControlModels.definition_text`. A definition that depends on the content of the problem
 adds a method to `OptimalControlModels.current_definition(d, pre)`, which returns what still
 holds of `d`; `build` and the getters call it. The setters thus know nothing of the
 definitions.

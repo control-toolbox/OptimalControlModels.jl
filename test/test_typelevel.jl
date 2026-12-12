@@ -99,25 +99,19 @@ end
     sc = state_components(ocp)
     push!(sc, "z")
     @test state_components(ocp) == ["x₁", "x₂"]
-    ex = :(a + b)
-    pre = tl_pre()
-    definition!(pre, ex)
-    ocp = build(pre)
-    h = hash(ocp)
-    push!(ex.args, :c)
-    @test hash(ocp) == h && definition(ocp).expr == :(a + b)
 end
 
 # from the review of pull request #17
 @testset "definitions copied, time points checked by the registry" begin
-    # definitions given as objects are copied too, and getters hand out copies
+    # the getters of the definition hand out copies
     ex = :(a + b)
     pre = tl_pre()
-    definition!(pre, OCM.ExpressionDefinition(ex))
+    OCM.definition!(pre, BlockDefinition(ex))
     ocp = build(pre)
     h = hash(ocp)
     push!(ex.args, :c)
     push!(definition(ocp).expr.args, :z)
+    push!(expression(ocp).args, :z)
     @test hash(ocp) == h && definition(ocp).expr == :(a + b)
     # the registry checks its points
     @test_throws IncorrectArgument OCM.TimeRegistry(

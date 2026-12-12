@@ -92,7 +92,6 @@ export time!,
     dynamics!,
     objective!,
     time_dependence!,
-    definition!,
     constraint!,
     time_point!,
     argument!
@@ -197,7 +196,7 @@ terms
 @compat public is_declared, declared_names, argument
 @compat public AbstractDefinition,
 EmptyDefinition,
-ExpressionDefinition,
+definition!,
 StatementDefinition,
 StatementRecord,
 statements,

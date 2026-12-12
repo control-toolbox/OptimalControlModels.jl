@@ -4,11 +4,29 @@ This file lists the breaking changes of OptimalControlModels, with the code to c
 
 ## Breaking changes (Unreleased)
 
-Three inputs that 0.1.0 accepted with another meaning than the one intended are now refused.
+Three inputs that 0.1.0 accepted with another meaning than the one intended are now refused, and an expression is no longer a definition.
 
 - **`@def` and `@update` refuse a cost, or a part of it outside the integral, that reads nothing of the problem**, such as `tf → min` where `tf` is not declared and has a value outside the block: the cost was then a constant. For a free final time, declare `tf ∈ R, variable`; for a constant, write `$tf → min`. A literal (`0 → min`) and `∫(1) → min` are unchanged.
 - **`@def` and `@update` refuse a side of a constraint that is itself a relation**, such as `(0 ≤ x₁(t)) ≤ 1`, which compared a Boolean with 1 and always held. Write `0 ≤ x₁(t) ≤ 1`. A condition inside a formula (`ifelse(t ≤ 1, …, …)`) is unchanged.
 - **`Quantum.update_hamiltonian_term!` requires `sites` with a new matrix for a term on several sites.** The sites are stored sorted, and the matrix was read in this order, not in that of the declaration. `update_hamiltonian_term!(pre, :zx; matrix=kron(Z, X))` becomes `update_hamiltonian_term!(pre, :zx; sites=(2, 1), matrix=kron(Z, X))`, where `sites` is the order of the factors of `kron`. Terms on one site are unchanged.
+- **`definition!(pre, ::Expr)` and `ExpressionDefinition` are removed, and `definition!` is no longer exported.** A problem written with `@def` has its definition without any call, and is unchanged. A parser that targets the functional API stores a definition of its own type, with the qualified name:
+
+```julia
+# before
+definition!(pre, ex)
+
+# after
+struct MyDefinition <: OptimalControlModels.AbstractDefinition
+    expr::Expr
+end
+Base.copy(d::MyDefinition) = MyDefinition(deepcopy(d.expr))
+Base.:(==)(a::MyDefinition, b::MyDefinition) = a.expr == b.expr
+Base.hash(d::MyDefinition, h::UInt) = hash(d.expr, hash(:MyDefinition, h))
+OptimalControlModels.expression(d::MyDefinition) = deepcopy(d.expr)
+OptimalControlModels.definition_text(d::MyDefinition) = string(d.expr)   # display
+
+OptimalControlModels.definition!(pre, MyDefinition(deepcopy(ex)))
+```
 
 ## Non-breaking note (Unreleased)
 

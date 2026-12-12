@@ -495,13 +495,6 @@ definition type adds a method; the fallback is the name of the type.
 definition_text(d) = string(nameof(typeof(d)))
 definition_text(::EmptyDefinition) = nothing
 definition_text(::StatementDefinition) = nothing      # its formulas are in the other lines
-function definition_text(d::ExpressionDefinition)
-    s = "expression"
-    for l in split(string(Base.remove_linenums!(deepcopy(d.expr))), '\n')
-        s *= "\n      " * l
-    end
-    return s
-end
 
 function _definition_line(io, d)
     s = definition_text(d)

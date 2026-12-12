@@ -309,9 +309,6 @@ end
     @test Display.dynamics_text(dynamics_declaration(pre), nm, 2) ==
         "dx/dt = f(t, x(t), u(t), v), given on rows 1; rows 2 missing"
     @test definition_text(OCM.EmptyDefinition()) === nothing
-    @test startswith(
-        definition_text(OCM.ExpressionDefinition(:(a + b))), "expression\n      a + b"
-    )
     @test definition_text(OtherDefinition()) == "OtherDefinition"
 end
 

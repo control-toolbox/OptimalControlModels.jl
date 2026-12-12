@@ -158,7 +158,6 @@ ocp = build(pre)
 | `objective!(pre, criterion=:min; mayer, lagrange)` | objective | none |
 | `constraint!(pre, kind; rg, f, lb, ub, label, codim_f)` | one constraint | depends on the kind (below) |
 | `time_dependence!(pre; autonomous)` | time dependence | none |
-| `definition!(pre, d)` | abstract definition | none |
 
 The rules are the following.
 
@@ -239,14 +238,14 @@ setter that needs a dimension to check its input requires the argument that carr
 
 ### Abstract definition
 
-`definition!(pre, d)` stores an abstract definition `d::AbstractDefinition` (for
-instance an expression produced by a parser that targets the functional API).
-`definition!(pre, ex::Expr)` wraps `ex` in an `ExpressionDefinition`. OCM treats the
-definition as opaque: it stores, returns and displays it, and never interprets it. A
-pre-model without definition holds an `EmptyDefinition`. A problem written with the
+A pre-model without definition holds an `EmptyDefinition`. A problem written with the
 [abstract syntax](abstract.md) holds a `StatementDefinition`, which knows what each
 statement declared: the getters and `build` drop what no longer holds
-(`current_definition`).
+(`current_definition`). Another parser that targets the functional API stores its own
+`d::AbstractDefinition` with `OptimalControlModels.definition!(pre, d)`, a function of the
+developer API, public and not exported, called once as the setters are
+(`replace=true` to replace). OCM treats such a definition as opaque: it stores, returns and
+displays it, and never interprets it.
 
 ## Build and validation
 
@@ -761,8 +760,8 @@ core code never lists the members of a family.
 2. **Dynamics forms**: `AbstractDynamics`, with `FullDynamics` and `PartialDynamics`.
 3. **Objective terms**: `AbstractObjectiveTerm`, with `MayerTerm` and `LagrangeTerm`.
 4. **Constraint kinds**: `AbstractConstraintKind`, and the kind interface below.
-5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
-   `ExpressionDefinition` and `StatementDefinition`; `current_definition`. The statements of a
+5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition` and
+   `StatementDefinition`; `definition!` and `current_definition`. The statements of a
    problem are read with `statements` (`StatementRecord`) and `has_complete_definition`.
 6. **Trajectories** ([above](#Trajectories)): `AbstractTrajectory`, with
    `FunctionTrajectory`, `ConstantTrajectory`, `SampledTrajectory` and

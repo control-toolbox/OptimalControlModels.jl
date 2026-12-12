@@ -394,21 +394,19 @@ end
 
 @testset "test_definition" begin
     ex = :(x = 1)
-    d = OCM.ExpressionDefinition(ex)
+    d = BlockDefinition(ex)
     @test d isa OCM.AbstractDefinition && OCM.EmptyDefinition() isa OCM.AbstractDefinition
     @test d.expr == ex
     pre = PreModel()
     @test definition(pre) isa OCM.EmptyDefinition
-    definition!(pre, OCM.EmptyDefinition())
+    OCM.definition!(pre, OCM.EmptyDefinition())
     @test definition(pre) isa OCM.EmptyDefinition
-    for x in (ex, d)                                # an expression, or a definition
-        pre = ct_pre()
-        definition!(pre, x)
-        @test definition(pre) == d
-        ocp = build(pre)
-        @test has_abstract_definition(ocp)
-        @test definition(ocp).expr == ex
-    end
+    pre = ct_pre()
+    OCM.definition!(pre, d)
+    @test definition(pre) == d
+    ocp = build(pre)
+    @test has_abstract_definition(ocp)
+    @test definition(ocp).expr == ex
     for p in (pre, build(pre), definition(pre))
         @test expression(p) == ex
         push!(expression(p).args, 1)               # a copy
@@ -417,12 +415,6 @@ end
     ocp = build(ct_pre())
     @test !has_abstract_definition(ocp)
     @test definition(ocp) isa OCM.EmptyDefinition
-    # an array interpolated in the expression is copied too
-    pre = ct_pre()
-    definition!(pre, :(y == $([1.0 2.0]) * x))
-    ocp = build(pre)
-    expression(ocp).args[3].args[2][1] = 99
-    @test expression(ocp).args[3].args[2] == [1.0 2.0]
 end
 
 @testset "test_defaults" begin

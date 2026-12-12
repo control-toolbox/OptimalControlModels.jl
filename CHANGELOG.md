@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### ⚠️ Breaking Changes
 
 - These three refusals. See [BREAKING.md](BREAKING.md).
+- **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
 
 ## [0.1.0] - 2026-12-10
 

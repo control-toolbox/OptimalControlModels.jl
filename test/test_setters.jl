@@ -3,8 +3,8 @@ using OptimalControlModels.PreModels:
     is_declared,
     declared_names,
     EmptyDefinition,
-    ExpressionDefinition,
-    AbstractDefinition
+    AbstractDefinition,
+    definition!
 using OptimalControlModels.Dynamics:
     FullDynamics,
     PartialDynamics,
@@ -173,11 +173,15 @@ end
     time_dependence!(pre; autonomous=false, replace=true)
     @test time_dependence(pre) === NonAutonomous()
     @test definition(pre) isa EmptyDefinition
-    definition!(pre, :(x = 1))
-    @test definition(pre) == ExpressionDefinition(:(x = 1))
-    @test_throws PreconditionError definition!(pre, :(x = 2))
-    definition!(pre, :(x = 2); replace=true)
+    @test isnothing(definition!(pre, BlockDefinition(:(x = 1))))
+    @test definition(pre) == BlockDefinition(:(x = 1)) && is_declared(pre, :definition)
+    @test_throws PreconditionError definition!(pre, BlockDefinition(:(x = 2)))
+    definition!(pre, BlockDefinition(:(x = 2)); replace=true)
     @test definition(pre).expr == :(x = 2)
+    # an expression is not a definition; the setter is public, and not exported
+    @test_throws MethodError definition!(PreModel(), :(x = 1))
+    @test !Base.isexported(OCM, :definition!)
+    VERSION < v"1.11" || @test Base.ispublic(OCM, :definition!)
 end
 
 @testset "order is free except where a dimension is needed" begin
@@ -199,7 +203,6 @@ end
     @test hash(FullDynamics(f!)) == hash(FullDynamics(f!))
     @test hash(PartialDynamics([(1:2) => f!])) == hash(PartialDynamics([(1:2) => f!]))
     @test length(Set([MayerTerm(g), MayerTerm(g)])) == 1
-    @test hash(ExpressionDefinition(:(x = 1))) == hash(ExpressionDefinition(:(x = 1)))
     pre1, pre2 = PreModel(), PreModel()
     objective!(pre1; mayer=g, lagrange=f0)
     objective!(pre2; mayer=g, lagrange=f0)

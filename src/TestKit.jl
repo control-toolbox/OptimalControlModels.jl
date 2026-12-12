@@ -380,13 +380,6 @@ function nonautonomous()
     objective!(pre, :min; lagrange=(t, x, u, v) -> t * u^2)
     constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x - t; nothing), lb=-1, ub=1)
     time_dependence!(pre; autonomous=false)
-    definition!(pre, :(
-        begin
-            t ∈ [1, 3], time
-            x ∈ R, state
-            u ∈ R, control
-        end
-    ))
     return TestProblem(
         :nonautonomous,
         pre,
@@ -395,7 +388,6 @@ function nonautonomous()
             final_time=3.0,
             is_autonomous=false,
             is_nonautonomous=true,
-            has_abstract_definition=true,
             dim_path_constraints_nl=1,
         ),
     )

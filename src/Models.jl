@@ -1133,7 +1133,6 @@ Also for a pre-model. A definition type of an extension adds a method when it ha
 expression.
 """
 expression(::AbstractDefinition) = nothing
-expression(d::ExpressionDefinition) = deepcopy(d.expr)   # arrays can be interpolated
 expression(ocp::AbstractModel) = expression(ocp.definition)
 expression(pre::PreModel) = expression(definition(pre))
 

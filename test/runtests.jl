@@ -20,6 +20,18 @@ end
 # the reasons of the inconsistencies of a pre-model
 reasons(pre) = [i.reason for i in validate(pre)]
 
+# A definition of another package: a block of code, which it copies. It has an expression and a
+# text in the display.
+struct BlockDefinition <: OCM.AbstractDefinition
+    expr::Expr
+    BlockDefinition(ex::Expr) = new(deepcopy(ex))
+end
+Base.copy(d::BlockDefinition) = BlockDefinition(d.expr)
+Base.:(==)(a::BlockDefinition, b::BlockDefinition) = a.expr == b.expr
+Base.hash(d::BlockDefinition, h::UInt) = hash(d.expr, hash(:BlockDefinition, h))
+OCM.expression(d::BlockDefinition) = deepcopy(d.expr)
+OCM.Display.definition_text(d::BlockDefinition) = "block $(d.expr)"
+
 @testset "OptimalControlModels" begin
     @testset "Basics" include("test_basics.jl")
     @testset "Arguments" include("test_arguments.jl")
