@@ -39,6 +39,11 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    functions are not stacked, since each label is evaluated at its own time point;
 5. `show_math(io, kind, block, names)` (in `OptimalControlModels.Display`), for the
    display, with the names of the problem read from `names` by `argument_name`.
+6. `multiplier_shape`, the shape of its multipliers in a solution: `EndpointShape()`
+   here (vectors, as for the boundary constraints), since its callbacks have a shape of
+   their own. Without it, a solution that gives these multipliers is reported as
+   inconsistent; the violation of the kind is not computed by
+   `constraints_violation(sol; grid)`, which leaves it out.
 
 `requires`, `kind_issues` and `show_math` have defaults (no requirement, no issue, the
 name of the block type); a required method that is missing is reported by a
@@ -128,6 +133,28 @@ conditions in the conventions of the specification (dynamics, costate equation,
 stationarity in the control, signs and complementarity of the multipliers,
 transversality, constraints), by central differences on `grid`: a producer of solutions
 can test its own on these problems.
+
+## Adding a trajectory type
+
+A solution holds its trajectories as subtypes of
+`OptimalControlModels.Trajectories.AbstractTrajectory{N}`, where `N` is the dimension of
+the values (a number when `N = 1`). A producer whose trajectories have their own
+representation (a polynomial on each interval of a mesh, for instance) gives them as
+they are, with a type of its own and these methods:
+
+1. `Trajectories.value_at(X, t)`, the value at a time `t` of the domain (the domain is
+   checked before, with its tolerance), and optionally, for vector values,
+   `Trajectories.value_at!(out, X, t)`, in place without allocation (by default, from
+   `value_at`);
+2. `Trajectories.domain(X)`, the interval `(a, b)` where it is defined (by default the
+   field `domain`), and `Trajectories.with_domain(X, (t0, tf))`, a copy on
+   ``[t_0, t_f]``, called by `Solution`; it throws an `IncorrectArgument`, whose
+   reason is reported, for a domain that its data do not cover (another exception is
+   reported with its message);
+3. optionally `Trajectories.time_grid(X)`, its grid (by default `nothing`), used as the
+   default grid of `constraints_violation` and of `TestKit.check_solution`.
+
+The evaluations `X(t)`, `X(ts)` and `X(out, ts)` are generic.
 
 ## Adding a cost term
 

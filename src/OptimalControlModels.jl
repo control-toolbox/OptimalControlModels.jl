@@ -160,7 +160,9 @@ Linear,
 PiecewiseConstant,
 interpolation,
 domain,
-with_domain
+with_domain,
+value_at,
+value_at!
 @compat public map_functions, map_functions!
 @compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 @compat public AbstractArgument,

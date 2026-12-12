@@ -263,7 +263,7 @@ function _variable(variable, q, issue)
     if variable isa AbstractVector{<:Real} && length(variable) == q
         return collect(variable)
     end
-    issue("the variable is not a vector of length $q"; suggestion="got $(typeof(variable))")
+    issue("the variable is not a vector of length $q"; suggestion="got $(_what(variable))")
     return nothing
 end
 
@@ -323,12 +323,12 @@ function _trajectory(x, n, times, interp, what, issue)
     Y = try
         with_domain(X, times)
     catch e
-        e isa IncorrectArgument || rethrow()
+        e isa Exception || rethrow()
         g = time_grid(X)
         issue(
             "the $what is not defined on [t0, tf] = [$t0, $tf]";
             suggestion=if g === nothing
-                e.reason
+                e isa IncorrectArgument ? e.reason : sprint(showerror, e)
             else
                 "its grid goes from $(first(g)) to $(last(g))"
             end,
@@ -347,9 +347,9 @@ function _trajectory(x, n, times, interp, what, issue)
         issue(
             "the value of the $what at t0 has the wrong shape";
             suggestion=if n == 1
-                "a number is expected (DIM1), got $(typeof(y))"
+                "a number is expected (DIM1), got $(_what(y))"
             else
-                "a vector of length $n is expected, got $(typeof(y))"
+                "a vector of length $n is expected, got $(_what(y))"
             end,
         );
         return nothing
@@ -395,6 +395,10 @@ function _covers(X, t)
     end
     return true
 end
+
+# what a value is, for a message
+_what(y::AbstractVector) = "a $(typeof(y)) of length $(length(y))"
+_what(y) = "a $(typeof(y))"
 
 # ---------------------------------------------------------------------------------------
 # Multipliers
@@ -510,7 +514,7 @@ function _endpoint_value(x, r, what, issue)
         suggestion=if r == 1
             "a number is expected (one row)"
         else
-            "a vector of length $r is expected, got $(typeof(x))"
+            "a vector of length $r is expected, got $(_what(x))"
         end,
     )
     return nothing

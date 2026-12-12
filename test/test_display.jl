@@ -89,3 +89,15 @@ end
         @test sprint(show, MIME"text/plain"(), part) == text
     end
 end
+
+@testset "snapshots of the exact solutions" begin
+    TK = OptimalControlModels.TestKit
+    for p in TK.exact_solutions()
+        file = joinpath(SNAPSHOTS, "solution_$p.txt")
+        sol = TK.exact_solution(p)
+        text = string(sprint(show, MIME"text/plain"(), sol), "\n\n", sprint(show, sol))
+        UPDATE && write(file, text)
+        @test isfile(file)
+        isfile(file) && @test text == read(file, String)
+    end
+end

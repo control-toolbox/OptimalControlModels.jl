@@ -11,7 +11,7 @@ using ..Basics: Basics, IncorrectArgument
 export AbstractInterpolation, Linear, PiecewiseConstant
 export AbstractTrajectory, FunctionTrajectory, ConstantTrajectory, SampledTrajectory
 export SelectedTrajectory
-export time_grid, interpolation, domain, with_domain
+export time_grid, interpolation, domain, with_domain, value_at, value_at!
 
 # ---------------------------------------------------------------------------------------
 # Interpolations
@@ -336,7 +336,14 @@ Base.values(X::SampledTrajectory) = X.values
 # ---------------------------------------------------------------------------------------
 # Evaluation
 
-# the value at a time t of the domain (checked by the caller)
+"""
+    value_at(X, t)
+
+The value of the trajectory `X` at a time `t` of its domain, checked before the call: a
+number for a trajectory of dimension 1, a vector otherwise. A new trajectory type adds a
+method.
+"""
+function value_at end
 value_at(X::FunctionTrajectory, t) = X.f(t)
 value_at(X::ConstantTrajectory{1}, t) = X.value
 value_at(X::ConstantTrajectory, t) = copy(X.value)
@@ -352,7 +359,13 @@ end
 value_at(X::SelectedTrajectory{1}, t) = value_at(X.parent, t)[X.rows[1]]
 value_at(X::SelectedTrajectory, t) = value_at(X.parent, t)[X.rows]
 
-# the value at a time t of the domain, written into out (vector values)
+"""
+    value_at!(out, X, t)
+
+The value of the trajectory `X`, of vector values, at a time `t` of its domain, written
+into `out`. By default, from `value_at`; a new trajectory type may add a method that does
+not allocate.
+"""
 value_at!(out, X::AbstractTrajectory, t) = (out.=value_at(X, t); out)
 value_at!(out, X::ConstantTrajectory, t) = (out.=X.value; out)
 function value_at!(out, X::SampledTrajectory, t)
