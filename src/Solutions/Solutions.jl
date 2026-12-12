@@ -629,14 +629,19 @@ end
     constraints_violation(sol, label; grid)
 
 The violation of the constraints: as reported (`nothing` when not given) without `grid`;
-computed, the largest over all the constraints of the model, with `grid`; computed for
+computed, the largest over the constraints of the model whose violation can be computed
+(below), with `grid`; computed for
 the constraint `label`, on `grid` (by default, the grid of the state) for a constraint of
 path shape. The violation of a row with bounds ``c_l`` and ``c_u`` at a value ``c`` is
 ``\\max(c_l - c, c - c_u, 0)``.
 """
 function constraints_violation(sol::Solution; grid=nothing)
     grid === nothing && return sol.constraints_violation
-    labels = Models.constraint_labels(sol.model)
+    ocp = sol.model
+    labels = filter(Models.constraint_labels(ocp)) do l
+        sh = _argument_shape(declaration_kind(Models.constraint(ocp, l)))
+        return sh isa PathShape || sh isa EndpointShape
+    end
     return mapreduce(l -> constraints_violation(sol, l; grid=grid), max, labels; init=0.0)
 end
 
@@ -681,9 +686,16 @@ function constraints_violation(sol::Solution, label::Symbol; grid=nothing)
 end
 
 # the shape of the arguments of constraint_function for a kind
-_argument_shape(kind::AbstractBoxKind) = multiplier_shape(kind)
-_argument_shape(kind::AbstractNonlinearKind) = signature(kind)
-_argument_shape(kind) = nothing
+# (nothing when the kind does not say it)
+function _argument_shape(kind)
+    try
+        kind isa AbstractBoxKind && return multiplier_shape(kind)
+        kind isa AbstractNonlinearKind && return signature(kind)
+    catch e
+        e isa NotImplemented || rethrow()
+    end
+    return nothing
+end
 
 function _violation(c, lb, ub)
     return maximum(eachindex(lb); init=0.0) do i

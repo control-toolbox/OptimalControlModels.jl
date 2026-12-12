@@ -957,13 +957,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     for l in constraint_labels(ocp)
         k = declaration_kind(constraint(ocp, l))
         kind = kind_symbol(k)
-        shape = if k isa AbstractBoxKind
-            multiplier_shape(k)
-        elseif k isa AbstractNonlinearKind
-            signature(k)
-        else
-            nothing
-        end
+        shape = Solutions._argument_shape(k)
         if !(shape isa PathShape || shape isa EndpointShape)
             report("constraint :$l not checked: its callbacks have another shape")
             continue
@@ -978,7 +972,11 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     end
     # the worst error of each condition: (error, where)
     worst = Dict{String,Tuple{Float64,String}}()
-    note(what, err, at) = err > get(worst, what, (0.0, ""))[1] && (worst[what] = (err, at))
+    function note(what, err, at)
+        e = isnan(err) ? Inf : err      # a NaN fails
+        e > get(worst, what, (0.0, ""))[1] && (worst[what] = (e, at))
+        return nothing
+    end
     function multipliers_at(e, c, mv, at)
         for i in e.keep
             l, u, q = _vec(mv.lower)[i], _vec(mv.upper)[i], _vec(c)[i]
@@ -1046,12 +1044,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
             "t0",
         )
     end
-    viol = try
-        constraints_violation(sol; grid=g)
-    catch err
-        err isa PreconditionError || rethrow()
-        0.0
-    end
+    viol = constraints_violation(sol; grid=g)   # the constraints that can be computed
     note("the constraints", viol, "the grid")
     for (what, (err, at)) in sort!(collect(worst); by=first)
         err > tol && report("$what fails at $at, by $err"; suggestion="tolerance $tol")

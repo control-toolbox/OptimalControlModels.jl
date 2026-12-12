@@ -1,0 +1,25 @@
+Optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R
+  control    u(t) ∈ R
+  objective  maximise g(x(t0), x(tf))
+  dynamics   dx/dt = f(x(t), u(t))
+  constraints
+    boundary (1 row)
+      :start  b(x(t0), x(tf)) = 0.0
+    control (1 row)
+      :u_box  -1.0 ≤ u(t) ≤ 1.0
+
+Model(n = 1, m = 1, q = 0, 2 constraints)
+
+Pre-model of an optimal control problem (autonomous)
+  time       t ∈ [t0, tf], t0 = 0.0, tf = 1.0
+  state      x(t) ∈ R
+  control    u(t) ∈ R
+  objective  maximise g(x(t0), x(tf))
+  dynamics   dx/dt = f(x(t), u(t))
+  constraints
+    :start  boundary, nonlinear, · = 0.0
+    :u_box  control, all components, -1.0 ≤ · ≤ 1.0
+
+PreModel(2 constraints)

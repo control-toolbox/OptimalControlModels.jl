@@ -9,7 +9,7 @@ using OptimalControlModels.TestKit:
     check_problem
 
 @testset "every problem passes every checker" begin
-    @test length(problems()) == 9
+    @test length(problems()) == 10
     for p in problems()
         issues = check_problem(problem(p))
         @test isempty(issues)

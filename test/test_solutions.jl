@@ -471,4 +471,15 @@ const TK = OCM.TestKit
     @test any(contains("the dynamics"), reasons)
     # no grid
     @test !isempty(TK.check_solution(L))
+    # a NaN fails
+    nan = Solution(
+        model(L);
+        state=state(L),
+        control=control(L),
+        costate=t -> NaN,
+        objective=1.0,
+        successful=true,
+        multipliers=(boundary=(equality=-1.0,), control=(upper=t -> 1.0,)),
+    )
+    @test !isempty(TK.check_solution(nan; grid=range(0, 1; length=11)))
 end
