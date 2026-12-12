@@ -28,9 +28,19 @@ OptimalControlModels.definition_text(d::MyDefinition) = string(d.expr)   # displ
 OptimalControlModels.definition!(pre, MyDefinition(deepcopy(ex)))
 ```
 
+- **The functions made by `@def` are no longer plain data** (`isbits`): each holds the text of its statement, which was a parameter of its type. Calling them is unchanged. Code that needs plain data, such as a function given as it is to a GPU kernel, writes the problem with the functional API, whose functions are kept as they are given.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): the text of a statement is a `String`, where it was a `Symbol` or a `Val`. No name changes.
+
+| Before | After |
+| :--- | :--- |
+| `Resolution.checked_values(::MyState, f, statement::Symbol)` | `Resolution.checked_values(::MyState, f, statement::String)` |
+| `Resolution.write_values!(r, y::MyValue, w)`, `w` a `Val` | `Resolution.write_values!(r, y::MyValue, statement)`, `statement` a `String` |
+| `Resolution.length_error(n, m, Val(W))` | `Resolution.length_error(n, m, statement)` |
+| `function (p::MyFunction{W})(r, v, ext...) where {W}`, for a type made by `Resolution.@statement_function` | `function (p::MyFunction)(r, v, ext...)`, with `p.statement` for the text |
+
 ## Non-breaking note (Unreleased)
 
-- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed. No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; its dynamics, costs and constraints are then called with values of this size by `computed_violation` and `TestKit.check_solution` (a domain whose callbacks take `vec(X)` does not add it, and its solutions hold `vec(X)`); one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed (the arguments that change are above). No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; its dynamics, costs and constraints are then called with values of this size by `computed_violation` and `TestKit.check_solution` (a domain whose callbacks take `vec(X)` does not add it, and its solutions hold `vec(X)`); one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`.
 
 ## Non-breaking note (0.1.0)
 

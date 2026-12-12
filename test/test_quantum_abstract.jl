@@ -481,7 +481,9 @@ end
     @test !has_input_cost(q) && lagrange(q)(0.0, qf, u, v) ≈ 0.09 + 0.64
     # complex values
     q = @qubit C² (v₂ ≥ 0) (ψ(5)' * P₁ * ψ(5) → min)
-    @test_throws IncorrectArgument mayer(q)(q₀, qf, v)
+    e = thrown(() -> mayer(q)(q₀, qf, v))
+    @test e isa IncorrectArgument &&
+        e.reason == "`(ψ(5))' * P₁ * ψ(5) → min`: the value is complex"
     q = @qubit C² (v₂ ≥ 0) (real(ψ(5)' * P₁ * ψ(5)) → min)
     @test mayer(q)(q₀, qf, v) ≈ 0.36
     @test says(() -> @qubit(C², v₂ ≥ 0, (abs2(ψ₁(2)) → min)), "interior time")
