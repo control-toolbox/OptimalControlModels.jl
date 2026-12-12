@@ -184,3 +184,74 @@ end
     @test allocs(X, o, 0.3) == 0
     @test allocs(u, 0.3) == 0
 end
+
+# a callable object that is not a Function
+struct Ramp
+    a::Float64
+end
+(r::Ramp)(t) = r.a * t
+
+@testset "a callable object is a function of the time" begin
+    sol = Solution(
+        FT; state=Ramp(2.0), control=t -> 2.0, variable=1.0, objective=1.0, successful=true
+    )
+    @test state(sol)(0.5) == 1.0
+end
+
+@testset "wrong inputs of the producer are reported, not thrown" begin
+    base = (state=t -> [0.0, 0.0], control=t -> 0.0)
+    e = try
+        Solution(
+            DI;
+            base...,
+            objective=1.0,
+            successful=true,
+            status="ok",
+            message=1,
+            iterations=7.5,
+            constraints_violation="small",
+            costate_normalisation=big(2)^70,
+            infos=Dict("a" => 1),
+            multipliers=1,
+        )
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution
+    @test length(e.issues) == 7
+    e = try
+        Solution(
+            DI;
+            state=(G, [xs(G)[:, k] for k in eachindex(G)]),
+            control=t -> 0.0,
+            objective=1.0,
+            successful=true,
+        )
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution && contains(e.issues[1].suggestion, "reduce(hcat")
+    @test_throws InconsistentSolution Solution(
+        DI;
+        state=(Any[0.0, 1.0], ones(2, 2)),
+        control=t -> 0.0,
+        objective=1.0,
+        successful=true,
+    )
+    @test_throws InconsistentSolution Solution(
+        DI; state=(G, xs(G), 1), control=t -> 0.0, objective=1.0, successful=true
+    )
+end
+
+# a trajectory type whose domain cannot change
+struct Rigid <: OCM.Trajectories.AbstractTrajectory{2} end
+OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
+
+@testset "a trajectory that refuses the domain is reported" begin
+    e = try
+        Solution(DI; state=Rigid(), control=t -> 0.0, objective=1.0, successful=true)
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution && e.issues[1].suggestion == "rigid"
+end

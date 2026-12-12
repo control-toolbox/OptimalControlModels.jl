@@ -110,15 +110,15 @@ function Solution(
     control=nothing,
     variable=nothing,
     costate=nothing,
-    multipliers::NamedTuple=NamedTuple(),
+    multipliers=NamedTuple(),
     objective=_NOT_GIVEN,
     successful=_NOT_GIVEN,
-    status::Symbol=:unknown,
-    message::AbstractString="",
-    iterations::Union{Nothing,Integer}=nothing,
-    constraints_violation::Union{Nothing,Real}=nothing,
-    costate_normalisation::Union{Nothing,Integer}=nothing,
-    infos::AbstractDict{Symbol}=Dict{Symbol,Any}(),
+    status=:unknown,
+    message="",
+    iterations=nothing,
+    constraints_violation=nothing,
+    costate_normalisation=nothing,
+    infos=Dict{Symbol,Any}(),
 )
     issues = Issue[]
     issue(reason; suggestion="") =
@@ -138,6 +138,25 @@ function Solution(
         suggestion="give successful = true or false",
     )
     successful === _NOT_GIVEN || successful isa Bool || issue("successful is not a Bool")
+    status isa Symbol ||
+        issue("the status is not a Symbol"; suggestion="got $(typeof(status))")
+    message isa AbstractString ||
+        issue("the message is not a string"; suggestion="got $(typeof(message))")
+    iterations === nothing ||
+        (iterations isa Integer && iterations ≥ 0) ||
+        issue(
+            "the number of iterations is not a non-negative integer";
+            suggestion="got $(repr(iterations))",
+        )
+    constraints_violation === nothing ||
+        constraints_violation isa Real ||
+        issue(
+            "the reported violation is not a real number";
+            suggestion="got $(typeof(constraints_violation))",
+        )
+    infos isa AbstractDict && all(k -> k isa Symbol, keys(infos)) || issue(
+        "infos is not a dictionary keyed by symbols"; suggestion="got $(typeof(infos))"
+    )
 
     # variable, then the times
     v = _variable(variable, q, issue)
@@ -168,13 +187,13 @@ function Solution(
     end
 
     # multipliers: phase S3
-    isempty(multipliers) ||
+    multipliers isa NamedTuple && isempty(multipliers) ||
         issue("multipliers are not supported yet"; suggestion="give none")
 
     # p⁰
     s = criterion(ocp) === :max ? 1 : -1
-    p0 = costate_normalisation === nothing ? s : Int(costate_normalisation)
-    (p0 == 0 || p0 == s) || issue(
+    p0 = costate_normalisation === nothing ? s : costate_normalisation
+    (p0 isa Integer && (p0 == 0 || p0 == s)) || issue(
         "the costate normalisation has the wrong sign";
         suggestion="p⁰ is 0 or of the sign of the criterion: $s for :$(criterion(ocp))",
     )
@@ -186,9 +205,9 @@ function Solution(
         U,
         v,
         P,
-        multipliers,
+        NamedTuple(),
         times,
-        p0,
+        Int(p0),
         objective,
         iterations === nothing ? nothing : Int(iterations),
         status,
@@ -272,8 +291,12 @@ function _trajectory(x, n, times, interp, what, issue)
         e isa IncorrectArgument || rethrow()
         g = time_grid(X)
         issue(
-            "the grid of the $what is not inside [t0, tf] = [$t0, $tf]";
-            suggestion="it goes from $(first(g)) to $(last(g))",
+            "the $what is not defined on [t0, tf] = [$t0, $tf]";
+            suggestion=if g === nothing
+                e.reason
+            else
+                "its grid goes from $(first(g)) to $(last(g))"
+            end,
         )
         return nothing
     end
@@ -300,11 +323,32 @@ function _trajectory(x, n, times, interp, what, issue)
 end
 
 _make_trajectory(x::AbstractTrajectory, n, interp) = x
-_make_trajectory(f::Function, n, interp) = FunctionTrajectory(f, n)
-function _make_trajectory(p::Tuple{AbstractVector,AbstractArray}, n, interp)
-    return SampledTrajectory(p[1], p[2]; interpolation=interp)
+function _make_trajectory(p::Tuple, n, interp)
+    length(p) == 2 || return nothing
+    g, v = p
+    g isa AbstractVector{<:Real} || throw(
+        IncorrectArgument(
+            "the grid is not a vector of real numbers";
+            got=string(typeof(g)),
+            context="(grid, values)",
+        ),
+    )
+    v isa AbstractArray{<:Number} || throw(
+        IncorrectArgument(
+            "the values are not a vector or a matrix of numbers";
+            got=string(typeof(v)),
+            suggestion="for vector values, give a matrix with one column per time " *
+                       "(for instance reduce(hcat, values))",
+            context="(grid, values)",
+        ),
+    )
+    return SampledTrajectory(g, v; interpolation=interp)
 end
-_make_trajectory(x, n, interp) = nothing
+# any other callable is a function of the time; its values are checked at t0
+function _make_trajectory(f, n, interp)
+    (f isa Function || !isempty(methods(f))) || return nothing
+    return FunctionTrajectory(f, n)
+end
 
 # ---------------------------------------------------------------------------------------
 # Getters
