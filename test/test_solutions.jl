@@ -528,11 +528,12 @@ end
     @test isempty(fails(s; grid=g))
     # twice the optimal time, with a zero costate
     a = 0.25
-    x(t) = if t ≤ 2
-        [-1 + a * t^2 / 2, a * t]
-    else
-        [-0.5 + a * (4(t - 2) - (t^2 - 4) / 2), a * (4 - t)]
-    end
+    x(t) =
+        if t ≤ 2
+            [-1 + a * t^2 / 2, a * t]
+        else
+            [-0.5 + a * (4(t - 2) - (t^2 - 4) / 2), a * (4 - t)]
+        end
     none = (boundary=(;), control=(;), variable=(;))
     slow = changed(
         s;

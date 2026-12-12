@@ -148,13 +148,17 @@ the expression constrained.
 | contains the initial state, the final state, or the variable only | `:boundary` |
 
 An expression that contains both the current time and the initial or final state is
-rejected. A bound has one value for each component of the expression.
+rejected. A bound has one value for each component of the expression. A side is not itself a
+relation: `(0 ≤ x₁(t)) ≤ 1` is refused, to be written `0 ≤ x₁(t) ≤ 1`. A condition can be used
+inside a formula, as in `ifelse(t ≤ 1, x₁(t), x₂(t)) ≤ 1`.
 
 ## Cost
 
 The cost is a sum of terms. The terms with an integral give the Lagrange cost, the others
 the Mayer cost. An integral may have factors, made of constants and of the variable:
-`tf + λ * ∫(u(t)^2) / 2 → min`.
+`tf + λ * ∫(u(t)^2) / 2 → min`. The part outside the integral reads the problem: `tf → min`
+is refused when `tf` is not declared, even if `tf` has a value outside the block. A literal
+(`0 → min`, for a feasibility problem) and a value of the user (`$a → min`) are accepted.
 
 ## Updates
 

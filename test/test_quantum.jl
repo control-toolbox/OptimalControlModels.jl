@@ -502,6 +502,20 @@ end
     @test_throws IncorrectArgument update_hamiltonian_term!(pre, :b; matrix=kron(SX, SX))
     @test_throws IncorrectArgument update_hamiltonian_term!(pre, :b; uses=:time)
     @test_throws PreconditionError update_hamiltonian_term!(pre, :c; coefficient=1)
+    @test_throws IncorrectArgument update_hamiltonian_term!(pre, :b; sites=2)
+    # several sites: the order of the new matrix is required, the sites are stored sorted
+    Q = PreModel()
+    quantum_state!(Q, [2, 2], :propagator)
+    hamiltonian_term!(Q, (2, 1), kron(SZ, SX), 1; label=:zx)
+    for (s, M) in ((2, 1) => kron(SZ, SX), (1, 2) => kron(SX, SZ))
+        update_hamiltonian_term!(Q, :zx; sites=s, matrix=M)
+        @test hamiltonian_term(Q, :zx).sites == [1, 2]
+        @test hamiltonian_term(Q, :zx).matrix == kron(SX, SZ)
+    end
+    @test_throws "the order of the new matrix is not given" update_hamiltonian_term!(
+        Q, :zx; matrix=kron(SZ, SX)
+    )
+    @test_throws "not (1)" update_hamiltonian_term!(Q, :zx; sites=1, matrix=SX)
     @test_throws PreconditionError remove_hamiltonian_term!(pre, :c)
     foreach(l -> remove_hamiltonian_term!(pre, l), (:b, :term_1, "term_2"))
     @test !OCM.is_declared(pre, :dynamics)

@@ -1297,3 +1297,94 @@ end
 end
 
 end # module
+
+@testset "a cost that reads nothing of the problem" begin
+    tf, c = 2.0, [1.0]
+    cost(e) = @eval let tf = $tf, c = $c
+        @def begin
+            t ∈ [0, tf], time
+            x ∈ R, state
+            u ∈ R, control
+            x(0) == 1
+            ẋ(t) == u(t)
+            $e
+        end
+    end
+    for (e, name, value) in (
+        (:(tf → min), "`tf ∈ R, variable`", "write `\$tf`"),
+        (:(tf + ∫(u(t)^2) → min), "`tf ∈ R, variable`", "write `\$tf`"),
+        (:(2c[1] → max), "`tf ∈ R, variable`", "write `\$(2 * c[1])`"),
+        (:(T → min), "`T ∈ R, variable`", "write `\$T`"),      # not defined either
+    )
+        err = try
+            cost(e)
+            nothing
+        catch e
+            e isa LoadError ? e.error : e
+        end
+        @test err isa ParsingError
+        msg = sprint(showerror, err)
+        @test contains(msg, "contains no name of the problem")
+        @test contains(msg, name) && contains(msg, value)
+    end
+    for e in (:(0 → min), :(-1 / 2 → min), :(∫(1) → min), :(1 + ∫(u(t)^2) → min))
+        @test cost(e) isa Model
+    end
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 1
+        ẋ(t) == u(t)
+        $tf → min
+    end
+    @test ocp isa Model
+end
+
+@testset "a relation is not a side of a constraint" begin
+    wrong(e) =
+        try
+            @eval @def begin
+                t ∈ [0, 1], time
+                x ∈ R², state
+                u ∈ R, control
+                $e
+                ẋ(t) == [x₂(t), u(t)]
+                ∫(u(t)^2) → min
+            end
+            ""
+        catch e
+            sprint(showerror, e isa LoadError ? e.error : e)
+        end
+    for e in (:((0 ≤ x₁(t)) ≤ 1), :(0 ≤ (x₁(t) ≤ 1)))
+        @test contains(wrong(e), "write `0 ≤ x₁(t) ≤ 1` without parentheses")
+    end
+    @test contains(wrong(:((1 ≥ x₁(t)) ≥ 0)), "write `1 ≥ x₁(t) ≥ 0` without parentheses")
+    for e in (
+        :((x₁(t) ≤ 1) ≥ 1),
+        :((x₁(t) < 1) == 1),
+        :((x₁(t) ≤ 1) == true),
+        :(0 ≤ (x₁(t) == 1) ≤ 1),
+        :((0 ≤ x₁(t) ≤ 1) ≤ 1),
+    )
+        @test contains(wrong(e), "is a relation, true or false")
+    end
+    # inside a call, and on the right of a dynamics, it is a formula
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        ifelse(t ≤ 0.5, x(t), 2x(t)) ≤ 1
+        (t ≤ 0.5 ? x(t) : 2x(t)) ≤ 3, two
+        ẋ(t) == (t ≤ 0.5)
+        ∫(u(t)^2) → min
+    end
+    @test ocp isa Model
+    # a formula that binds less than `≤` is shown in parentheses
+    @test contains(sprint(show, MIME"text/plain"(), ocp), " (t ≤ 0.5 ? x(t) : 2")
+    D = OptimalControlModels.Display
+    @test D.bounds_text([0], [1], "x₁(t) ≤ 1") == "0 ≤ (x₁(t) ≤ 1) ≤ 1"
+    @test D.bounds_text([1], [1], "a || b") == "(a || b) = 1"
+    @test D.bounds_text([0], [1], "x₁(t) + 2") == "0 ≤ x₁(t) + 2 ≤ 1"
+    @test D.bounds_text([0], [1], "·") == "0 ≤ · ≤ 1"
+end

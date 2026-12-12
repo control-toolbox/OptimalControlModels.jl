@@ -744,16 +744,19 @@ function _find_term(d, label, context)
 end
 
 """
-    update_hamiltonian_term!(pre, label; matrix, coefficient, uses)
+    update_hamiltonian_term!(pre, label; matrix, sites, coefficient, uses)
 
-Change the matrix, the coefficient or what it uses, in the term `label`. The sites are kept,
-and the matrix is given in their order, sorted. A new coefficient without `uses` is taken to
+Change the matrix, the coefficient or what it uses, in the term `label`. The term keeps its
+sites: `sites` gives them in the order of the new matrix, `kron(site, site, …)`, as in
+`hamiltonian_term!`. It is required with a new matrix for a term on several sites, which are
+stored sorted: `update_hamiltonian_term!(pre, :zx; sites=(2, 1), matrix=kron(Z, X))`. A new coefficient without `uses` is taken to
 use everything when it is a function, as in `hamiltonian_term!`.
 """
 function update_hamiltonian_term!(
     pre::PreModel,
     label::Union{Symbol,AbstractString};
     matrix=nothing,
+    sites=nothing,
     coefficient=nothing,
     uses=nothing,
 )
@@ -765,13 +768,47 @@ function update_hamiltonian_term!(
     M = t.matrix
     if !isnothing(matrix)
         _check_sites(t.sites, q.dims, setter)       # they can have changed
-        M = _term_matrix(matrix, t.sites, q.dims, setter)
+        s = _matrix_sites(sites, t, q.dims, setter)
+        M = _embed(_term_matrix(matrix, s, q.dims, setter), s, t.sites, q.dims)
+    elseif !isnothing(sites)
+        throw(
+            IncorrectArgument(
+                "sites is given without a matrix";
+                suggestion="sites is the order in which a new matrix is given; to change the sites of a term, declare it again with hamiltonian_term!(...; label=:$(t.label), replace=true)",
+                context=setter,
+            ),
+        )
     end
     c = isnothing(coefficient) ? t.coefficient : _coefficient(coefficient, setter)
     us = isnothing(coefficient) && isnothing(uses) ? t.uses : _uses(c, uses, setter)
     terms[k] = HamiltonianTerm(t.sites, M, c, us, t.label, t.group)
     pre.dynamics = SchrodingerDynamics(terms)
     return nothing
+end
+
+# the sites of the term, in the order of its new matrix
+function _matrix_sites(sites, t, dims, setter)
+    if isnothing(sites)
+        length(t.sites) == 1 && return t.sites
+        throw(
+            IncorrectArgument(
+                "the term :$(t.label) acts on the sites $(_list(t.sites)), and the order of the new matrix is not given";
+                suggestion="give it with sites, for example sites=($(_list(t.sites))) for a matrix kron(site $(t.sites[1]), site $(t.sites[2]), …)",
+                context=setter,
+            ),
+        )
+    end
+    s = _term_sites(sites, dims, setter)
+    sort(s) == t.sites || throw(
+        IncorrectArgument(
+            "the term :$(t.label) acts on the sites $(_list(t.sites)), not $(_list(s))";
+            got=_list(s),
+            expected="$(_list(t.sites)), in any order",
+            suggestion="to change the sites of a term, declare it again with hamiltonian_term!(...; label=:$(t.label), replace=true)",
+            context=setter,
+        ),
+    )
+    return s
 end
 
 """

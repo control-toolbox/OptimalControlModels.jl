@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Solutions** (`OptimalControlModels.Solutions`): `Solution`, a subtype of `AbstractSolution`, built by `Solution(ocp; state, control, variable, costate, objective, successful, status, message, iterations, constraints_violation, costate_normalisation, infos)` and checked against the model, every problem reported at once in the new exception `InconsistentSolution`. Trajectories are given as trajectories, functions of the time or pairs `(grid, values)`, put on the domain `[t0, tf]` of the solution (free times read from the variable) and evaluated once to check their shape. Getters: `model`, `state`, `control`, `variable`, `costate`, `costate_normalisation` (``p^0``, of the sign of the criterion in the normal case), `initial_time`, `final_time`, `time_grid`, `objective`, `iterations`, `status`, `message`, `successful`, `infos`, `constraints_violation`, and the dimension and name getters of the model; they apply to any subtype of `AbstractSolution` with the fields of a `Solution`, or with its own methods. The multipliers of the constraints come next.
 - **Trajectories** (`OptimalControlModels.Trajectories`, developer API, public): functions of the time with the values of one argument, for the solutions to come. `FunctionTrajectory`, `ConstantTrajectory` and `SampledTrajectory` (with `Linear` or `PiecewiseConstant` interpolation, and no other), all subtypes of `AbstractTrajectory{N}`; evaluated at a time (a number in dimension 1), on a vector of times (a vector in dimension 1, an `N × K` matrix otherwise) or in place; a `DomainError` outside their domain, up to a few units of rounding at its ends. Getters `time_grid` (exported), `interpolation`, `domain`, `with_domain`, and `values` of a sampled trajectory (`nothing` for another).
 
+### 🐛 Bug Fixes
+
+- **A cost that reads nothing of the problem is refused** by `@def` and `@update` (`tf → min` with `tf` not declared), with the two ways to write what was meant.
+- **A relation as a side of a constraint is refused** by `@def` and `@update` (`(0 ≤ x₁(t)) ≤ 1`). The display puts parentheses around a formula that binds less than `≤`.
+- **`update_hamiltonian_term!` takes `sites`**, the order in which the new matrix is given, required for a term on several sites.
+
+### ⚠️ Breaking Changes
+
+- These three refusals. See [BREAKING.md](BREAKING.md).
+
 ## [0.1.0] - 2026-12-10
 
 ### ✨ New Features
