@@ -740,9 +740,8 @@ end
 # ---------------------------------------------------------------------------------------
 
 function _trajectory_text(X)
-    I = Trajectories.interpolation(X)
-    isnothing(I) && return "a function of the time"
-    g = time_grid(X)
+    g, I = time_grid(X), Trajectories.interpolation(X)
+    (isnothing(g) || isnothing(I)) && return "a function of the time"
     return "sampled on $(length(g)) points, " * lowercase(string(nameof(typeof(I))))
 end
 

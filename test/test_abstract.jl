@@ -47,6 +47,9 @@ reasons(e) = map(i -> i.reason, e.issues)
 const x̂ = [1.0, 2.0]
 const ŷ = [3.0, 4.0]
 alloc_path(f, r, t, x, u, v) = @allocated f(r, t, x, u, v)
+# in a function, where the value is not boxed (Julia 1.10)
+alloc_cost(f, a, b, c) = @allocated f(a, b, c)
+alloc_cost(f, a, b, c, d) = @allocated f(a, b, c, d)
 
 @testset "a problem with everything" begin
     ocp = @def begin
@@ -1369,7 +1372,8 @@ end
     x = [1.0, 2.0]
     g, l = mayer(ocp), lagrange(ocp)
     @test (@inferred g(x, x, 3.0)) === 4.0 && (@inferred l(0.0, x, 1.0, 3.0)) === 6.0
-    @test (@allocated g(x, x, 3.0)) == 0 && (@allocated l(0.0, x, 1.0, 3.0)) == 0
+    alloc_cost(g, x, x, 3.0), alloc_cost(l, 0.0, x, 1.0, 3.0)
+    @test alloc_cost(g, x, x, 3.0) == 0 && alloc_cost(l, 0.0, x, 1.0, 3.0) == 0
     @test mayer(@update(
         ocp,
         begin
