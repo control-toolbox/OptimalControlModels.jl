@@ -1296,6 +1296,133 @@ end
     @test isnothing(Syntax.superscript_dimension(Symbol("Rⁿ")))
 end
 
+@testset "a cost is a number" begin
+    # the expression shows its length: an error of the block
+    for f in (
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t)]
+                x(1) → min
+            end
+        ),
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t)]
+                ∫(x(t)) → min
+            end
+        ),
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R³, state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t), 0]
+                x[1:2](1) → min
+            end
+        ),
+        () -> @def(
+            begin
+                v ∈ R², variable
+                t ∈ [0, 1], time
+                x ∈ R, state
+                u ∈ R, control
+                ẋ(t) == u(t)
+                v → min
+            end
+        ),
+    )
+        e = thrown(f)
+        @test e isa ParsingError
+        @test any(contains("is not a scalar: it has length 2"), reasons(e))
+    end
+    # otherwise, an error of the function, with the statement
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        2x(1) + ∫(x(t) .* u(t)) → min
+    end
+    for e in (
+        thrown(() -> mayer(ocp)([1.0, 2.0], [1.0, 2.0], nothing)),
+        thrown(() -> lagrange(ocp)(0.0, [1.0, 2.0], 1.0, nothing)),
+    )
+        @test e isa DimensionMismatch
+        @test contains(e.msg, "2 * x(1) + ∫(x(t) .* u(t)) → min")
+        @test contains(e.msg, "a vector of length 2, not a number")
+    end
+    # an argument of dimension 1 is a number, and so are an entry and a product
+    ocp = @def begin
+        v ∈ R, variable
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        x[1](1) + v + ∫(x(t)' * x(t) + u(t)) → min
+    end
+    x = [1.0, 2.0]
+    g, l = mayer(ocp), lagrange(ocp)
+    @test (@inferred g(x, x, 3.0)) === 4.0 && (@inferred l(0.0, x, 1.0, 3.0)) === 6.0
+    @test (@allocated g(x, x, 3.0)) == 0 && (@allocated l(0.0, x, 1.0, 3.0)) == 0
+    @test mayer(@update(
+        ocp,
+        begin
+            v → min, replace
+        end
+    ))(x, x, 3.0) === 3.0
+    @test lagrange(@update(
+        ocp,
+        begin
+            ∫(u(t)) → min, replace
+        end
+    ))(0.0, x, 1.0, 3.0) === 1.0
+end
+
+@testset "names that are values of Julia" begin
+    for n in (:Inf, :NaN, :nothing, :missing, true, false)
+        blocks = Any[
+            quote
+                $n ∈ R, variable
+            end,
+            quote
+                $n ∈ R², state
+            end,
+            quote
+                x = ($n, q) ∈ R², state
+            end,
+            quote
+                t ∈ [0, 1], time
+                x ∈ R, state
+                x(0) == 1, $n
+            end,
+        ]
+        what = ["an argument", "an argument", "a component", "a label"]
+        for (b, w) in zip(blocks, what)
+            e = thrown(() -> Core.eval(@__MODULE__, :(@def $b)))
+            e isa LoadError && (e = e.error)
+            @test e isa ParsingError
+            @test any(r -> contains(r, "`$n` cannot be") && contains(r, w), reasons(e))
+        end
+    end
+    # in a formula, and an integer label, they keep their meaning
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        ẋ(t) == u(t)
+        -Inf ≤ u(t) ≤ 1, (1)
+        x(0) == 0, (0)
+        ∫(u(t)^2) → min
+    end
+    @test constraint_labels(ocp) == [:eq1, :eq0]
+end
+
 end # module
 
 @testset "a cost that reads nothing of the problem" begin

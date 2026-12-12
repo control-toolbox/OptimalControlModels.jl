@@ -645,6 +645,18 @@ function _shown_length(r::Resolved, tab)
     ref = reference(tab, r)
     return isnothing(ref) ? nothing : reference_length(ref)
 end
+# a cost whose expression shows that it is a vector, as `x(1)` with a state of dimension 2
+function _check_scalar(r::Resolved, tab)
+    ref = reference(tab, r)
+    isnothing(ref) && return nothing
+    rgs = ref.rg isa Tuple ? ref.rg : (ref.rg,)
+    (isnothing(ref.rg) ? ref.n == 1 : all(i -> i isa Integer, rgs)) && return nothing
+    n = reference_length(ref)
+    return fail_resolution(
+        "the cost `$(text(r.captured.expr))` is not a scalar: it has length $n";
+        suggestion="a cost is a number, as one component or `sum(abs2, …)`",
+    )
+end
 function _check_length(r, tab, n, what)
     m = _shown_length(r, tab)
     isnothing(m) ||
@@ -684,6 +696,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
             "`$(text(mayer.expr))` depends on the current time, outside an integral";
             suggestion="write `∫(…)`, or the state at the initial or final time",
         )
+        _check_scalar(r, tab)
         kw[:mayer] = endpoint_cost(tab.state, tab, r, txt)
         push!(formulas, :mayer => resolved_formula(r))
         union!(uses, r.uses)
@@ -692,6 +705,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     if !isnothing(lagrange)
         r = resolve(tab, lagrange)
         _no_endpoint(r, "an integral")
+        _check_scalar(r, tab)
         keyword, f0 = integral_cost(tab.state, tab, r, txt)
         kw[keyword] = f0
         push!(formulas, keyword => resolved_formula(r))

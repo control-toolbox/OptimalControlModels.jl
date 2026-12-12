@@ -886,6 +886,23 @@ end
     @test OCM.Solutions._select(X, [2])(0.5) == -0.5 && OCM.Solutions._select(X, 1:2) === X
 end
 
+@testset "components of a sampled trajectory in a solution" begin
+    s = TK.exact_solution(:double_integrator_energy)
+    g = collect(range(0, 1; length=1001))
+    S = OCM.SelectedTrajectory
+    part(X) = S(SampledTrajectory(g, vcat(X(g), X(g)[1:1, :])), [1, 2])
+    sampled = changed(s; state=(g, state(s)(g)), costate=(g, costate(s)(g)))
+    selected = changed(s; state=part(state(s)), costate=part(costate(s)))
+    @test time_grid(selected) == time_grid(sampled) == g
+    # the checker knows that the values are sampled, as for the whole trajectory
+    for tol in (1e-3, 1e-5)
+        @test fails(selected; tol) == fails(sampled; tol)
+    end
+    @test contains(
+        sprint(show, MIME("text/plain"), selected), "sampled on 1001 points, linear"
+    )
+end
+
 @testset "the checker: sampled solutions, at the ends of the grid" begin
     s = TK.exact_solution(:double_integrator_energy)
     g = range(0, 1; length=101)

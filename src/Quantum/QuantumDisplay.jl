@@ -113,9 +113,13 @@ function Display.show_math(io::IO, ::PointConstraint, block::PointBlock, nm::Dis
     return nothing
 end
 
-function Display.declaration_text(d::PointDeclaration)
-    isnothing(d.equals) || return _target_text(d.f, "state", d.time, dimension(d))
-    return bounds_text(d.lb, d.ub, _point_text(d.f, "state($(d.time))", String[]))
+Display.declaration_text(d::PointDeclaration) = _declared_point(d, "state")
+function Display.declaration_text(d::PointDeclaration, nm::DisplayNames)
+    return _declared_point(d, argument_name(nm, :state))
+end
+function _declared_point(d, x)
+    isnothing(d.equals) || return _target_text(d.f, x, d.time, dimension(d))
+    return bounds_text(d.lb, d.ub, _point_text(d.f, "$x($(d.time))", String[]))
 end
 
 # the set of the states, as in the abstract syntax

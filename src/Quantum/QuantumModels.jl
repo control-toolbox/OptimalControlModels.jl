@@ -26,12 +26,10 @@ using ..Models:
     compared_parts,
     constraint_function,
     control_dependence,
-    dim_state_constraints_box,
     dynamics_parts,
     freeze,
     own_parts,
     parameter_dependence,
-    state_constraints_box,
     time_dependence,
     variable_dependence
 using ..QuantumConstraints
@@ -39,7 +37,8 @@ using ..QuantumConstraints: in_place
 using ..QuantumSetters
 using ..QuantumSetters:
     OperatorTable,
-    _find_term,
+    _find_terms,
+    _positions,
     coefficient_arguments,
     copy_operators,
     declared_initial_state,
@@ -217,13 +216,6 @@ end
     )
 end
 
-# A quantum state has no box.
-for f in (:state_constraints_box, :dim_state_constraints_box)
-    @eval function Models.$f(::quModel)
-        return _not_quantum($(string(f)), "its state is complex, and has no box")
-    end
-end
-
 # ---------------------------------------------------------------------------------------
 # Getters
 # ---------------------------------------------------------------------------------------
@@ -243,7 +235,8 @@ site_count(qu::quModel) = length(qu.state.dims)
 state_count(qu::quModel) = qu.state.columns
 """
 The shape of the state: `:propagator` (a square matrix), `:state` (a vector) or `:states` (a
-matrix, with `state_count(qu)` columns).
+matrix, with `state_count(qu)` columns). `quantum_state!` accepts it, with
+`count=state_count(qu)`.
 """
 state_shape(qu::quModel) = _shape(qu.state)
 _shape(::QuantumState{S}) where {S} = S
@@ -258,10 +251,13 @@ not be mutated. See `is_drift` and `is_constant`.
 """
 hamiltonian_terms(qu::quModel) = qu.terms
 
-"The term `label` of the Hamiltonian."
+"""
+The term `label` of the Hamiltonian. For the label given with a local operator that has several
+parts, a vector, the terms it gave.
+"""
 function hamiltonian_term(qu::quModel, label::Union{Symbol,AbstractString})
-    k = _find_term(qu.dynamics_declaration, Symbol(label), "hamiltonian_term")
-    return qu.terms[k]
+    ks = _find_terms(qu.dynamics_declaration, Symbol(label), "hamiltonian_term")
+    return qu.terms[ks]
 end
 
 """
@@ -342,11 +338,14 @@ function _not_a_label(label)
         ),
     )
 end
-"A copy of the term `label` declared, or `nothing`."
+"""
+A copy of the term `label` declared, or `nothing`; a vector for the label of several terms, as
+for a model.
+"""
 function hamiltonian_term(pre::PreModel, label::Union{Symbol,AbstractString})
     ts = hamiltonian_terms(pre)
-    k = findfirst(t -> t.label === Symbol(label), ts)
-    return isnothing(k) ? nothing : ts[k]
+    ks = _positions(ts, Symbol(label))
+    return isnothing(ks) ? nothing : ts[ks]
 end
 
 end # module

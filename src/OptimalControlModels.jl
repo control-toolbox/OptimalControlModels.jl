@@ -404,6 +404,7 @@ const DOMAIN_INTERFACE = (
         "Resolution.reference_length",
         "Resolution.resolve",
         "Resolution.same_time",
+        "Resolution.scalar_value",
         "Resolution.time_variable_name",
         "Syntax.Capture",
         "Syntax.Captured",

@@ -13,7 +13,12 @@ using ..Syntax: EndPoints, PathPoint, Site
 using ..QuantumSyntax: OnePoint
 using ..Resolution: Resolution, NameTable
 using ..Resolution:
-    @statement_function, fail_resolution, length_error, meaning_of, time_variable_name
+    @statement_function,
+    fail_resolution,
+    length_error,
+    meaning_of,
+    scalar_value,
+    time_variable_name
 using ..Resolution:
     Resolution,
     write_values!,
@@ -128,7 +133,9 @@ end
 @inline function (p::InputFunction{W})(r, t, u, v, ext...) where {W}
     return write_values!(r, p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
 end
-@inline (p::InputValue)(t, u, v, ext...) = p.f(p.s, PathPoint(t, nothing, u, v))
+@inline function (p::InputValue{W})(t, u, v, ext...) where {W}
+    return scalar_value(p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
+end
 @inline function (p::StaticFunction{W})(r, v, ext...) where {W}
     return write_values!(r, p.f(p.s, EndPoints(nothing, nothing, v)), Val(W))
 end

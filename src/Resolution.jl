@@ -735,11 +735,31 @@ _read(::Component{S,I}) where {S,I} = first(_read(S())), I
 @inline function (p::PathFunction{W})(r, t, x, u, v, ext...) where {W}
     return write_values!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))
 end
-@inline (p::PathValue)(t, x, u, v, ext...) = p.f(p.s, PathPoint(t, x, u, v))
+@inline function (p::PathValue{W})(t, x, u, v, ext...) where {W}
+    return scalar_value(p.f(p.s, PathPoint(t, x, u, v)), Val(W))
+end
 @inline function (p::EndpointFunction{W})(r, x0, xf, v, ext...) where {W}
     return write_values!(r, p.f(p.s, EndPoints(x0, xf, v)), Val(W))
 end
-@inline (p::EndpointValue)(x0, xf, v, ext...) = p.f(p.s, EndPoints(x0, xf, v))
+@inline function (p::EndpointValue{W})(x0, xf, v, ext...) where {W}
+    return scalar_value(p.f(p.s, EndPoints(x0, xf, v)), Val(W))
+end
+
+"""
+    scalar_value(y, ::Val{W})
+
+The value `y` of a cost, the statement `W`: an array throws a `DimensionMismatch`. This is known
+from the type of `y`, so that nothing of the check is left in the function of a scalar cost.
+"""
+@inline scalar_value(y, w) = y
+@noinline function scalar_value(y::AbstractArray, ::Val{W}) where {W}
+    size = if ndims(y) == 1
+        "a vector of length $(length(y))"
+    else
+        "a $(join(Base.size(y), "×")) array"
+    end
+    throw(DimensionMismatch("`$W`: the cost is $size, not a number"))
+end
 
 @noinline function length_error(n, m, ::Val{W}) where {W}
     throw(DimensionMismatch("`$W`: the expression has $m values, $n are expected"))

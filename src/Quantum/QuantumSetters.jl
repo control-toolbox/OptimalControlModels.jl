@@ -121,27 +121,64 @@ function _site_dimensions(dims, setter)
 end
 
 # the shape, and the number of columns
-function _shape(shape, n, setter)
-    shape === :propagator && return (:propagator, n)
-    shape === :state && return (:state, 1)
-    shape isa Integer && !(shape isa Bool) && shape ≥ 1 && return (:states, Int(shape))
-    return throw(
+function _shape(shape, count, n, setter)
+    _is_count(count) || throw(
         IncorrectArgument(
-            "the shape of the state is $(repr(shape))";
-            suggestion="use :propagator, :state, or a number of states, at least 1",
+            "the number of states is $(repr(count))";
+            got=repr(count),
+            expected="an integer, at least 1",
+            suggestion="give count as an integer, at least 1",
             context=setter,
         ),
     )
+    S, k = if shape === :propagator
+        :propagator, n
+    elseif shape === :state
+        :state, 1
+    elseif shape === :states
+        isnothing(count) && throw(
+            IncorrectArgument(
+                "the shape of the state is :states, without the number of states";
+                suggestion="give it with count, or as the shape itself: quantum_state!(pre, dims, 4)",
+                context=setter,
+            ),
+        )
+        :states, Int(count)
+    elseif !isnothing(shape) && _is_count(shape)
+        :states, Int(shape)
+    else
+        throw(
+            IncorrectArgument(
+                "the shape of the state is $(repr(shape))";
+                suggestion="use :propagator, :state, a number of states, at least 1, or :states with count",
+                context=setter,
+            ),
+        )
+    end
+    isnothing(count) ||
+        count == k ||
+        throw(
+            IncorrectArgument(
+                "count is $count, and a state of shape $(repr(shape)) has $k column$(k == 1 ? "" : "s")";
+                got="$count",
+                expected="$k",
+                suggestion="remove count, which is for the shape :states",
+                context=setter,
+            ),
+        )
+    return S, k
 end
+_is_count(k) = isnothing(k) || (k isa Integer && !(k isa Bool) && k ≥ 1)
 
 """
-    quantum_state!(pre, dims, shape, name="q", components; replace=false)
+    quantum_state!(pre, dims, shape, name="q", components; count, replace=false)
 
 Declare the state of a quantum problem, on sites of dimensions `dims`, for instance `[2, 2]`.
 With ``n = \\prod_a d_a``, the state is a complex array: a matrix ``n \\times n`` for the shape
 `:propagator`, a vector of length ``n`` for `:state`, and a matrix ``n \\times k`` when the
-shape is an integer ``k``. Only the entries of a vector have names, `components`, by default
-`q₁`, …, `qₙ`.
+shape is an integer ``k``, or `:states` with `count=k`. With the other shapes, `count` can be
+left out. The getters `state_shape` and `state_count` give values for `shape` and `count`. Only
+the entries of a vector have names, `components`, by default `q₁`, …, `qₙ`.
 
 This setter and `state!` declare the same part of the problem: `build` returns a `quModel`
 after `quantum_state!`, and a `Model` after `state!`.
@@ -152,13 +189,14 @@ function quantum_state!(
     shape,
     name::Union{String,Symbol}="q",
     components=nothing;
+    count=nothing,
     replace::Bool=false,
 )
     setter = "quantum_state!"
     check_once(pre, :state, replace, setter)
     d = _site_dimensions(dims, setter)
     n = prod(d)
-    S, k = _shape(shape, n, setter)
+    S, k = _shape(shape, count, n, setter)
     nm = string(name)
     check_name(nm, "state", setter)
     a = QuantumState{S}(nm, d, k, _entries(components, S, nm, n, setter))
@@ -542,7 +580,15 @@ function _default_index(labels::Set{Symbol}, k0::Int)
     return k
 end
 
-_position(terms, label) = findfirst(t -> t.label === label, terms)
+# The position of the term `label`, or a vector, those of the terms that a local operator
+# declared with this label, or `nothing`.
+function _positions(terms, label)
+    k = findfirst(t -> t.label === label, terms)
+    isnothing(k) || return k
+    ks = findall(t -> t.group === label, terms)
+    return isempty(ks) ? nothing : ks
+end
+_label_list(terms) = join((":$(t.label)" for t in terms), ", ")
 
 # Adds the parts `sites => matrix`, with the labels given by `label`, or puts them in place of
 # the terms that `label` gave. Nothing is changed before the last line.
@@ -556,7 +602,10 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
     old = replace ? findall(t -> t.label === l || t.group === l, terms) : Int[]
     first_index = isempty(old) ? length(terms) + 1 : first(old)
     deleteat!(terms, old)
+    # the label of a group also names its terms: no other term takes it
+    isnothing(l) || _check_free(terms, l, setter)
     labels = Set{Symbol}(t.label for t in terms)
+    union!(labels, (t.group for t in terms))
     new = HamiltonianTerm[]
     k = 0
     for (i, (s, M)) in enumerate(parts)
@@ -566,13 +615,7 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
         else
             length(parts) == 1 ? l : Symbol(l, "_", i)
         end
-        li in labels && throw(
-            PreconditionError(
-                "a term labelled :$li is already declared";
-                suggestion="choose another label, or call with replace=true to replace it",
-                context=setter,
-            ),
-        )
+        li === l || _check_free(terms, li, setter)
         push!(labels, li)
         u = isnothing(us) ? nothing : copy(us)
         push!(new, HamiltonianTerm(s, M, c, u, li, something(l, li)))
@@ -580,6 +623,23 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
     splice!(terms, first_index:(first_index - 1), new)
     pre.dynamics = SchrodingerDynamics(terms)
     return nothing
+end
+
+# throws when `label` is that of a term or of a group
+function _check_free(terms, label, setter)
+    ks = _positions(terms, label)
+    isnothing(ks) && return nothing
+    return throw(
+        PreconditionError(
+            if ks isa Int
+                "a term labelled :$label is already declared"
+            else
+                "the label :$label is that of the terms $(_label_list(terms[ks]))"
+            end;
+            suggestion="choose another label, or call with replace=true to replace it",
+            context=setter,
+        ),
+    )
 end
 
 function _check_replace(terms, label, replace, setter)
@@ -612,12 +672,14 @@ Add the term ``a(t, u, v)\\,P`` to the Hamiltonian ``H`` of the Schrödinger equ
    This is always right; `uses` makes the description more precise, for `is_drift` and
    `is_constant`. It must not omit an argument: `TestKit.check_conventions` looks for one.
 4. `label` is unique among the terms, by default `:term_k`. With `replace=true`, the new term
-   takes the place of the one with this label, or of those that this label gave.
+   takes the place of the one with this label, or of those that this label gave. No other term
+   can take a label that gave several terms.
 
 With a local operator `P`, there is one term for each set of sites, all with the coefficient
-`a`. With several terms, the label `l` gives `l_1`, `l_2`, …. A multiple of the identity is
-added to the first of the other parts; alone, it is an error, since it only changes the global
-phase.
+`a`. With several terms, the label `l` gives `l_1`, `l_2`, …, and `l` stands for all of them in
+`hamiltonian_term`, `update_hamiltonian_term!` and `remove_hamiltonian_term!`. A multiple of the
+identity is added to the first of the other parts; alone, it is an error, since it only changes
+the global phase.
 """
 function hamiltonian_term!(
     pre::PreModel,
@@ -726,17 +788,19 @@ function merged_parts(P::LocalOperator, setter)
     return parts, scale
 end
 
-function _find_term(d, label, context)
+# the position of a term, or those of a group: see `_positions`
+function _find_terms(d, label, context)
     terms = d isa SchrodingerDynamics ? d.terms : HamiltonianTerm[]
-    k = _position(terms, label)
-    isnothing(k) || return k
+    ks = _positions(terms, label)
+    isnothing(ks) || return ks
     return throw(
         PreconditionError(
             "no term labelled :$label";
             suggestion=if isempty(terms)
                 "the Hamiltonian has no term"
             else
-                "known labels: " * join((":$(t.label)" for t in terms), ", ")
+                labels = unique!([[t.label for t in terms]; [t.group for t in terms]])
+                "known labels: " * join((":$l" for l in labels), ", ")
             end,
             context,
         ),
@@ -749,8 +813,12 @@ end
 Change the matrix, the coefficient or what it uses, in the term `label`. The term keeps its
 sites: `sites` gives them in the order of the new matrix, `kron(site, site, …)`, as in
 `hamiltonian_term!`. It is required with a new matrix for a term on several sites, which are
-stored sorted: `update_hamiltonian_term!(pre, :zx; sites=(2, 1), matrix=kron(Z, X))`. A new coefficient without `uses` is taken to
-use everything when it is a function, as in `hamiltonian_term!`.
+stored sorted: `update_hamiltonian_term!(pre, :zx; sites=(2, 1), matrix=kron(Z, X))`. A new
+coefficient without `uses` is taken to use everything when it is a function, as in
+`hamiltonian_term!`.
+
+The label given with a local operator stands for all the terms it gave: their coefficient or
+what it uses changes, and a new matrix is an error, since each has its own.
 """
 function update_hamiltonian_term!(
     pre::PreModel,
@@ -761,10 +829,28 @@ function update_hamiltonian_term!(
     uses=nothing,
 )
     setter = "update_hamiltonian_term!"
-    k = _find_term(pre.dynamics, Symbol(label), setter)
+    ks = _find_terms(pre.dynamics, Symbol(label), setter)
     q = _quantum_state(pre, setter)
     terms = copy((pre.dynamics::SchrodingerDynamics).terms)
-    t = terms[k]
+    length(ks) > 1 &&
+        !(isnothing(matrix) && isnothing(sites)) &&
+        throw(
+            IncorrectArgument(
+                "the label :$label is that of $(length(ks)) terms, $(_label_list(terms[ks])), and a matrix is that of one term";
+                suggestion="update the terms one by one, or declare the operator again with hamiltonian_term!(...; label=:$label, replace=true)",
+                context=setter,
+            ),
+        )
+    # the new terms first: nothing is changed when one is an error
+    new = [_updated_term(terms[k], q, matrix, sites, coefficient, uses, setter) for k in ks]
+    for (k, t) in zip(ks, new)
+        terms[k] = t
+    end
+    pre.dynamics = SchrodingerDynamics(terms)
+    return nothing
+end
+
+function _updated_term(t, q, matrix, sites, @nospecialize(coefficient), uses, setter)
     M = t.matrix
     if !isnothing(matrix)
         _check_sites(t.sites, q.dims, setter)       # they can have changed
@@ -781,9 +867,7 @@ function update_hamiltonian_term!(
     end
     c = isnothing(coefficient) ? t.coefficient : _coefficient(coefficient, setter)
     us = isnothing(coefficient) && isnothing(uses) ? t.uses : _uses(c, uses, setter)
-    terms[k] = HamiltonianTerm(t.sites, M, c, us, t.label, t.group)
-    pre.dynamics = SchrodingerDynamics(terms)
-    return nothing
+    return HamiltonianTerm(t.sites, M, c, us, t.label, t.group)
 end
 
 # the sites of the term, in the order of its new matrix
@@ -814,11 +898,12 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Remove the term `label` of the Hamiltonian.
+Remove the term `label` of the Hamiltonian, or all the terms that a local operator declared
+with this label.
 """
 function remove_hamiltonian_term!(pre::PreModel, label::Union{Symbol,AbstractString})
-    k = _find_term(pre.dynamics, Symbol(label), "remove_hamiltonian_term!")
-    terms = deleteat!(copy((pre.dynamics::SchrodingerDynamics).terms), k)
+    ks = _find_terms(pre.dynamics, Symbol(label), "remove_hamiltonian_term!")
+    terms = deleteat!(copy((pre.dynamics::SchrodingerDynamics).terms), ks)
     pre.dynamics = isempty(terms) ? nothing : SchrodingerDynamics(terms)
     return nothing
 end

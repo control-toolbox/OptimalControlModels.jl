@@ -636,7 +636,7 @@ status(sol::AbstractSolution) = sol.status
 message(sol::AbstractSolution) = sol.message
 "Whether the producer succeeded, as reported."
 successful(sol::AbstractSolution) = sol.successful
-"Anything else the producer keeps."
+"Anything else the producer keeps, as stored, not to be changed."
 infos(sol::AbstractSolution) = sol.infos
 """
 $(TYPEDSIGNATURES)
@@ -651,7 +651,7 @@ $(TYPEDSIGNATURES)
 The multipliers of the block of `kind`, a `NamedTuple` `(lower, upper, equality)`: ``\\mu^-``
 and ``\\mu^+`` on the inequality rows, ``\\lambda`` on the equality rows, zero elsewhere;
 functions of the time for a kind of path shape, vectors (numbers for one row) for a kind of
-endpoint shape. A `PreconditionError` when they were not given.
+endpoint shape, as stored, not to be changed. A `PreconditionError` when they were not given.
 """
 function multipliers(sol::AbstractSolution, kind::Symbol)
     has_multipliers(sol, kind) || throw(

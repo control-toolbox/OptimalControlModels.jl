@@ -492,6 +492,9 @@ The trajectories of v0.2 are the following.
 | `SampledTrajectory` | a grid ``s_1 < \dots < s_N`` and the values at its nodes | interpolated (below) |
 | `SelectedTrajectory` | a trajectory with vector values and some of its components | those components (a number for one) |
 
+A `SelectedTrajectory` has the grid and the interpolation of its trajectory. In place, it
+allocates nothing when this trajectory is sampled or constant.
+
 The values of a sampled trajectory are given as the batched values above: a vector of
 length ``N`` in dimension 1, a matrix with one column per node for vectors, an array whose
 last dimension is that of the nodes for arrays. Its
@@ -499,7 +502,9 @@ interpolation is `Linear()`, or `PiecewiseConstant()`, which is continuous from 
 the value at a node holding until the next one. `SampledTrajectory` takes no other: a
 producer with an interpolation of its own writes a trajectory type (developer guide).
 `time_grid(X)`, `values(X)` and `interpolation(X)` give back the grid, the values and the
-interpolation as stored, and `nothing` for a trajectory that is not sampled.
+interpolation as stored, and `nothing` for a trajectory that is not sampled (for a
+`SelectedTrajectory`, `values(X)` is `nothing`, and the two others are those of its
+trajectory).
 
 **Size of the values.** The parameter of `AbstractTrajectory{N}` is the size of the values,
 always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices.
@@ -673,7 +678,7 @@ the trajectories of its block, or as a part of its vectors.
 | :--- | :--- |
 | `model(sol)` | the model |
 | `state(sol)`, `control(sol)`, `costate(sol)` | the trajectories (`nothing` when absent), evaluated as `state(sol)(t)`, `state(sol)(ts)` or `state(sol)(out, ts)` |
-| `variable(sol)` | the value of ``v`` (`nothing` when absent) |
+| `variable(sol)` | the value of ``v``, as stored (`nothing` when absent) |
 | `initial_time(sol)`, `final_time(sol)` | ``t_0`` and ``t_f`` of the solution |
 | `time_grid(sol)` | the grid of the state when it is sampled, `nothing` otherwise |
 | `has_multipliers(sol, kind)` | whether the multipliers of `kind` were given |
@@ -685,6 +690,11 @@ the trajectories of its block, or as a part of its vectors.
 | `constraints_violation(sol)` | as reported (`nothing` when not given) |
 | `computed_violation(sol, label; grid)` | computed for one constraint, below |
 | `computed_violation(sol; grid)` | computed, the largest over the constraints that can be computed |
+
+The getters return what the solution stores, not a copy. It is not to be changed: the arrays of
+`variable(sol)`, of the multipliers of endpoint shape and of `time_grid(sol)`, and `infos(sol)`.
+The times of the solution, for instance, are computed once from the variable, when it is built,
+and would not follow.
 
 The getters, the display and `TestKit.check_solution` apply to any subtype of
 `AbstractSolution` that has the fields of a `Solution`, or that adds methods to the getters.
@@ -806,7 +816,7 @@ by `validate` and `build`.
 The display hooks are in `OptimalControlModels.Display`: `show_math` for blocks,
 `term_text(term, names)` for cost terms, `dynamics_text(d, names, n)` for dynamics forms,
 `definition_text(d)` for definitions, `declaration_text(d)` for declarations in the
-display of a pre-model, and `shape_arguments(shape, names)` for callback shapes. The
+display of a pre-model (or `declaration_text(d, names)`, for a text with the names of the problem), and `shape_arguments(shape, names)` for callback shapes. The
 names of the problem are passed explicitly, as a `DisplayNames`, read with
 `argument_name`, `component_names`, `path_arguments` and `endpoint_arguments`. Each hook
 has a fallback, so that a model with members unknown to the display still prints.
