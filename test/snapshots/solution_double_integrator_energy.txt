@@ -1,9 +1,9 @@
 Solution (status :unknown, successful)
-  time         t ∈ [0.0, 1.0]
-  state        x(t) ∈ R², a function of the time
-  control      u(t) ∈ R, a function of the time
-  objective    6.0 (min)
-  costate      a function of the time, p⁰ = -1
-  multipliers  :boundary
+  time       t ∈ [0.0, 1.0]
+  state      x(t) ∈ R², components q, v, a function of the time
+  control    u(t) ∈ R, a function of the time
+  objective  6.0 (min)
+  costate    a function of the time, p⁰ = -1
+  multipliers :boundary
 
 Solution(status = :unknown, objective = 6.0)

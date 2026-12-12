@@ -719,8 +719,6 @@ end
 # Solutions
 # ---------------------------------------------------------------------------------------
 
-_space(n) = n == 1 ? "R" : "R" * superscript(n)
-
 function _trajectory_text(X)
     X isa SampledTrajectory || return "a function of the time"
     g = time_grid(X)
@@ -730,7 +728,7 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", sol::Solution)
     ocp = model(sol)
-    line(label, text) = print(io, "\n  ", rpad(label, 13), text)
+    line(label, text) = print(io, "\n  ", rpad(label, max(11, length(label) + 1)), text)
     print(
         io,
         "Solution (status :",
@@ -739,16 +737,13 @@ function Base.show(io::IO, ::MIME"text/plain", sol::Solution)
     )
     t = time_name(sol)
     line("time", "$t ∈ [$(initial_time(sol)), $(final_time(sol))]")
-    line(
-        "state",
-        "$(state_name(sol))($t) ∈ $(_space(state_dimension(sol))), " *
-        _trajectory_text(state(sol)),
-    )
-    control(sol) === nothing || line(
-        "control",
-        "$(control_name(sol))($t) ∈ $(_space(control_dimension(sol))), " *
-        _trajectory_text(control(sol)),
-    )
+    # the state and the control as in the display of the model (domains add methods)
+    argument_line(io, "state", ocp.state, true, t)
+    print(io, ", ", _trajectory_text(state(sol)))
+    if control(sol) !== nothing
+        argument_line(io, "control", ocp.control, true, t)
+        print(io, ", ", _trajectory_text(control(sol)))
+    end
     variable(sol) === nothing ||
         line("variable", "$(variable_name(sol)) = $(variable(sol))")
     line("objective", "$(objective(sol)) ($(criterion(sol)))")

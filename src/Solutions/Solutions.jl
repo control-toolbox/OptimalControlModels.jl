@@ -323,12 +323,12 @@ function _trajectory(x, n, times, interp, what, issue)
     Y = try
         with_domain(X, times)
     catch e
-        e isa IncorrectArgument || rethrow()
+        e isa Exception || rethrow()
         g = time_grid(X)
         issue(
             "the $what is not defined on [t0, tf] = [$t0, $tf]";
             suggestion=if g === nothing
-                e.reason
+                e isa IncorrectArgument ? e.reason : sprint(showerror, e)
             else
                 "its grid goes from $(first(g)) to $(last(g))"
             end,

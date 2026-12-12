@@ -148,8 +148,9 @@ they are, with a type of its own and these methods:
    `value_at`);
 2. `Trajectories.domain(X)`, the interval `(a, b)` where it is defined (by default the
    field `domain`), and `Trajectories.with_domain(X, (t0, tf))`, a copy on
-   ``[t_0, t_f]``, called by `Solution`; it throws for a domain that its data do not
-   cover;
+   ``[t_0, t_f]``, called by `Solution`; it throws an `IncorrectArgument`, whose
+   reason is reported, for a domain that its data do not cover (another exception is
+   reported with its message);
 3. optionally `Trajectories.time_grid(X)`, its grid (by default `nothing`), used as the
    default grid of `constraints_violation` and of `TestKit.check_solution`.
 
