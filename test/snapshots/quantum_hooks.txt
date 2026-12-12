@@ -18,6 +18,7 @@ Arguments.is_complex
 Basics.map_callback
 Basics.obsolete_reason
 Basics.reads_time
+Basics.value_size
 Constraints.box_refusal
 Constraints.check_function
 Constraints.updated_keywords
@@ -61,6 +62,8 @@ Resolution.part_meaning
 Resolution.prepare
 Resolution.prepared_reason
 Resolution.write_values!
+Solutions.arguments_along
+Solutions.arguments_at_ends
 Syntax.bind
 Syntax.is_role
 Syntax.read_argument
@@ -72,5 +75,6 @@ Syntax.read_space
 Syntax.value
 TestKit.check_dynamics!
 TestKit.getter_modules
+TestKit.known_initial_state
 TestKit.state_sample
 TestKit.term_name

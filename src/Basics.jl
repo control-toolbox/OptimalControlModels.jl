@@ -359,6 +359,17 @@ Dimension of `a` (an argument, a constraint block).
 function dimension end
 
 """
+    value_size(a)
+
+The size of a value of `a`, an argument or a trajectory: `()` for a number, `(n,)` for a
+vector, `(n, k)` for a matrix. By default, a number in dimension 1 and a vector otherwise.
+
+**Domain interface** (hook): a domain whose state has another shape adds a method for the
+type of its state.
+"""
+value_size(a) = (n=dimension(a); n == 1 ? () : (n,))
+
+"""
     components(a)
 
 Component names of the argument `a`: a tuple of strings for the arguments of the

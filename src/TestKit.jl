@@ -24,9 +24,12 @@ using ..Constraints:
     signature
 using ..Objective: AbstractObjectiveTerm, MayerTerm, LagrangeTerm, terms
 using ..Models
-using ..Constraints: rows, declaration_kind, AbstractNonlinearKind, multiplier_shape
+using ..Constraints: rows, declaration_kind
+using ..Arguments: is_complex
 using ..Trajectories: AbstractTrajectory, time_grid
+using ..Times: interior_points, time_value
 using ..Solutions
+using ..Solutions: argument_shape, arguments_along, arguments_at_ends, point_time
 
 export TestProblem, problems, problem
 export check_getters, check_round_trip, check_conventions, check_problem
@@ -879,8 +882,11 @@ end
 
 # a step of central differences, and the differences
 _step(a) = cbrt(eps(Float64)) * max(1.0, abs(a))
-_vec(a) = a isa Number ? [a] : collect(a)
+_vec(a) = a isa Number ? [a] : vec(collect(a))
 _maxabs(a) = maximum(abs, _vec(a); init=0.0)
+# the real inner product, Re tr(a* b) for complex arrays
+_inner(a, b) = sum(real(conj(x) * y) for (x, y) in zip(_vec(a), _vec(b)); init=0.0)
+# the gradient of a real function; in a complex argument, ∂/∂Re x + i ∂/∂Im x
 function _gradient(F, x)
     x isa Number && (h=_step(x); return (F(x + h) - F(x - h)) / 2h)
     x = float.(x)
@@ -888,9 +894,23 @@ function _gradient(F, x)
         h = _step(x[i])
         e = zero(x)
         e[i] = h
-        return (F(x + e) - F(x - e)) / 2h
+        d = (F(x + e) - F(x - e)) / 2h
+        eltype(x) <: Complex || return d
+        e[i] = im * h
+        return d + im * (F(x + e) - F(x - e)) / 2h
     end
 end
+
+"""
+$(TYPEDSIGNATURES)
+
+The initial value of the state when it is a datum of the problem, and not given by a
+constraint; `nothing` by default. `check_solution` compares the state with it, and checks
+no transversality condition at the initial time.
+
+**Domain interface** (hook): a domain whose model holds the initial value adds a method.
+"""
+known_initial_state(::AbstractModel) = nothing
 
 # the terms of a constraint in H or G: multipliers mv = (lower, upper, equality) at the
 # rows `keep` of the constraint
@@ -918,11 +938,14 @@ state), by central differences: the dynamics, the costate equation
 (the multipliers of the control boxes included), the signs of the multipliers of the
 inequalities and the complementarity, the transversality conditions
 ``p(t_f) = \\partial G/\\partial x_f`` and ``p(t_0) = -\\partial G/\\partial x_0``, and the
-constraints. The conditions on the costate are checked only when the solution has one;
-the conditions on free times and on the variable are not checked. A point closer to
-``t_0`` or ``t_f`` than the step of the differences is skipped for the derivatives in
-time. Returns the issues found, one per condition at its worst point (empty when the
-solution passes), with the tolerance `tol` on errors relative to the size of the terms.
+constraints. For a complex state, the inner product is
+``\\mathrm{Re}\\,\\mathrm{tr}(p^* f)`` and the gradients are those of the specification. The
+conditions on the costate are checked only when the solution has one; the conditions on free times and on the variable are not checked, nor is the jump of the
+costate at an interior time point (reported as not checked when a constraint is there). A
+point closer to ``t_0``, ``t_f`` or an interior time point than the step of the differences
+is skipped for the derivatives in time. Returns the issues found, one per condition at its
+worst point (empty when the solution passes), with the tolerance `tol` on errors relative to
+the size of the terms.
 Usable by any producer, to test its solutions on the problems of `exact_solutions`.
 """
 function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
@@ -940,35 +963,81 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         return issues
     )
     t0, tf = initial_time(sol), final_time(sol)
-    X, U, P, v = state(sol), control(sol), costate(sol), variable(sol)
+    U, v = control(sol), variable(sol)
     p0 = costate_normalisation(sol)
-    n = state_dimension(ocp)
+    # a complex state can be given with real values
+    number(y) = is_complex(ocp.state) ? complex(y) : y
+    X(t) = number(state(sol)(t))
+    P = costate(sol) === nothing ? nothing : t -> number(costate(sol)(t))
+    interior = [float(time_value(p, v)) for p in interior_points(times(ocp))]
     f! = dynamics(ocp)
     function f(t, x, u)
-        dx = zeros(float(promote_type(map(_eltype, (t, x, u, v))...)), n)
+        dx = zeros(float(promote_type(map(_eltype, (t, x, u, v))...)), size(_array(x)))
         f!(dx, t, x, u, v)
-        return n == 1 ? dx[1] : dx
+        return x isa Number ? dx[1] : dx
     end
-    f0 = has_lagrange_cost(ocp) ? lagrange(ocp) : nothing
-    gM = has_mayer_cost(ocp) ? mayer(ocp) : nothing
+    # the terms of the cost, in H or in G
+    x0, xf = X(t0), X(tf)
+    u0 = U === nothing ? nothing : U(t0)
+    unused(nm) = throw(PreconditionError("a cost has no time point"))
+    running, final = [], []
+    for (i, term) in enumerate(terms(objective(ocp)))
+        c = term_callback(term)
+        if c !== nothing && arguments_along(c[2], t0, x0, u0, v) !== nothing
+            push!(running, c)
+        elseif c !== nothing &&
+            arguments_at_ends(c[2], nothing, x0, xf, v, unused) !== nothing
+            push!(final, c)
+        else
+            report("the $(term_name(term, i)) is not checked: its shape is not known")
+        end
+    end
     # the constraints, by shape, each row once
     path, ends = [], []
     seen = Set{Tuple{Symbol,Int}}()
     for l in constraint_labels(ocp)
-        k = declaration_kind(constraint(ocp, l))
+        d = constraint(ocp, l)
+        k = declaration_kind(d)
         kind = kind_symbol(k)
-        shape = Solutions._argument_shape(k)
-        if !(shape isa PathShape || shape isa EndpointShape)
+        shape = argument_shape(k)
+        # the state at a time point: the final one, or an interior one
+        inside, outside = Ref(false), Ref(false)
+        function at(nm, b)
+            τ = point_time(sol, nm)
+            τ === nothing && (outside[]=true; return b)
+            # another time point may be at the final time
+            abs(τ - tf) ≤ 8 * eps(max(1.0, abs(tf))) && return b
+            inside[] = true
+            return X(τ)
+        end
+        along = shape !== nothing && arguments_along(shape, t0, x0, u0, v) !== nothing
+        ending =
+            shape !== nothing &&
+            arguments_at_ends(shape, d, x0, xf, v, nm -> at(nm, xf)) !== nothing
+        if !(along || ending)
             report("constraint :$l not checked: its callbacks have another shape")
             continue
         end
+        if outside[]        # its violation is infinite, reported with the constraints
+            report("the time point of :$l is outside [t0, tf] = [$t0, $tf]")
+            continue
+        end
+        inside[] && report(
+            "the jump of the costate at the time point of :$l is not checked";
+            suggestion="p(τ⁺) - p(τ⁻) = -∂(ν d)/∂x(τ)",
+        )
         r = rows(constraint_block(ocp, kind), l)
         keep = [i for (i, row) in enumerate(r) if !((kind, row) in seen)]
         foreach(row -> push!(seen, (kind, row)), r)
         lb, ub = constraint_bounds(ocp, l)
         m = has_multipliers(sol, kind) ? multiplier(sol, l) : _zeros(length(r))
-        e = (label=l, c=constraint_function(ocp, l), lb=lb, ub=ub, m=m, keep=keep)
-        push!(shape isa PathShape ? path : ends, e)
+        F = constraint_function(ocp, l)
+        c = if along
+            (t, x, u) -> F(arguments_along(shape, t, x, u, v)...)
+        else
+            (a, b) -> F(arguments_at_ends(shape, d, a, b, v, nm -> at(nm, b))...)
+        end
+        push!(along ? path : ends, (label=l, c=c, lb=lb, ub=ub, m=m, keep=keep))
     end
     # the worst error of each condition: (error, where)
     worst = Dict{String,Tuple{Float64,String}}()
@@ -994,20 +1063,21 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         end
     end
     H(t, x, u, p, mvs) =
-        (f0 === nothing ? 0.0 : p0 * f0(t, x, u, v)) +
-        sum(_vec(p) .* _vec(f(t, x, u))) +
+        p0 * sum((l(arguments_along(sh, t, x, u, v)...) for (l, sh) in running); init=0.0) +
+        _inner(p, f(t, x, u)) +
         sum(
-            (_term(e.c(t, x, u, v), e.lb, e.ub, mv, e.keep) for (e, mv) in zip(path, mvs));
+            (_term(e.c(t, x, u), e.lb, e.ub, mv, e.keep) for (e, mv) in zip(path, mvs));
             init=0.0,
         )
     for t in g
         x, u = X(t), U === nothing ? nothing : U(t)
         mvs = [_at(e.m, t) for e in path]
         for (e, mv) in zip(path, mvs)
-            multipliers_at(e, e.c(t, x, u, v), mv, "t = $t")
+            multipliers_at(e, e.c(t, x, u), mv, "t = $t")
         end
         h = _step(t)
         (t - h ≥ t0 && t + h ≤ tf) || continue
+        any(τ -> abs(t - τ) ≤ h, interior) && continue      # the costate may jump
         dx, fx = (X(t + h) - X(t - h)) / 2h, f(t, x, u)
         note("the dynamics", _maxabs(_vec(dx) - _vec(fx)) / (1 + _maxabs(fx)), "t = $t")
         P === nothing && continue
@@ -1024,25 +1094,35 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         note("the stationarity in the control", _maxabs(Hu), "t = $t")
     end
     # endpoint conditions
-    x0, xf = X(t0), X(tf)
+    E = known_initial_state(ocp)
+    E === nothing || note("the initial state", _maxabs(_vec(x0) - _vec(E)), "t0")
     for e in ends
-        multipliers_at(e, e.c(x0, xf, v), e.m, "the endpoints")
+        multipliers_at(e, e.c(x0, xf), e.m, "the endpoints")
     end
     if P !== nothing
         G(a, b) =
-            (gM === nothing ? 0.0 : p0 * gM(a, b, v)) +
-            sum((_term(e.c(a, b, v), e.lb, e.ub, e.m, e.keep) for e in ends); init=0.0)
-        Gf, G0 = _gradient(b -> G(x0, b), xf), _gradient(a -> G(a, xf), x0)
+            p0 * sum(
+                (
+                    g(arguments_at_ends(sh, nothing, a, b, v, unused)...) for
+                    (g, sh) in final
+                );
+                init=0.0,
+            ) + sum((_term(e.c(a, b), e.lb, e.ub, e.m, e.keep) for e in ends); init=0.0)
+        Gf = _gradient(b -> G(x0, b), xf)
         note(
             "the transversality at tf",
             _maxabs(_vec(P(tf)) - _vec(Gf)) / (1 + _maxabs(Gf)),
             "tf",
         )
-        note(
-            "the transversality at t0",
-            _maxabs(_vec(P(t0)) + _vec(G0)) / (1 + _maxabs(G0)),
-            "t0",
-        )
+        # no condition when the initial value is a datum
+        if E === nothing
+            G0 = _gradient(a -> G(a, xf), x0)
+            note(
+                "the transversality at t0",
+                _maxabs(_vec(P(t0)) + _vec(G0)) / (1 + _maxabs(G0)),
+                "t0",
+            )
+        end
     end
     viol = constraints_violation(sol; grid=g)   # the constraints that can be computed
     note("the constraints", viol, "the grid")
@@ -1052,6 +1132,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     return issues
 end
 
+_array(x) = x isa Number ? [x] : x
 _eltype(::Nothing) = Bool
 _eltype(a::Number) = typeof(a)
 _eltype(a) = eltype(a)

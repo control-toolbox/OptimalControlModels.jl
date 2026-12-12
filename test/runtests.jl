@@ -41,6 +41,7 @@ reasons(pre) = [i.reason for i in validate(pre)]
     @testset "Abstract syntax of quantum models" include("test_quantum_abstract.jl")
     @testset "Records and display of quantum models" include("test_quantum_records.jl")
     @testset "TestKit of quantum models" include("test_quantum_testkit.jl")
+    @testset "Solutions of quantum models" include("test_quantum_solutions.jl")
     @testset "CTParser coverage" include("ctparser/coverage.jl")
     @testset "Extension" include("test_extension.jl")
     @testset "Interface" include("test_interface.jl")

@@ -478,7 +478,10 @@ X(out, ts)    # the same, in place, into out
 The value at one time is a number when the dimension is 1 and a vector otherwise (as in
 the [callbacks](#Arguments)). On a vector of ``N`` times, the values are a vector of
 length ``N`` when the dimension is 1, and a matrix with ``n`` rows and ``N`` columns
-otherwise, one column per time.
+otherwise, one column per time. For a state that is an array, as that of a
+[quantum model](quantum.md), the value at one time is an array of the size of the state,
+and the values on ``N`` times are an array with one more dimension, the last one, of
+length ``N``.
 
 The trajectories of v0.2 are the following.
 
@@ -490,7 +493,8 @@ The trajectories of v0.2 are the following.
 | `SelectedTrajectory` | a trajectory with vector values and some of its components | those components (a number for one) |
 
 The values of a sampled trajectory are given as the batched values above: a vector of
-length ``N`` in dimension 1, a matrix with one column per node otherwise. Its
+length ``N`` in dimension 1, a matrix with one column per node for vectors, an array whose
+last dimension is that of the nodes for arrays. Its
 interpolation is an object of a subtype of `AbstractInterpolation`: `Linear()`, or
 `PiecewiseConstant()`, which is continuous from the right, the value at a node holding
 until the next one. `time_grid(X)`, `values(X)` and `interpolation(X)` give back the
@@ -521,7 +525,8 @@ sol = Solution(ocp;
    A trajectory is given as an `AbstractTrajectory`, a function of ``t``, or a pair
    `(grid, values)`, which makes a `SampledTrajectory`, interpolated with `Linear()` for
    the state and the costate and with `PiecewiseConstant()` for the control and the
-   multipliers. `variable` is a number when its dimension is 1, a vector otherwise.
+   multipliers. `variable` is a number when its dimension is 1, a vector otherwise. The
+   state and the costate have the shape of the state of the model.
 2. **Times.** ``t_0`` and ``t_f`` are those of the model, read from `variable` when
    they are free.
 3. **Multipliers.** `multipliers` is a `NamedTuple` keyed by kind, below; a kind of the
@@ -583,6 +588,35 @@ same costate and the same multipliers. A producer that solves a discretised prob
 converts its multipliers to this convention; OCM does not check their signs, except in
 the checker `TestKit.check_solution`, which the exact solutions of `TestKit` pass.
 
+**Complex state.** When the state is complex, as that of a [quantum model](quantum.md),
+the costate is a complex array of the same size, and ``\mathbf{C}^n`` is identified with
+``\mathbf{R}^{2n}``, whose inner product is ``\mathrm{Re}\,\mathrm{tr}(p^* f)``. The
+conventions above hold unchanged, with
+
+```math
+H = p^0 f^0 + \mathrm{Re}\,\mathrm{tr}(p^* f) + \,^t\mu^- (c - c_l)
+  + \,^t\mu^+ (c_u - c) + \,^t\lambda (c_E - c_{E,l}),
+```
+
+and with the gradient of a real function ``F`` of the complex array ``x`` defined by
+
+```math
+\frac{\partial F}{\partial x} = \frac{\partial F}{\partial\,\mathrm{Re}\,x}
+  + i\,\frac{\partial F}{\partial\,\mathrm{Im}\,x}\cdot
+```
+
+The control, the variable, the constraints and their multipliers are real.
+
+**Interior time points.** When a constraint bears on the state at an interior time point
+``\tau``, its terms in ``G`` depend on ``x(\tau)`` as well, and the costate jumps there:
+
+```math
+p(\tau^+) - p(\tau^-) = -\frac{\partial G}{\partial x(\tau)}\cdot
+```
+
+The multipliers are stored as those of an endpoint constraint. A trajectory of v0.2 does
+not represent the jump, and `TestKit.check_solution` reports it as not checked.
+
 **Layout.** The multipliers of a constraint block are a `NamedTuple`
 `(lower, upper, equality)`, each with one row per row of the block: `lower` holds
 ``\mu^-`` and `upper` holds ``\mu^+`` on the inequality rows, `equality` holds
@@ -636,6 +670,9 @@ The getters of dimensions and names of the model (`state_dimension`, `state_name
 largest violation of the rows of the constraint: at the points of `grid` for a constraint
 of path shape (by default the grid of the state; a `PreconditionError` when there is no
 grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint shape.
+For a quantum model, an `:input` constraint is computed on the grid, a `:static` one at
+``v``, and a `:point` one at the state at its time point, where it is infinite when this
+time is outside ``[t_0, t_f]`` (a fixed time point after a free final time).
 It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
 `PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
 model with extension arguments, of which a solution has no values.

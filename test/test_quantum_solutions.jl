@@ -1,0 +1,244 @@
+module TestQuantumSolutions
+
+using Test, LinearAlgebra
+using OptimalControlModels
+using OptimalControlModels.Quantum
+using OptimalControlModels.TestKit: check_solution
+using OptimalControlModels.Quantum.QuantumTestKit: problem, exact_solutions, exact_solution
+const OCM = OptimalControlModels
+
+const X1 = first(spin_matrices(2))
+const G = collect(range(0, 1; length=21))
+reasons(sol; grid=G) = [i.reason for i in check_solution(sol; grid)]
+
+# the same rotation for the propagator, with a constraint of each kind of the quantum models
+function gate_model(; criterion=:min)
+    s = criterion === :min ? 1 : -1
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    time_point!(pre, "half"; t=0.5)
+    quantum_state!(pre, [2], :propagator, "U")
+    control!(pre, 1)
+    variable!(pre, 1)
+    hamiltonian_term!(pre, 1, X1, (t, u, v) -> u; uses=:control)
+    constraint!(pre, :point; equals=-2im * X1, label=:gate)
+    constraint!(pre, :input; f=(r, t, u, v) -> (r[1]=u; nothing), ub=4, label=:bound)
+    constraint!(pre, :static; f=(r, v) -> (r[1]=v; nothing), lb=0, label=:positive)
+    objective!(pre, criterion; input=(t, u, v) -> s * u^2 / 2)
+    time_dependence!(pre; autonomous=true)
+    return build(pre)
+end
+Uq(t) = exp(-im * π * t * X1)
+Pq(t) = -2π * im * X1 * Uq(t)
+const GATE = vec(Pq(1))
+function gate_solution(; criterion=:min, kw...)
+    return Solution(
+        gate_model(; criterion);
+        state=Uq,
+        control=t -> float(π),
+        variable=1.0,
+        costate=Pq,
+        objective=π^2 / 2,
+        successful=true,
+        multipliers=(point=(equality=[real(GATE); imag(GATE)],),),
+        kw...,
+    )
+end
+
+@testset "the state and the costate have the shape of the state" begin
+    sol = gate_solution()
+    @test state(sol)(0.5) ≈ Uq(0.5) && size(costate(sol)(0.5)) == (2, 2)
+    @test size(state(sol)(G)) == (2, 2, 21)
+    @test state(sol)(G)[:, :, 3] ≈ Uq(G[3])
+    # sampled
+    Us, Ps = stack(Uq, G), stack(Pq, G)
+    S = gate_solution(; state=(G, Us), costate=(G, Ps))
+    @test values(state(S)) == Us && time_grid(S) == G
+    @test state(S)(G[4]) ≈ Uq(G[4])
+    @test state(S)(0.5 * (G[1] + G[2])) ≈ (Uq(G[1]) + Uq(G[2])) / 2
+    @test (@inferred state(S)(0.3)) isa Matrix{ComplexF64}
+    out = zeros(ComplexF64, 2, 2)
+    @test state(S)(out, 0.3) == state(S)(0.3)
+    # a vector
+    s = exact_solution(:spin_flip)
+    @test state(s)(0.0) == [1, 0] && size(state(s)(G)) == (2, 21)
+    @test state_dimension(s) == 2 && state_name(s) == "ψ"
+end
+
+@testset "a vector of length 1 stays a vector" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    quantum_state!(pre, [1], :state, "ψ")
+    control!(pre, 1)
+    initial_state!(pre, [1])
+    hamiltonian_term!(pre, 1, [1.0;;], (t, u, v) -> u; uses=:control)
+    objective!(pre, :min; input=(t, u, v) -> u^2)
+    time_dependence!(pre; autonomous=true)
+    qu = build(pre)
+    mk(x) = Solution(qu; state=x, control=t -> 0.0, objective=0.0, successful=true)
+    @test state(mk(t -> [1.0 + 0im]))(0.5) == [1]
+    S = mk(([0.0, 1.0], ComplexF64[1 1]))
+    @test state(S)(0.5) == [1] && state(S)([0.0, 0.5, 1.0]) == [1 1 1]
+    @test_throws InconsistentSolution mk(t -> 1.0 + 0im)
+end
+
+@testset "wrong shapes are reported" begin
+    for x in (t -> vec(Uq(t)), (G, stack(vec ∘ Uq, G)), t -> 1.0)
+        e = try
+            gate_solution(; state=x, costate=x)
+        catch e
+            e
+        end
+        @test e isa InconsistentSolution && length(e.issues) == 2
+        @test occursin("2 × 2", sprint(showerror, e))
+    end
+end
+
+@testset "the violation of the quantum constraints is computed" begin
+    sol = gate_solution(; control=t -> 5.0, variable=-0.5)
+    @test constraints_violation(sol, :gate) < 1e-12
+    @test constraints_violation(sol, :bound; grid=G) == 1.0
+    @test constraints_violation(sol, :positive) == 0.5
+    @test constraints_violation(sol; grid=G) == 1.0
+    @test_throws PreconditionError constraints_violation(sol, :bound)      # no grid
+    @test constraints_violation(gate_solution(; state=t -> Uq(0)), :gate) ≈ 1
+    # at an interior time point, with a free final time
+    qu = build(problem(:state_transfer).pre)
+    s = Solution(
+        qu;
+        state=t -> ComplexF64[cos(t), -im * sin(t), 0],
+        control=t -> [1.0, 0.0],
+        variable=2.0,
+        objective=1.0,
+        successful=true,
+    )
+    @test constraints_violation(s, :middle) ≈ max(sin(0.5)^2 - 0.5, 0) atol = 1e-12
+    s2 = Solution(
+        qu;
+        state=t -> ComplexF64[cos(3t), -im * sin(3t), 0],
+        control=t -> [1.0, 0.0],
+        variable=2.0,
+        objective=1.0,
+        successful=true,
+    )
+    @test constraints_violation(s2, :middle) ≈ sin(1.5)^2 - 0.5
+end
+
+@testset "the exact solutions pass the checker, perturbed ones do not" begin
+    @test exact_solutions() == [:spin_flip]
+    @test_throws IncorrectArgument exact_solution(:spin_chain)
+    @test isempty(reasons(exact_solution(:spin_flip)))
+    @test isempty(reasons(gate_solution()))
+    # the same costate and multipliers for the maximisation of the opposite
+    @test isempty(reasons(gate_solution(; criterion=:max)))
+    s = exact_solution(:spin_flip)
+    ν = multipliers(s, :point)
+    change(; kw...) = Solution(
+        model(s);
+        state=state(s),
+        control=control(s),
+        costate=costate(s),
+        objective=0.0,
+        successful=true,
+        multipliers=(point=ν,),
+        kw...,
+    )
+    has(rs, what) = any(contains(what), rs)
+    @test has(reasons(change(; costate=t -> -costate(s)(t))), "stationarity")
+    # the conjugate of the costate: the real inner product is not respected
+    @test has(reasons(change(; costate=t -> conj(costate(s)(t)))), "costate equation")
+    @test has(reasons(change(; multipliers=(;))), "transversality at tf")
+    @test has(reasons(change(; state=t -> -state(s)(t))), "the initial state")
+    @test has(reasons(change(; control=t -> 0.0)), "the dynamics")
+    # no condition at t0, where the state is a datum
+    @test !has(reasons(change(; multipliers=(;))), "transversality at t0")
+end
+
+@testset "a Mayer cost and an integral cost on a complex state" begin
+    # transversality with a functional: the gradient of 1 - |⟨φ, q⟩|² is -2 ⟨φ, q⟩ φ
+    X = X1
+    φ = basis_state([2], [1])
+    θ = 1.0                                   # u = θ, and θ a = sin(θ) / 2
+    a = sin(θ) / (2θ)
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    quantum_state!(pre, [2], :state, "ψ")
+    control!(pre, 1)
+    initial_state!(pre, basis_state([2], [0]))
+    hamiltonian_term!(pre, 1, X, (t, u, v) -> u; uses=:control)
+    objective!(pre, :min; mayer=TransferInfidelity(φ), input=(t, u, v) -> a * u^2 / 2)
+    time_dependence!(pre; autonomous=true)
+    q(t) = exp(-im * θ * t * X) * basis_state([2], [0])
+    z = dot(φ, q(1))
+    p(t) = exp(-im * θ * (t - 1) * X) * (2z * φ)
+    sol = Solution(
+        build(pre);
+        state=q,
+        control=t -> θ,
+        costate=p,
+        objective=1 - abs2(z) + a * θ^2 / 2,
+        successful=true,
+    )
+    @test isempty(reasons(sol))
+end
+
+@testset "a constraint at an interior time: its jump is reported as not checked" begin
+    qu = build(problem(:state_transfer).pre)
+    s = Solution(
+        qu;
+        state=t -> ComplexF64[1, 0, 0],
+        control=t -> [0.0, 0.0],
+        variable=2.0,
+        costate=t -> zeros(ComplexF64, 3),
+        objective=1.0,
+        successful=true,
+    )
+    @test any(contains("jump"), reasons(s; grid=[0.5, 1.0]))
+end
+
+@testset "a time point at the final time, or after it" begin
+    # a fixed time point equal to tf is the final time
+    pre = PreModel(model(exact_solution(:spin_flip)))
+    time_point!(pre, "end"; t=1)
+    target = -im * basis_state([2], [1])
+    remove_constraint!(pre, :target)
+    constraint!(pre, :point; equals=target, time="end", label=:target)
+    s = exact_solution(:spin_flip)
+    sol = Solution(
+        build(pre);
+        state=state(s),
+        control=control(s),
+        costate=costate(s),
+        objective=objective(s),
+        successful=true,
+        multipliers=(point=multipliers(s, :point),),
+    )
+    @test isempty(reasons(sol))
+    # a free final time before a fixed time point: an infeasible iterate, not an error
+    qu = build(problem(:state_transfer).pre)
+    early = Solution(
+        qu;
+        state=t -> ComplexF64[1, 0, 0],
+        control=t -> [0.0, 0.0],
+        variable=0.4,
+        costate=t -> zeros(ComplexF64, 3),
+        objective=1.0,
+        successful=false,
+    )
+    g = [0.0, 0.2, 0.4]
+    @test constraints_violation(early, :middle) == Inf
+    @test constraints_violation(early, :duration) ≈ 0.6
+    @test constraints_violation(early; grid=g) == Inf
+    @test any(contains("outside"), reasons(early; grid=g))
+end
+
+@testset "display" begin
+    file = joinpath(@__DIR__, "snapshots", "solution_spin_flip.txt")
+    sol = exact_solution(:spin_flip)
+    text = string(sprint(show, MIME"text/plain"(), sol), "\n\n", sprint(show, sol))
+    get(ENV, "OCM_UPDATE_SNAPSHOTS", "") == "true" && write(file, text)
+    @test isfile(file)
+    isfile(file) && @test text == read(file, String)
+end
+
+end

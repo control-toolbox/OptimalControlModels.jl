@@ -287,6 +287,8 @@ end
     )
     l = first(l for l in constraint_labels(ocp) if constraint_rows(ocp, l)[1] === :interior)
     @test_throws PreconditionError constraints_violation(sol, l)
+    # nothing but its shape is asked of such a kind
+    @test OCM.Solutions._computed_violation(sol, l, nothing) === nothing
     # over all constraints: those that can be computed
     @test constraints_violation(sol; grid=[0.0, 1.0, 2.0]) isa Float64
 end

@@ -143,3 +143,43 @@ end
     @test allocs(X, out, ts) == 0
     @test allocs(x, zeros(3), ts) == 0
 end
+
+@testset "values that are arrays" begin
+    M(t) = [t 2t; 3t 4t; 5t 6t]
+    g = [0.0, 1.0, 2.0]
+    V = cat(M.(g)...; dims=3)
+    S = SampledTrajectory(g, V)
+    @test S isa OCM.AbstractTrajectory{(3, 2)}
+    @test OCM.dimension(S) == 6 && Basics.value_size(S) == (3, 2)
+    @test values(S) == V && S(0.5) == M(0.5)
+    @test S([0.5, 1.5]) == cat(M(0.5), M(1.5); dims=3)
+    @test size(S(Float64[])) == (3, 2, 0)
+    P = SampledTrajectory(g, V; interpolation=PiecewiseConstant())
+    @test P(0.5) == M(0.0) && P(1.0) == M(1.0) && P(2.0) == M(2.0)
+    F = FunctionTrajectory(M, (3, 2))
+    C = ConstantTrajectory(M(1.0))
+    @test F([0.0, 2.0]) == S([0.0, 2.0]) && C(7.0) == M(1.0)
+    for X in (S, P, F, C)
+        Y = OCM.with_domain(X, (-1.0, 3.0))
+        @test Y isa OCM.AbstractTrajectory{(3, 2)} && OCM.domain(Y) == (-1.0, 3.0)
+        out = zeros(3, 2)
+        @test X(out, 0.5) === out && out == X(0.5)
+        outs = zeros(3, 2, 2)
+        @test X(outs, [0.5, 1.5]) == X([0.5, 1.5])
+        @test_throws IncorrectArgument X(zeros(2, 3), 0.5)
+        @test_throws IncorrectArgument X(zeros(3, 2, 3), [0.5, 1.5])
+    end
+    @test (@inferred S(0.5)) isa Matrix{Float64}
+    @test (@inferred S([0.5, 1.5])) isa Array{Float64,3}
+    @test allocs(S, zeros(3, 2), 0.5) == 0
+    @test allocs(S, zeros(3, 2, 2), [0.5, 1.5]) == 0
+    @test_throws IncorrectArgument SampledTrajectory([0.0, 1.0], V)
+    @test_throws IncorrectArgument SampledTrajectory(g, V; size=(2, 3))
+    @test_throws IncorrectArgument SampledTrajectory([0.0], fill(1.0))
+    @test_throws IncorrectArgument OCM.SelectedTrajectory(S, [1])
+    # sizes written as tuples for numbers and vectors
+    @test FunctionTrajectory(sin, ()) isa OCM.AbstractTrajectory{1}
+    @test FunctionTrajectory(t -> [t, t], (2,)) isa OCM.AbstractTrajectory{2}
+    @test_throws IncorrectArgument SampledTrajectory(g, [1.0 2.0 3.0])
+    @test SampledTrajectory(g, [1.0 2.0 3.0]; size=(1,))(0.5) == [1.5]
+end
