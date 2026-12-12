@@ -398,3 +398,22 @@ end
     @test OCM.Constraints.multiplier_shape(QC.StaticConstraint()) isa
         OCM.Constraints.EndpointShape
 end
+
+@testset "the violation of the constraints is computed on request" begin
+    g = [0.0, 0.5, 1.0]
+    sol = ck(; control=t -> 2.5)
+    @test constraints_violation(sol) === nothing            # as reported
+    @test constraints_violation(sol, :start) == 1.0         # x(0) = [0, 0], not [-1, 0]
+    @test constraints_violation(sol, :stop) == 0.0
+    @test constraints_violation(sol, :horizon) == 0.0
+    @test_throws PreconditionError constraints_violation(sol, :push)   # no grid
+    @test constraints_violation(sol, :push; grid=g) == 1.5
+    @test constraints_violation(sol, :mixed; grid=g) == 0.0
+    @test constraints_violation(sol; grid=g) == 1.5         # the largest
+    # the grid of the state by default
+    S = ck(; state=(g, [-1.0 0.0 0.0; 0.0 3.0 0.0]), control=t -> 0.0)
+    @test constraints_violation(S, :speed) == 1.0           # x₂ = 3 > 2 at 0.5
+    @test constraints_violation(S, :start) == 0.0
+    @test constraints_violation(S; grid=g) == 1.0
+    @test_throws PreconditionError constraints_violation(S, :nolabel)
+end

@@ -625,7 +625,7 @@ the trajectories of its block, or as a part of its vectors.
 | `status(sol)`, `message(sol)`, `successful(sol)`, `infos(sol)` | as reported |
 | `constraints_violation(sol)` | as reported (`nothing` when not given) |
 | `constraints_violation(sol, label; grid)` | computed, below |
-| `constraints_violation(sol; grid)` | computed, the largest over all constraints |
+| `constraints_violation(sol; grid)` | computed when `grid` is given, the largest over all constraints |
 
 The getters of dimensions and names of the model (`state_dimension`, `state_name`,
 `state_components`, `time_name`, …) have methods on a solution. `multipliers` and
@@ -636,7 +636,9 @@ The getters of dimensions and names of the model (`state_dimension`, `state_name
 largest violation of the rows of the constraint: at the points of `grid` for a constraint
 of path shape (by default the grid of the state; a `PreconditionError` when there is no
 grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint shape.
-It is computed when called, from `constraint_function(ocp, label)`, and not stored.
+It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
+`PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
+model with extension arguments, of which a solution has no values.
 
 **Display.** `show(io, sol)` prints one line (the name of the type, the status and the
 objective), and `show(io, MIME"text/plain"(), sol)` the times, the dimensions, the

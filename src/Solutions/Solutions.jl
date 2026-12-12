@@ -36,6 +36,9 @@ using ..Constraints:
     kind_symbol,
     lower_bounds,
     upper_bounds,
+    signature,
+    AbstractBoxKind,
+    AbstractNonlinearKind,
     rows,
     declaration_kind
 using ..Models: Models, AbstractModel
@@ -620,8 +623,73 @@ function _select(X::AbstractTrajectory{N}, r) where {N}
     return r == 1:N ? X : SelectedTrajectory(X, r)
 end
 
-"The violation of the constraints, as reported (`nothing` when not given)."
-constraints_violation(sol::Solution) = sol.constraints_violation
+"""
+    constraints_violation(sol)
+    constraints_violation(sol; grid)
+    constraints_violation(sol, label; grid)
+
+The violation of the constraints: as reported (`nothing` when not given) without `grid`;
+computed, the largest over all the constraints of the model, with `grid`; computed for
+the constraint `label`, on `grid` (by default, the grid of the state) for a constraint of
+path shape. The violation of a row with bounds ``c_l`` and ``c_u`` at a value ``c`` is
+``\\max(c_l - c, c - c_u, 0)``.
+"""
+function constraints_violation(sol::Solution; grid=nothing)
+    grid === nothing && return sol.constraints_violation
+    labels = Models.constraint_labels(sol.model)
+    return mapreduce(l -> constraints_violation(sol, l; grid=grid), max, labels; init=0.0)
+end
+
+function constraints_violation(sol::Solution, label::Symbol; grid=nothing)
+    ocp = sol.model
+    isempty(Models.extension_arguments(ocp)) || throw(
+        PreconditionError(
+            "the model has extension arguments, of which a solution has no values";
+            suggestion="compute the violation with constraint_function(ocp, :$label)",
+            context="constraints_violation",
+        ),
+    )
+    kind = declaration_kind(Models.constraint(ocp, label))
+    shape = _argument_shape(kind)
+    lb, ub = Models.constraint_bounds(ocp, label)
+    f = Models.constraint_function(ocp, label)
+    x, u, v = sol.state, sol.control, sol.variable
+    if shape isa EndpointShape
+        t0, tf = sol.times
+        return _violation(f(x(t0), x(tf), v), lb, ub)
+    elseif shape isa PathShape
+        g = grid === nothing ? time_grid(sol) : grid
+        g === nothing && throw(
+            PreconditionError(
+                "the state has no grid, and no grid is given";
+                suggestion="give one: constraints_violation(sol, :$label; grid = …)",
+                context="constraints_violation",
+            ),
+        )
+        return mapreduce(max, g; init=0.0) do t
+            return _violation(f(t, x(t), u === nothing ? nothing : u(t), v), lb, ub)
+        end
+    end
+    return throw(
+        PreconditionError(
+            "the violation of :$label is not computed: its kind has the callback shape " *
+            "$(typeof(shape))";
+            suggestion="compute it with constraint_function(ocp, :$label)",
+            context="constraints_violation",
+        ),
+    )
+end
+
+# the shape of the arguments of constraint_function for a kind
+_argument_shape(kind::AbstractBoxKind) = multiplier_shape(kind)
+_argument_shape(kind::AbstractNonlinearKind) = signature(kind)
+_argument_shape(kind) = nothing
+
+function _violation(c, lb, ub)
+    return maximum(eachindex(lb); init=0.0) do i
+        return max(lb[i] - c[i], c[i] - ub[i], zero(float(c[i])))
+    end
+end
 
 for f in (
     :state_dimension,
