@@ -190,7 +190,7 @@ function SampledTrajectory(
             ),
         )
         N = 1
-        vals = collect(values)
+        vals = float.(collect(values))
     elseif values isa AbstractMatrix
         n, k = size(values)
         k == K || throw(
@@ -211,7 +211,7 @@ function SampledTrajectory(
             ),
         )
         N = n
-        vals = Matrix(values)
+        vals = float.(Matrix(values))
     else
         throw(
             IncorrectArgument(
@@ -304,7 +304,7 @@ function value_at(X::SampledTrajectory{1}, t)
     return _interp_scalar(X.interpolation, X.grid, X.values, t)
 end
 function value_at(X::SampledTrajectory{N}, t) where {N}
-    out = Vector{eltype(X.values)}(undef, N)
+    out = Vector{promote_type(eltype(X.values), typeof(float(t)))}(undef, N)
     value_at!(out, X, t)
     return out
 end

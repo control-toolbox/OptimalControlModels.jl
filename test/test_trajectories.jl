@@ -49,6 +49,14 @@ end
     @test X([0.5, 2.0]) == [1.0 4.0; 1.0 1.0]
 end
 
+@testset "integer values are stored as floats and interpolated" begin
+    X = SampledTrajectory([0.0, 1.0], [0 1; 2 4])
+    @test X(0.5) == [0.5, 3.0]
+    @test X([0.0, 0.5]) == [0.0 0.5; 2.0 3.0]
+    x = SampledTrajectory([0.0, 1.0], [0, 1])
+    @test x(0.5) == 0.5 && values(x) isa Vector{Float64}
+end
+
 @testset "a piecewise-constant trajectory is continuous from the right" begin
     g = [0.0, 1.0, 2.0]
     u = SampledTrajectory(g, [1.0, 2.0, 3.0]; interpolation=PiecewiseConstant())
