@@ -581,7 +581,7 @@ p(t_0) = -\frac{\partial G}{\partial x_0}\cdot
 Hence maximising ``J`` with ``p^0 = +1`` and minimising ``-J`` with ``p^0 = -1`` give the
 same costate and the same multipliers. A producer that solves a discretised problem
 converts its multipliers to this convention; OCM does not check their signs, except in
-the checkers of `TestKit`.
+the checker `TestKit.check_solution`, which the exact solutions of `TestKit` pass.
 
 **Layout.** The multipliers of a constraint block are a `NamedTuple`
 `(lower, upper, equality)`, each with one row per row of the block: `lower` holds
