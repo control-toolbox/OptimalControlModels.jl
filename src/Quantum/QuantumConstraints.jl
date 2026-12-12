@@ -58,6 +58,10 @@ Constraints.kind_symbol(::PointConstraint) = :point
 Constraints.signature(::InputConstraint) = InputShape()
 Constraints.signature(::StaticConstraint) = StaticShape()
 Constraints.signature(::PointConstraint) = PointShape()
+# in a solution: functions of the time for the input constraints, vectors otherwise
+Constraints.multiplier_shape(::InputConstraint) = PathShape()
+Constraints.multiplier_shape(::StaticConstraint) = EndpointShape()
+Constraints.multiplier_shape(::PointConstraint) = EndpointShape()
 function Constraints.accepted_keywords(::PointConstraint)
     return (:time, :f, :lb, :ub, :codim_f, :rg, :equals)
 end

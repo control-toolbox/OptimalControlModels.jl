@@ -103,6 +103,7 @@ export time_name, state, control, variable
 export time_grid
 export AbstractSolution, Solution, model, costate, costate_normalisation
 export iterations, status, message, successful, infos, constraints_violation
+export has_multipliers, multipliers, multiplier
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
 export variable_dimension, variable_name, variable_components
@@ -153,6 +154,7 @@ export unsupported_members, check_supported
 FunctionTrajectory,
 ConstantTrajectory,
 SampledTrajectory,
+SelectedTrajectory,
 AbstractInterpolation,
 Linear,
 PiecewiseConstant,
@@ -235,6 +237,7 @@ requires,
 assemble,
 kind_issues,
 signature,
+multiplier_shape,
 empty_block,
 declaration_kind,
 declaration_keywords,

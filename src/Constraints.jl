@@ -31,6 +31,7 @@ export constraint_kind,
     assemble,
     kind_issues,
     signature,
+    multiplier_shape,
     empty_block,
     known_kinds,
     box_argument,
@@ -210,6 +211,19 @@ The callback shape of a nonlinear kind: `PathShape()` or `EndpointShape()`.
 signature(kind::AbstractNonlinearKind) = _missing_method(:signature, kind)
 signature(::PathConstraint) = PathShape()
 signature(::BoundaryConstraint) = EndpointShape()
+
+"""
+    multiplier_shape(kind)
+
+The shape of the multipliers of the kind in a solution: `PathShape()` (functions of the
+time) or `EndpointShape()` (vectors). By default, the callback shape of a nonlinear kind;
+the box kinds give theirs.
+"""
+multiplier_shape(kind::AbstractConstraintKind) = _missing_method(:multiplier_shape, kind)
+multiplier_shape(kind::AbstractNonlinearKind) = signature(kind)
+multiplier_shape(::StateBox) = PathShape()
+multiplier_shape(::ControlBox) = PathShape()
+multiplier_shape(::VariableBox) = EndpointShape()
 
 # ---------------------------------------------------------------------------------------
 # Declarations

@@ -6,23 +6,44 @@ the solution, checked against the model and read with getters.
 module Solutions
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
-using ..Basics: Basics, Issue, IncorrectArgument, InconsistentSolution, dimension
+using ..Basics:
+    Basics,
+    Issue,
+    IncorrectArgument,
+    PreconditionError,
+    NotImplemented,
+    InconsistentSolution,
+    dimension
 using ..Trajectories: Trajectories
 using ..Trajectories:
     AbstractTrajectory,
     FunctionTrajectory,
+    ConstantTrajectory,
     SampledTrajectory,
+    SelectedTrajectory,
     AbstractInterpolation,
     Linear,
     PiecewiseConstant,
     with_domain,
+    domain,
     time_grid
 using ..Objective: Objective, criterion
+using ..Constraints:
+    PathShape,
+    EndpointShape,
+    multiplier_shape,
+    block_kind,
+    kind_symbol,
+    lower_bounds,
+    upper_bounds,
+    rows,
+    declaration_kind
 using ..Models: Models, AbstractModel
 
 export AbstractSolution, Solution
 export model, costate, costate_normalisation
 export iterations, status, message, successful, infos, constraints_violation
+export has_multipliers, multipliers, multiplier
 
 """
 $(TYPEDEF)
@@ -186,9 +207,8 @@ function Solution(
         _trajectory(costate, n, times, Linear(), "costate", issue)
     end
 
-    # multipliers: phase S3
-    multipliers isa NamedTuple && isempty(multipliers) ||
-        issue("multipliers are not supported yet"; suggestion="give none")
+    # multipliers of the constraints, keyed by kind
+    L = _multipliers(ocp, multipliers, times, issue)
 
     # p⁰
     s = criterion(ocp) === :max ? 1 : -1
@@ -205,7 +225,7 @@ function Solution(
         U,
         v,
         P,
-        NamedTuple(),
+        L,
         times,
         Int(p0),
         objective,
@@ -285,6 +305,18 @@ function _trajectory(x, n, times, interp, what, issue)
     )
     t0, tf = times
     t0 < tf || return X
+    # a domain given with the trajectory must contain [t0, tf]; a sampled trajectory is
+    # checked through its grid
+    if !(X isa SampledTrajectory)
+        a, b = domain(X)
+        (_covers(X, t0) && _covers(X, tf)) || (
+            issue(
+                "the $what is defined on [$a, $b], which does not contain [t0, tf] = [$t0, $tf]";
+                suggestion="give it on a domain that contains [t0, tf]",
+            );
+            return nothing
+        )
+    end
     Y = try
         with_domain(X, times)
     catch e
@@ -350,6 +382,152 @@ function _make_trajectory(f, n, interp)
     return FunctionTrajectory(f, n)
 end
 
+# whether the time t is in the domain of X, up to the tolerance of the trajectories: a
+# DomainError of the evaluation says no; another error is reported by the shape check
+function _covers(X, t)
+    try
+        X(t)
+    catch e
+        e isa DomainError && return false
+    end
+    return true
+end
+
+# ---------------------------------------------------------------------------------------
+# Multipliers
+
+const _PARTS = (:lower, :upper, :equality)
+
+# the multipliers keyed by kind, each a NamedTuple (lower, upper, equality)
+function _multipliers(ocp, multipliers, times, issue)
+    if !(multipliers isa NamedTuple)
+        issue(
+            "the multipliers are not a NamedTuple keyed by constraint kind";
+            suggestion="got $(typeof(multipliers)); give (path = (lower = …, upper = …), …)",
+        )
+        return NamedTuple()
+    end
+    out = Pair{Symbol,Any}[]
+    for (kind, given) in pairs(multipliers)
+        if !Models.has_constraints(ocp, kind)
+            issue(
+                "the model has no constraint of kind :$kind";
+                suggestion="its kinds are $(Tuple(Models.constraint_kinds(ocp)))",
+            )
+            continue
+        end
+        M = _kind_multipliers(ocp, kind, given, times, issue)
+        M === nothing || push!(out, kind => M)
+    end
+    return (; out...)
+end
+
+function _kind_multipliers(ocp, kind, given, times, issue)
+    what = "multipliers of :$kind"
+    if !(given isa NamedTuple) || !all(k -> k in _PARTS, keys(given))
+        issue(
+            "the $what are not a NamedTuple with the fields lower, upper, equality";
+            suggestion="got $(given isa NamedTuple ? keys(given) : typeof(given))",
+        )
+        return nothing
+    end
+    b = Models.constraint_block(ocp, kind)
+    lb, ub = lower_bounds(b), upper_bounds(b)
+    r = length(lb)
+    eq = lb .== ub
+    # the rows where each part must be zero
+    zero_rows = (lower=eq .| isinf.(lb), upper=eq .| isinf.(ub), equality=.!eq)
+    shape = try
+        multiplier_shape(block_kind(b))
+    catch e
+        e isa NotImplemented || rethrow()
+        issue(
+            "the kind :$kind does not say the shape of its multipliers";
+            suggestion="define multiplier_shape for its kind",
+        )
+        return nothing
+    end
+    if !(shape isa PathShape || shape isa EndpointShape)
+        issue(
+            "the multipliers of the kind :$kind have the shape $(typeof(shape))";
+            suggestion="multiplier_shape gives PathShape() or EndpointShape()",
+        )
+        return nothing
+    end
+    path = shape isa PathShape
+    ok = true
+    parts = map(_PARTS) do p
+        x = get(given, p, nothing)
+        P = if path
+            if x === nothing
+                _zero_trajectory(r, times)
+            else
+                _trajectory(x, r, times, PiecewiseConstant(), "$p $what", issue)
+            end
+        else
+            if x === nothing
+                (r == 1 ? 0.0 : zeros(r))
+            else
+                _endpoint_value(x, r, "$p $what", issue)
+            end
+        end
+        if P === nothing
+            ok = false
+        elseif !_zero_where(P, zero_rows[p], times)
+            ok = false
+            issue("the $p $what are not zero where they must be"; suggestion=_zero_hint(p))
+        end
+        return P
+    end
+    ok || return nothing
+    return NamedTuple{_PARTS}(parts)
+end
+
+function _zero_hint(p)
+    if p === :equality
+        "the equality part is zero on the inequality rows"
+    else
+        "the $p part is zero on the equality rows and where the $p bound is infinite"
+    end
+end
+
+function _zero_trajectory(r, (t0, tf))
+    z = r == 1 ? 0.0 : zeros(r)
+    t0 < tf || return ConstantTrajectory(z)   # the times are already reported
+    return ConstantTrajectory(z; domain=(t0, tf))
+end
+
+function _endpoint_value(x, r, what, issue)
+    r == 1 && x isa Real && return float(x)
+    if r ≥ 2 && x isa AbstractVector{<:Real} && length(x) == r
+        return float.(collect(x))
+    end
+    issue(
+        "the $what have the wrong shape";
+        suggestion=if r == 1
+            "a number is expected (one row)"
+        else
+            "a vector of length $r is expected, got $(typeof(x))"
+        end,
+    )
+    return nothing
+end
+
+# whether the values are zero on the rows of the mask: on every node of a sampled
+# trajectory, at t0 for another trajectory
+_zero_where(x::Real, mask, times) = !mask[1] || iszero(x)
+_zero_where(x::AbstractVector, mask, times) = all(iszero, x[mask])
+function _zero_where(X::SampledTrajectory, mask, times)
+    v = values(X)
+    v isa AbstractVector && return !mask[1] || all(iszero, v)
+    return all(iszero, v[mask, :])
+end
+function _zero_where(X::AbstractTrajectory, mask, times)
+    t0, tf = times
+    t0 < tf || return true
+    return all(t -> _zero_where(X(t), mask, times), (t0, (t0 + tf) / 2, tf))
+end
+
 # ---------------------------------------------------------------------------------------
 # Getters
 
@@ -395,6 +573,53 @@ message(sol::Solution) = sol.message
 successful(sol::Solution) = sol.successful
 "Anything else the producer keeps."
 infos(sol::Solution) = sol.infos
+"""
+$(TYPEDSIGNATURES)
+
+Whether the multipliers of the constraints of kind `kind` were given.
+"""
+has_multipliers(sol::Solution, kind::Symbol) = haskey(sol.multipliers, kind)
+
+"""
+$(TYPEDSIGNATURES)
+
+The multipliers of the block of `kind`, a `NamedTuple` `(lower, upper, equality)`: ``\\mu^-``
+and ``\\mu^+`` on the inequality rows, ``\\lambda`` on the equality rows, zero elsewhere;
+functions of the time for a kind of path shape, vectors (numbers for one row) for a kind of
+endpoint shape. A `PreconditionError` when they were not given.
+"""
+function multipliers(sol::Solution, kind::Symbol)
+    has_multipliers(sol, kind) || throw(
+        PreconditionError(
+            "the multipliers of :$kind were not given";
+            suggestion="check has_multipliers(sol, :$kind) first",
+            context="multipliers",
+        ),
+    )
+    return sol.multipliers[kind]
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The multipliers of the rows of the constraint `label`, in the order of its declaration, as
+`multipliers` gives them for its block.
+"""
+function multiplier(sol::Solution, label::Symbol)
+    ocp = sol.model
+    kind = kind_symbol(declaration_kind(Models.constraint(ocp, label)))
+    r = rows(Models.constraint_block(ocp, kind), label)
+    M = multipliers(sol, kind)
+    return map(p -> _select(p, r), M)
+end
+
+_select(x::Real, r) = x
+_select(x::AbstractVector, r) = length(r) == 1 ? x[r[1]] : x[r]
+_select(X::AbstractTrajectory{1}, r) = X
+function _select(X::AbstractTrajectory{N}, r) where {N}
+    return r == 1:N ? X : SelectedTrajectory(X, r)
+end
+
 "The violation of the constraints, as reported (`nothing` when not given)."
 constraints_violation(sol::Solution) = sol.constraints_violation
 

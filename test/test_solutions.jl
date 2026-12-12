@@ -150,7 +150,7 @@ end
     @test any(contains("has no variable"), reasons)
     @test any(contains("state has dimension 3"), reasons)
     @test any(contains("control is missing"), reasons)
-    @test any(contains("multipliers"), reasons)
+    @test any(contains("no constraint of kind :path"), reasons)
     @test length(e.issues) == 6
     @test contains(sprint(showerror, e), "6 inconsistencies found")
 end
@@ -246,6 +246,7 @@ end
 # a trajectory type whose domain cannot change
 struct Rigid <: OCM.Trajectories.AbstractTrajectory{2} end
 OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
+OCM.Trajectories.domain(::Rigid) = (-Inf, Inf)
 
 @testset "a trajectory that refuses the domain is reported" begin
     e = try
@@ -254,4 +255,146 @@ OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
         e
     end
     @test e isa InconsistentSolution && e.issues[1].suggestion == "rigid"
+end
+
+# constraints of every kind of v0.1
+const CK = @def begin
+    tf ∈ R, variable
+    t ∈ [0, tf], time
+    x ∈ R², state
+    u ∈ R, control
+    x(0) == [-1, 0], start
+    x₁(tf) ≤ 0, stop
+    -2 ≤ x₂(t) ≤ 2, speed
+    x₁(t) + u(t) ≤ 5, mixed
+    -1 ≤ u(t) ≤ 1, push
+    0.1 ≤ tf ≤ 10, horizon
+    ẋ(t) == [x₂(t), u(t)]
+    tf → min
+end
+
+function ck(; kw...)
+    return Solution(
+        CK;
+        state=t -> [0.0, 0.0],
+        control=t -> 0.0,
+        variable=1.0,
+        objective=1.0,
+        successful=true,
+        kw...,
+    )
+end
+
+@testset "the shape of the multipliers follows the kind" begin
+    C = OCM.Constraints
+    @test C.multiplier_shape(C.PathConstraint()) isa C.PathShape
+    @test C.multiplier_shape(C.BoundaryConstraint()) isa C.EndpointShape
+    @test C.multiplier_shape(C.StateBox()) isa C.PathShape
+    @test C.multiplier_shape(C.ControlBox()) isa C.PathShape
+    @test C.multiplier_shape(C.VariableBox()) isa C.EndpointShape
+end
+
+@testset "multipliers by kind and by label, zero where not given" begin
+    nb = dim_constraints(CK, :boundary)
+    lb, ub = lower_bounds(constraint_block(CK, :boundary)),
+    upper_bounds(constraint_block(CK, :boundary))
+    eqb = lb .== ub
+    λ = [eqb[i] ? Float64(i) : 0.0 for i in 1:nb]
+    μ = [!eqb[i] && isfinite(ub[i]) ? 0.5 : 0.0 for i in 1:nb]
+    sol = ck(;
+        multipliers=(
+            boundary=(upper=μ, equality=λ), path=(upper=t -> 3.0,), variable=(lower=0.25,)
+        ),
+    )
+    @test has_multipliers(sol, :boundary) && !has_multipliers(sol, :state)
+    @test_throws PreconditionError multipliers(sol, :state)
+    B = multipliers(sol, :boundary)
+    @test keys(B) == (:lower, :upper, :equality)
+    @test B.equality == λ && B.upper == μ && B.lower == zeros(nb)
+    P = multipliers(sol, :path)
+    @test P.upper(0.5) == 3.0 && P.lower(0.5) == 0.0
+    @test multipliers(sol, :variable) == (lower=0.25, upper=0.0, equality=0.0)
+    s = multiplier(sol, :start)
+    @test s.equality == λ[rows(constraint_block(CK, :boundary), :start)]
+    @test multiplier(sol, :stop).upper == 0.5
+    @test multiplier(sol, :mixed).upper(0.2) == 3.0
+    @test multiplier(sol, :horizon).lower == 0.25
+    @test_throws PreconditionError multiplier(sol, :push)
+end
+
+@testset "path multipliers on a grid, rows of one label" begin
+    g = [0.0, 0.5, 1.0]
+    ns = dim_constraints(CK, :state)
+    sol = ck(;
+        multipliers=(
+            state=(upper=(g, ns == 1 ? [0.0, 1.0, 2.0] : repeat([0.0 1.0 2.0], ns)),),
+        ),
+    )
+    S = multipliers(sol, :state)
+    @test S.upper(0.75) == (ns == 1 ? 1.0 : fill(1.0, ns))   # piecewise constant
+    m = multiplier(sol, :speed)
+    @test m.upper(0.75) == 1.0
+end
+
+@testset "wrong multipliers are reported with the other problems" begin
+    e = try
+        ck(;
+            objective=nothing,
+            multipliers=(
+                boundary=(lower=ones(dim_constraints(CK, :boundary)),),  # equality rows
+                path=(equality=t -> 1.0,),                               # inequality row
+                variable=(lower=[1.0, 2.0],),                            # one row
+                state=(upper=1,),                                        # not a trajectory
+                bogus=(lower=1.0,),                                      # no such kind
+                control=(sides=1.0,),                                    # no such part
+            ),
+        )
+    catch e
+        e
+    end
+    @test e isa InconsistentSolution
+    reasons = [i.reason for i in e.issues]
+    @test any(contains("lower multipliers of :boundary are not zero"), reasons)
+    @test any(contains("equality multipliers of :path are not zero"), reasons)
+    @test any(contains("multipliers of :variable have the wrong shape"), reasons)
+    @test any(contains("multipliers of :state is not a trajectory"), reasons)
+    @test any(contains("no constraint of kind :bogus"), reasons)
+    @test any(contains("multipliers of :control are not a NamedTuple"), reasons)
+    @test any(contains("cost is not a real"), reasons)
+    @test_throws InconsistentSolution ck(; multipliers=1)
+    # an infinite bound has a zero multiplier
+    @test_throws InconsistentSolution ck(; multipliers=(path=(lower=t -> 1.0,),))
+end
+
+@testset "a selected trajectory gives the rows of its parent" begin
+    X = FunctionTrajectory(t -> [t, 2t, 3t], 3)
+    S = OCM.Trajectories.SelectedTrajectory(X, [3, 1])
+    @test S(1.0) == [3.0, 1.0] && dimension(S) == 2
+    s = OCM.Trajectories.SelectedTrajectory(X, [2])
+    @test s(1.0) == 2.0 && s([1.0, 2.0]) == [2.0, 4.0]
+    @test_throws IncorrectArgument OCM.Trajectories.SelectedTrajectory(X, [4])
+    @test_throws IncorrectArgument OCM.Trajectories.SelectedTrajectory(
+        FunctionTrajectory(sin, 1), [1]
+    )
+    D = OCM.Trajectories.with_domain(S, (0.0, 1.0))
+    @test_throws DomainError D(2.0)
+end
+
+@testset "domains, bad times and zeros are checked as well with multipliers" begin
+    # free final time before t0, with a path kind whose parts are left out: reported
+    @test_throws InconsistentSolution ck(;
+        variable=-1.0, multipliers=(path=(upper=t -> 1.0,),)
+    )
+    # a trajectory on a domain that does not contain [t0, tf]
+    @test_throws InconsistentSolution ck(;
+        state=FunctionTrajectory(t -> [0.0, 0.0], 2; domain=(0.0, 0.5))
+    )
+    # zero at t0 but not later, where it must be zero (infinite lower bound)
+    @test_throws InconsistentSolution ck(; multipliers=(path=(lower=t -> t,),))
+    # the kinds of the quantum models say their shape
+    QC = OCM.Quantum.QuantumConstraints
+    @test OCM.Constraints.multiplier_shape(QC.InputConstraint()) isa
+        OCM.Constraints.PathShape
+    @test OCM.Constraints.multiplier_shape(QC.StaticConstraint()) isa
+        OCM.Constraints.EndpointShape
 end
