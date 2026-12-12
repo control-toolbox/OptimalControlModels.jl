@@ -1082,7 +1082,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     issues = Issue[]
     report(reason; suggestion="") =
         push!(issues, Issue(reason; suggestion=suggestion, context="check_solution"))
-    ocp = model(sol)
+    ocp = model(sol)::AbstractModel
     isempty(extension_arguments(ocp)) ||
         (report("not checked: the model has extension arguments"); return issues)
     g = grid === nothing ? time_grid(sol) : grid
