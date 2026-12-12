@@ -30,6 +30,8 @@ Constraints.requires(::InteriorPoint) = (:time, :state)
 # others rejected by core
 Constraints.accepted_keywords(::InteriorPoint) = (:time, :f, :lb, :ub)
 Constraints.signature(::InteriorPoint) = InteriorShape()
+# in a solution, its multipliers are vectors, as for the boundary constraints
+Constraints.multiplier_shape(::InteriorPoint) = Constraints.EndpointShape()
 
 # 2. The declaration: a time point, a function and bounds. `==`, `hash` and `copy` are
 # generic (field by field), and `declaration_kind` reads the field `kind`.

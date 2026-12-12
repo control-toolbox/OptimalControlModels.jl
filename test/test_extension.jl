@@ -256,3 +256,21 @@ end
     @test constraint_function(ocp, l)([3.0, 4.0], nothing) === 3.0   # (xτ, v)
     @test !has_default_label(ocp, l) && has_default_label(ocp, :interior_1)
 end
+
+@testset "the multipliers of an extension kind, with one method" begin
+    ocp = build(interior_pre())
+    r = dim_constraints(ocp, :interior)
+    b = constraint_block(ocp, :interior)
+    eq = lower_bounds(b) .== upper_bounds(b)
+    λ = [e ? 1.0 : 0.0 for e in eq]
+    sol = Solution(
+        ocp;
+        state=t -> [0.0, 0.0],
+        control=t -> 0.0,
+        variable=[2.0, 1.0],
+        objective=2.0,
+        successful=true,
+        multipliers=(interior=(equality=λ,),),
+    )
+    @test multipliers(sol, :interior).equality == λ && length(λ) == r
+end

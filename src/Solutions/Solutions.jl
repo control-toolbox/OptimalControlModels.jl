@@ -7,7 +7,13 @@ module Solutions
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ..Basics:
-    Basics, Issue, IncorrectArgument, PreconditionError, InconsistentSolution, dimension
+    Basics,
+    Issue,
+    IncorrectArgument,
+    PreconditionError,
+    NotImplemented,
+    InconsistentSolution,
+    dimension
 using ..Trajectories: Trajectories
 using ..Trajectories:
     AbstractTrajectory,
@@ -405,7 +411,17 @@ function _kind_multipliers(ocp, kind, given, times, issue)
     eq = lb .== ub
     # the rows where each part must be zero
     zero_rows = (lower=eq .| isinf.(lb), upper=eq .| isinf.(ub), equality=.!eq)
-    path = multiplier_shape(block_kind(b)) isa PathShape
+    shape = try
+        multiplier_shape(block_kind(b))
+    catch e
+        e isa NotImplemented || rethrow()
+        issue(
+            "the kind :$kind does not say the shape of its multipliers";
+            suggestion="define multiplier_shape for its kind",
+        )
+        return nothing
+    end
+    path = shape isa PathShape
     ok = true
     parts = map(_PARTS) do p
         x = get(given, p, nothing)
