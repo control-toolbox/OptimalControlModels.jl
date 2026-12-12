@@ -12,7 +12,7 @@ using OptimalControlModels.Trajectories:
 
 @testset "a function trajectory gives the values of its function" begin
     X = FunctionTrajectory(t -> [t, 2t], 2)
-    @test X isa AbstractTrajectory{2}
+    @test X isa AbstractTrajectory{(2,)}
     @test dimension(X) == 2
     @test X(1.0) == [1.0, 2.0]
     @test X([0.0, 1.0, 2.0]) == [0.0 1.0 2.0; 0.0 2.0 4.0]
@@ -178,8 +178,126 @@ end
     @test_throws IncorrectArgument SampledTrajectory([0.0], fill(1.0))
     @test_throws IncorrectArgument OCM.SelectedTrajectory(S, [1])
     # sizes written as tuples for numbers and vectors
-    @test FunctionTrajectory(sin, ()) isa OCM.AbstractTrajectory{1}
-    @test FunctionTrajectory(t -> [t, t], (2,)) isa OCM.AbstractTrajectory{2}
+    @test FunctionTrajectory(sin, ()) isa OCM.AbstractTrajectory{()}
+    @test FunctionTrajectory(t -> [t, t], (2,)) isa OCM.AbstractTrajectory{(2,)}
     @test_throws IncorrectArgument SampledTrajectory(g, [1.0 2.0 3.0])
     @test SampledTrajectory(g, [1.0 2.0 3.0]; size=(1,))(0.5) == [1.5]
+end
+
+@testset "the parameter is the size of the values, always a tuple" begin
+    @test ConstantTrajectory(1.0) isa AbstractTrajectory{()}
+    @test SampledTrajectory([0.0, 1.0], [1 2; 3 4]) isa AbstractTrajectory{(2,)}
+    S = OCM.SelectedTrajectory
+    X = FunctionTrajectory(t -> [t, 2t, 3t], 3)
+    @test S(X, [2]) isa AbstractTrajectory{()} && S(X, [1, 2]) isa AbstractTrajectory{(2,)}
+    # a vector of length 1 is a vector, and its component a number
+    one_row = FunctionTrajectory(t -> [t], (1,))
+    @test one_row isa AbstractTrajectory{(1,)} && one_row([0.0, 1.0]) == [0.0 1.0]
+    @test S(one_row, [1])(0.5) === 0.5
+end
+
+@testset "batched values are inferred for every element type" begin
+    g = [0.0, 1.0, 2.0]
+    for T in (Float64, ComplexF64, BigFloat)
+        X = SampledTrajectory(g, T[1 2 3; 4 5 6])
+        @test (@inferred X([0.5, 1.5])) == [1.5 2.5; 4.5 5.5]
+        @test eltype(@inferred X(Float64[])) === T && size(X(Float64[])) == (2, 0)
+        x = SampledTrajectory(g, T[1, 2, 3])
+        @test (@inferred x([0.5])) == [1.5] && eltype(x(Float64[])) === T
+    end
+    X = SampledTrajectory(Float32[0, 1], Float32[0 1; 1 2])
+    @test (@inferred X(Float32[0.5])) isa Matrix{Float32} && X(0.5f0) isa Vector{Float32}
+    @test X(Real[0, 0.5]) == [0.0 0.5; 1.0 1.5]
+    F = FunctionTrajectory(t -> [t, 2t], 2)
+    @test (@inferred F([0.5, 1.0])) == [0.5 1.0; 1.0 2.0]
+    @test (@inferred F(Float64[])) isa Matrix{Float64}
+end
+
+@testset "batched values of a function take the common type of its values" begin
+    F = FunctionTrajectory(t -> t ≤ 1 ? [0, 0] : [t - 1.0, 1.0], 2)
+    @test F([0.0, 1.5]) == [0.0 0.5; 0.0 1.0] && F([0.0, 1.5]) isa Matrix{Float64}
+    Z = FunctionTrajectory(t -> t == 0 ? [1.0, 0.0] : [cos(t) + 0im, -im * sin(t)], 2)
+    @test Z([0.0, 0.5]) isa Matrix{ComplexF64} && Z([0.0, 0.5])[2, 2] == -im * sin(0.5)
+    x = FunctionTrajectory(t -> t < 1 ? 1 : -0.5, 1)
+    @test x([0.0, 2.0]) == [1.0, -0.5] && x([0.0, 2.0]) isa Vector{Float64}
+    @test x(Float64[]) isa Vector{Float64}
+end
+
+# an interpolation, and trajectory types, of a producer
+struct OtherInterpolation <: AbstractInterpolation end
+struct OldParameter <: AbstractTrajectory{2} end
+struct NoMethods <: AbstractTrajectory{(2,)} end
+
+@testset "the family of interpolations is closed" begin
+    e = try
+        SampledTrajectory([0.0, 1.0], [0.0, 1.0]; interpolation=OtherInterpolation())
+    catch e
+        e
+    end
+    @test e isa IncorrectArgument && occursin("trajectory type", e.suggestion)
+end
+
+@testset "a trajectory without grid has no values" begin
+    for X in (
+        FunctionTrajectory(sin, 1),
+        ConstantTrajectory([1.0, 2.0]),
+        OCM.SelectedTrajectory(FunctionTrajectory(t -> [t, t], 2), [1]),
+        NoMethods(),
+    )
+        @test values(X) === nothing && time_grid(X) === nothing
+    end
+end
+
+@testset "a trajectory type with a missing method, or another parameter" begin
+    X = NoMethods()
+    @test_throws NotImplemented domain(X)
+    @test_throws NotImplemented with_domain(X, (0.0, 1.0))
+    @test_throws NotImplemented OCM.value_at(X, 0.0)
+    e = try
+        Basics.value_size(OldParameter())
+    catch e
+        e
+    end
+    @test e isa IncorrectArgument && occursin("AbstractTrajectory{(2,)}", e.suggestion)
+end
+
+# a number that is not a floating-point number, as a dual number: v + d ε, ε² = 0
+struct Dual <: Real
+    v::Float64
+    d::Float64
+end
+Dual(x::Real) = Dual(Float64(x), 0.0)
+Dual(x::Dual) = x
+Base.convert(::Type{Dual}, x::Dual) = x
+Base.convert(::Type{Dual}, x::Real) = Dual(x)
+Base.promote_rule(::Type{Dual}, ::Type{<:Union{AbstractFloat,Integer}}) = Dual
+Base.float(x::Dual) = x
+for op in (:+, :-)
+    @eval Base.$op(a::Dual, b::Dual) = Dual($op(a.v, b.v), $op(a.d, b.d))
+end
+Base.:-(a::Dual) = Dual(-a.v, -a.d)
+Base.:*(a::Dual, b::Dual) = Dual(a.v * b.v, a.v * b.d + a.d * b.v)
+Base.:/(a::Dual, b::Dual) = Dual(a.v / b.v, (a.d * b.v - a.v * b.d) / b.v^2)
+Base.:<(a::Dual, b::Dual) = a.v < b.v
+Base.:≤(a::Dual, b::Dual) = a.v ≤ b.v
+Base.:(==)(a::Dual, b::Dual) = a.v == b.v
+Base.isnan(a::Dual) = isnan(a.v)
+Base.isfinite(a::Dual) = isfinite(a.v)
+Base.abs(a::Dual) = a.v < 0 ? -a : a
+Base.eps(a::Dual) = eps(a.v)
+Base.zero(::Type{Dual}) = Dual(0.0, 0.0)
+Base.one(::Type{Dual}) = Dual(1.0, 0.0)
+Base.zero(::Dual) = zero(Dual)
+Base.one(::Dual) = one(Dual)
+
+@testset "the times of a sampled trajectory may be dual numbers" begin
+    X = SampledTrajectory([0.0, 2.0], [0.0 4.0; 1.0 1.0])
+    Y = with_domain(X, (Dual(0.0), Dual(2.0, 1.0)))
+    @test domain(Y)[2].d == 1.0
+    @test [z.v for z in Y(1.0)] == [2.0, 1.0]
+    @test [z.d for z in Y(Dual(1.0, 1.0))] == [2.0, 0.0]
+    @test [z.v for z in Y([0.5, 1.0])] == [1.0 2.0; 1.0 1.0]
+    # a floating-point grid keeps its type
+    Z = with_domain(SampledTrajectory(Float32[0, 1], Float32[0, 1]), (0.0, 1.0))
+    @test domain(Z) === (0.0f0, 1.0f0)
 end

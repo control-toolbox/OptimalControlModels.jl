@@ -675,6 +675,7 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     kw = Dict{Symbol,Any}()
     if !isnothing(mayer)
         r = resolve(tab, mayer)
+        is_of_problem(r) || _check_constant_cost(mayer, r)
         :interior in r.uses && fail_resolution(
             "`$(text(mayer.expr))` contains the state at an interior time";
             suggestion="a cost contains the state at the initial and final times, or in an integral",
@@ -699,6 +700,21 @@ function apply_statement!(::Val{:objective}, pre::PreModel, s::Statement, tab::N
     end
     objective!(pre, s.name; kw..., replace=s.replace)
     return Declared((:objective,), formulas, uses, undefined)
+end
+
+# a cost, or its part outside the integral, that reads nothing of the problem: often the name
+# of a free final time, left undeclared and defined by chance outside the block
+function _check_constant_cost(c, r)
+    names = setdiff(Syntax.free_names(c.expr), Syntax.RESERVED)
+    all(Base.isoperator, names) && return nothing       # a literal, or a value `$a`
+    s = text(c.expr)
+    c.expr isa Symbol ||
+        _check_defined(r; before="the cost `$s` contains no name of the problem, and ")
+    name, value = c.expr isa Symbol ? (s, "\$$s") : ("tf", "\$($s)")
+    return fail_resolution(
+        "the cost `$s` contains no name of the problem";
+        suggestion="for a free final time, declare `$name ∈ R, variable`; for a constant, write `$value`",
+    )
 end
 
 "The function of the cost made from an expression outside an integral."

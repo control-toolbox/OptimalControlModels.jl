@@ -91,11 +91,12 @@ multiplier(sol, :endpoints).equality
 
 ## Checking a solution
 
-The violation of the constraints is computed on request, on the grid of the state by
-default for a constraint of path shape:
+The violation of the constraints is computed by `computed_violation`, on the grid of the
+state by default for a constraint of path shape (`constraints_violation(sol)` is the value
+reported by the producer):
 
 ```@example sol
-constraints_violation(sol, :endpoints), constraints_violation(sol; grid=grid)
+computed_violation(sol, :endpoints), computed_violation(sol; grid=grid)
 ```
 
 `TestKit` has exact solutions of some test problems and a checker of the necessary
@@ -116,4 +117,20 @@ solution passes:
 
 ```@example sol
 check_solution(exact_solution(:double_integrator_energy); grid=grid)
+```
+
+The conditions on the costate need the multipliers of the constraints. When those of a kind
+are not given, the conditions that depend on them are reported as not checked; when they are
+zero, say so with `multipliers=(path=(;),)`:
+
+```@example sol
+partial = Solution(
+    ocp;
+    state=state(exact_solution(:double_integrator_energy)),
+    control=t -> 6 - 12t,
+    costate=t -> [12.0, 6 - 12t],
+    objective=6.0,
+    successful=true,
+)
+check_solution(partial; grid=grid)
 ```

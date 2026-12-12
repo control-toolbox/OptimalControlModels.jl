@@ -40,7 +40,7 @@ function gate_solution(; criterion=:min, kw...)
         costate=Pq,
         objective=π^2 / 2,
         successful=true,
-        multipliers=(point=(equality=[real(GATE); imag(GATE)],),),
+        multipliers=(point=(equality=[real(GATE); imag(GATE)],), input=(;), static=(;)),
         kw...,
     )
 end
@@ -96,12 +96,12 @@ end
 
 @testset "the violation of the quantum constraints is computed" begin
     sol = gate_solution(; control=t -> 5.0, variable=-0.5)
-    @test constraints_violation(sol, :gate) < 1e-12
-    @test constraints_violation(sol, :bound; grid=G) == 1.0
-    @test constraints_violation(sol, :positive) == 0.5
-    @test constraints_violation(sol; grid=G) == 1.0
-    @test_throws PreconditionError constraints_violation(sol, :bound)      # no grid
-    @test constraints_violation(gate_solution(; state=t -> Uq(0)), :gate) ≈ 1
+    @test computed_violation(sol, :gate) < 1e-12
+    @test computed_violation(sol, :bound; grid=G) == 1.0
+    @test computed_violation(sol, :positive) == 0.5
+    @test computed_violation(sol; grid=G) == 1.0
+    @test_throws PreconditionError computed_violation(sol, :bound)      # no grid
+    @test computed_violation(gate_solution(; state=t -> Uq(0)), :gate) ≈ 1
     # at an interior time point, with a free final time
     qu = build(problem(:state_transfer).pre)
     s = Solution(
@@ -112,7 +112,7 @@ end
         objective=1.0,
         successful=true,
     )
-    @test constraints_violation(s, :middle) ≈ max(sin(0.5)^2 - 0.5, 0) atol = 1e-12
+    @test computed_violation(s, :middle) ≈ max(sin(0.5)^2 - 0.5, 0) atol = 1e-12
     s2 = Solution(
         qu;
         state=t -> ComplexF64[cos(3t), -im * sin(3t), 0],
@@ -121,7 +121,7 @@ end
         objective=1.0,
         successful=true,
     )
-    @test constraints_violation(s2, :middle) ≈ sin(1.5)^2 - 0.5
+    @test computed_violation(s2, :middle) ≈ sin(1.5)^2 - 0.5
 end
 
 @testset "the exact solutions pass the checker, perturbed ones do not" begin
@@ -147,11 +147,14 @@ end
     @test has(reasons(change(; costate=t -> -costate(s)(t))), "stationarity")
     # the conjugate of the costate: the real inner product is not respected
     @test has(reasons(change(; costate=t -> conj(costate(s)(t)))), "costate equation")
-    @test has(reasons(change(; multipliers=(;))), "transversality at tf")
+    @test has(reasons(change(; multipliers=(point=(;),))), "transversality at tf")
+    # not given: not checked, and not taken as zero
+    @test has(reasons(change(; multipliers=(;))), "multipliers of :point were not given")
+    @test !has(reasons(change(; multipliers=(;))), "fails")
     @test has(reasons(change(; state=t -> -state(s)(t))), "the initial state")
     @test has(reasons(change(; control=t -> 0.0)), "the dynamics")
     # no condition at t0, where the state is a datum
-    @test !has(reasons(change(; multipliers=(;))), "transversality at t0")
+    @test !has(reasons(change(; multipliers=(point=(;),))), "transversality at t0")
 end
 
 @testset "a Mayer cost and an integral cost on a complex state" begin
@@ -226,10 +229,73 @@ end
         successful=false,
     )
     g = [0.0, 0.2, 0.4]
-    @test constraints_violation(early, :middle) == Inf
-    @test constraints_violation(early, :duration) ≈ 0.6
-    @test constraints_violation(early; grid=g) == Inf
+    @test computed_violation(early, :middle) == Inf
+    @test computed_violation(early, :duration) ≈ 0.6
+    @test computed_violation(early; grid=g) == Inf
     @test any(contains("outside"), reasons(early; grid=g))
+end
+
+# the spin flip in a time T
+function flip(T; kw...)
+    pre = PreModel()
+    time!(pre; t0=0, tf=T)
+    quantum_state!(pre, [2], :state, "ψ")
+    control!(pre, 1)
+    initial_state!(pre, basis_state([2], [0]))
+    hamiltonian_term!(pre, 1, X1, (t, u, v) -> u; uses=:control)
+    constraint!(pre, :point; equals=-im * basis_state([2], [1]), label=:target)
+    objective!(pre, :min; input=(t, u, v) -> u^2 / 2)
+    time_dependence!(pre; autonomous=true)
+    a = π / T
+    parts = (
+        state=t -> [cos(a * t / 2) + 0im, -im * sin(a * t / 2)],
+        control=t -> a,
+        costate=t -> [-2a * sin(a * t / 2) + 0im, -2a * im * cos(a * t / 2)],
+        objective=a^2 * T / 2,
+        successful=true,
+        multipliers=(point=(equality=[-2a, 0.0, 0.0, 0.0],),),
+    )
+    return Solution(build(pre); merge(parts, values(kw))...)
+end
+
+@testset "the checker on a pulse of a microsecond" begin
+    for T in (1.0, 1e-6, 1e-9)
+        g = range(0, T; length=21)
+        @test isempty(reasons(flip(T); grid=g))
+        rs = reasons(flip(T; control=t -> 0.0); grid=g)
+        @test any(contains("the dynamics"), rs) && any(contains("stationarity"), rs)
+    end
+end
+
+# a trajectory type of a producer, with real values
+struct RealSpin <: OCM.Trajectories.AbstractTrajectory{(2,)}
+    domain::Tuple{Float64,Float64}
+end
+OCM.Trajectories.value_at(::RealSpin, t) = [1.0, 0.0]
+OCM.Trajectories.with_domain(::RealSpin, d) = RealSpin(Float64.(d))
+OCM.Trajectories.time_grid(::RealSpin) = [0.0, 1.0]
+
+@testset "real values given for a complex state are converted to complex" begin
+    n = length(G)
+    for x in (
+        t -> [1.0, 0.0],
+        (G, [ones(1, n); zeros(1, n)]),
+        OCM.ConstantTrajectory([1.0, 0.0]),
+        RealSpin((0.0, 1.0)),
+        t -> t < 0.5 ? [1.0, 0.0] : [1.0 + 0im, 0.0],       # real, then complex
+    )
+        sol = flip(1.0; state=x, costate=x)
+        for X in (state(sol), costate(sol))
+            @test X(0.5) == [1, 0] && X(0.5) isa Vector{ComplexF64}
+            @test X([0.25, 0.75]) isa Matrix{ComplexF64}
+            out = zeros(ComplexF64, 2)
+            @test X(out, 0.5) === out == [1, 0]
+            @test_throws DomainError X(2.0)
+        end
+    end
+    sol = flip(1.0; state=RealSpin((0.0, 1.0)), costate=(G, [ones(1, n); zeros(1, n)]))
+    @test time_grid(sol) == [0.0, 1.0] && values(costate(sol)) isa Matrix{ComplexF64}
+    @test OCM.Trajectories.with_domain(state(sol), (0.0, 0.5))(0.5) isa Vector{ComplexF64}
 end
 
 @testset "display" begin

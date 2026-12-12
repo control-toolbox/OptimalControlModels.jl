@@ -244,7 +244,7 @@ end
 end
 
 # a trajectory type whose domain cannot change
-struct Rigid <: OCM.Trajectories.AbstractTrajectory{2} end
+struct Rigid <: OCM.Trajectories.AbstractTrajectory{(2,)} end
 OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
 OCM.Trajectories.domain(::Rigid) = (-Inf, Inf)
 
@@ -403,19 +403,19 @@ end
     g = [0.0, 0.5, 1.0]
     sol = ck(; control=t -> 2.5)
     @test constraints_violation(sol) === nothing            # as reported
-    @test constraints_violation(sol, :start) == 1.0         # x(0) = [0, 0], not [-1, 0]
-    @test constraints_violation(sol, :stop) == 0.0
-    @test constraints_violation(sol, :horizon) == 0.0
-    @test_throws PreconditionError constraints_violation(sol, :push)   # no grid
-    @test constraints_violation(sol, :push; grid=g) == 1.5
-    @test constraints_violation(sol, :mixed; grid=g) == 0.0
-    @test constraints_violation(sol; grid=g) == 1.5         # the largest
+    @test computed_violation(sol, :start) == 1.0         # x(0) = [0, 0], not [-1, 0]
+    @test computed_violation(sol, :stop) == 0.0
+    @test computed_violation(sol, :horizon) == 0.0
+    @test_throws PreconditionError computed_violation(sol, :push)   # no grid
+    @test computed_violation(sol, :push; grid=g) == 1.5
+    @test computed_violation(sol, :mixed; grid=g) == 0.0
+    @test computed_violation(sol; grid=g) == 1.5         # the largest
     # the grid of the state by default
     S = ck(; state=(g, [-1.0 0.0 0.0; 0.0 3.0 0.0]), control=t -> 0.0)
-    @test constraints_violation(S, :speed) == 1.0           # x₂ = 3 > 2 at 0.5
-    @test constraints_violation(S, :start) == 0.0
-    @test constraints_violation(S; grid=g) == 1.0
-    @test_throws PreconditionError constraints_violation(S, :nolabel)
+    @test computed_violation(S, :speed) == 1.0           # x₂ = 3 > 2 at 0.5
+    @test computed_violation(S, :start) == 0.0
+    @test computed_violation(S; grid=g) == 1.0
+    @test_throws PreconditionError computed_violation(S, :nolabel)
 end
 
 const TK = OCM.TestKit
@@ -485,7 +485,7 @@ const TK = OCM.TestKit
 end
 
 # a trajectory type of a producer: a polynomial of degree 1 on its domain
-struct Affine <: OCM.Trajectories.AbstractTrajectory{2}
+struct Affine <: OCM.Trajectories.AbstractTrajectory{(2,)}
     a::Vector{Float64}
     b::Vector{Float64}
     domain::Tuple{Float64,Float64}
@@ -501,4 +501,479 @@ OCM.Trajectories.with_domain(X::Affine, d) = Affine(X.a, X.b, Float64.(d))
     out = zeros(2)
     @test state(sol)(out, 0.25) === out && out == [1.25, 1.75]
     @test_throws DomainError state(sol)(2.0)
+end
+
+fails(sol; kw...) = [i.reason for i in TK.check_solution(sol; kw...)]
+has(rs, what) = any(contains(what), rs)
+
+# the solution `s` with some of its parts changed
+function changed(s; kw...)
+    kinds = filter(k -> has_multipliers(s, k), collect(constraint_kinds(model(s))))
+    parts = (
+        state=state(s),
+        control=control(s),
+        variable=variable(s),
+        costate=costate(s),
+        costate_normalisation=costate_normalisation(s),
+        objective=objective(s),
+        successful=true,
+        multipliers=NamedTuple(k => multipliers(s, k) for k in kinds),
+    )
+    return Solution(model(s); merge(parts, values(kw))...)
+end
+
+@testset "the checker: the condition on a free time, and non-triviality" begin
+    s = TK.exact_solution(:double_integrator_time)
+    g = range(0, 2; length=40)
+    @test isempty(fails(s; grid=g))
+    # twice the optimal time, with a zero costate
+    a = 0.25
+    x(t) =
+        if t ≤ 2
+            [-1 + a * t^2 / 2, a * t]
+        else
+            [-0.5 + a * (4(t - 2) - (t^2 - 4) / 2), a * (4 - t)]
+        end
+    none = (boundary=(;), control=(;), variable=(;))
+    slow = changed(
+        s;
+        state=x,
+        control=t -> t < 2 ? a : -a,
+        variable=4.0,
+        costate=t -> [0.0, 0.0],
+        multipliers=none,
+    )
+    rs = fails(slow; grid=[0.5, 1.0, 1.5, 2.5, 3.0, 3.5])
+    @test length(rs) == 1 && has(rs, "the condition on the variable")
+    # the costate and the multipliers of another scale, as without the division by the step
+    k = 1000
+    B, C = multipliers(s, :boundary), multipliers(s, :control)
+    scaled = changed(
+        s;
+        costate=t -> k * costate(s)(t),
+        multipliers=(
+            boundary=(equality=k * B.equality,),
+            control=(lower=t -> k * C.lower(t), upper=t -> k * C.upper(t)),
+            variable=(;),
+        ),
+    )
+    @test fails(scaled; grid=g) |>
+        rs -> length(rs) == 1 && has(rs, "condition on the variable")
+    # declared abnormal
+    @test has(
+        fails(changed(s; costate_normalisation=0); grid=g), "condition on the variable"
+    )
+    # p⁰ = 0 and nothing else: any trajectory passes the other conditions
+    e = TK.exact_solution(:double_integrator_energy)
+    trivial = changed(
+        e; costate_normalisation=0, costate=t -> [0.0, 0.0], multipliers=(boundary=(;),)
+    )
+    rs = fails(trivial; grid=range(0, 1; length=11))
+    @test length(rs) == 1 && has(rs, "are all zero")
+end
+
+@testset "the checker: the condition on a parameter, and on a free initial time" begin
+    # the parameter acts from t = 0.37 on: the integral of ∂H/∂v has a jump
+    a(t) = t < 0.37 ? 0.0 : 1.0
+    ocp = @def begin
+        v ∈ R, variable
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        x(1) == 1
+        ẋ(t) == u(t) + a(t) * v
+        0.5v^2 + ∫(0.5u(t)^2) → min
+    end
+    function split(v)       # u = p is constant, the boundary conditions hold
+        p = 1 - 0.63v
+        return Solution(
+            ocp;
+            state=t -> p * t + max(t - 0.37, 0.0) * v,
+            control=t -> p,
+            variable=v,
+            costate=t -> p,
+            objective=v^2 / 2 + p^2 / 2,
+            successful=true,
+            multipliers=(boundary=(equality=[-p, p],),),
+        )
+    end
+    g = range(0, 1; length=11)
+    @test isempty(fails(split(0.63 / (1 + 0.63^2)); grid=g))
+    rs = fails(split(0.3); grid=g)
+    @test length(rs) == 1 && has(rs, "the condition on the variable")
+    # an integral that is not accurate is said so
+    wild = @def begin
+        v ∈ R, variable
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        ẋ(t) == u(t)
+        ∫(0.5u(t)^2 + v * sin(1e7 * t^2)) → min
+    end
+    w = Solution(
+        wild;
+        state=t -> 0.0,
+        control=t -> 0.0,
+        variable=0.0,
+        costate=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    @test has(fails(w; grid=g), "is not checked: the integral")
+    # the latest departure
+    late = @def begin
+        t0 ∈ R, variable
+        t ∈ [t0, 0], time
+        x ∈ R, state
+        u ∈ R, control
+        x(t0) == 0
+        x(0) == 1
+        -1 ≤ u(t) ≤ 1
+        ẋ(t) == u(t)
+        t0 → max
+    end
+    depart(p) = Solution(
+        late;
+        state=t -> 1.0 + t,
+        control=t -> 1.0,
+        variable=-1.0,
+        costate=t -> p,
+        objective=-1.0,
+        successful=true,
+        multipliers=(boundary=(equality=[-p, p],), control=(upper=t -> p,)),
+    )
+    @test isempty(fails(depart(1.0); grid=range(-1, 0; length=11)))
+    @test has(fails(depart(2.0); grid=range(-1, 0; length=11)), "condition on the variable")
+end
+
+@testset "the checker: the step follows the horizon" begin
+    # x' = u, min ∫ u²/2 from x(a) = 0 to x(b) = 1
+    function line(a, b; u=1 / (b - a))
+        ocp = @def begin
+            t ∈ [a, b], time
+            x ∈ R, state
+            u ∈ R, control
+            x(a) == 0
+            x(b) == 1
+            ẋ(t) == u(t)
+            ∫(0.5u(t)^2) → min
+        end
+        p = 1 / (b - a)
+        return Solution(
+            ocp;
+            state=t -> (t - a) / (b - a),
+            control=t -> u,
+            costate=t -> p,
+            objective=p / 2,
+            successful=true,
+            multipliers=(boundary=(equality=[-p, p],),),
+        )
+    end
+    for (a, b) in ((0.0, 1.0), (0.0, 1e-6), (0.0, 1e6), (1e6, 1e6 + 1), (-1e-9, 1e-9))
+        g = range(a, b; length=11)
+        @test isempty(fails(line(a, b); grid=g))
+        @test has(fails(line(a, b; u=0.0); grid=g), "the dynamics")
+        @test has(fails(line(a, b; u=0.0); grid=[a, b]), "the dynamics")    # one-sided
+    end
+    @test has(fails(line(0.0, 1.0); grid=Float64[]), "no point of the grid")
+    # a short time scale
+    ω = 1e5
+    fast = @def begin
+        t ∈ [0, 1e-4], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 1
+        ẋ(t) == ω * x(t) + u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    s = Solution(
+        fast;
+        state=t -> exp(ω * t),
+        control=t -> 0.0,
+        costate=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    @test isempty(fails(s; grid=range(0, 1e-4; length=21)))
+end
+
+# minimise ∫ (u²/2 - x) with x' = u, x(0) = 0 and x ≤ 1: the bound is active from √2 on
+@testset "the checker: multipliers that are not given" begin
+    ocp = @def begin
+        t ∈ [0, 2], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        x(t) ≤ 1, top
+        ẋ(t) == u(t)
+        ∫(0.5u(t)^2 - x(t)) → min
+    end
+    c = sqrt(2)
+    active(multipliers) = Solution(
+        ocp;
+        state=t -> t ≤ c ? c * t - t^2 / 2 : 1.0,
+        control=t -> max(c - t, 0.0),
+        costate=t -> max(c - t, 0.0),
+        objective=2c / 3 - 2,
+        successful=true,
+        multipliers,
+    )
+    top, start = (upper=t -> t < c ? 0.0 : 1.0,), (equality=-c,)
+    g = range(0, 2; length=41)
+    @test isempty(fails(active((state=top, boundary=start)); grid=g))
+    # not given: said so, and no condition fails
+    rs = fails(active((;)); grid=g)
+    @test length(rs) == 2 && all(contains("were not given"), rs)
+    rs = fails(active((state=top,)); grid=g)
+    @test length(rs) == 1 &&
+        has(rs, "the multipliers of :boundary were not given: the transv")
+    # given as zero: they are checked
+    rs = fails(active((state=(;), boundary=start)); grid=g)
+    @test length(rs) == 1 && has(rs, "the costate equation fails")
+    # the conditions that do not need them are checked: here the stationarity
+    half = changed(active((;)); control=t -> max(c - t, 0.0) / 2)
+    @test has(fails(half; grid=g), "the stationarity in the control fails")
+end
+
+@testset "the checker: errors are relative to the size of the terms" begin
+    k = 1e8
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        x(0) == [-1, 0]
+        x(1) == [0, 0]
+        ẋ(t) == [x₂(t), u(t)]
+        ∫(0.5k * u(t)^2) → min
+    end
+    s = TK.exact_solution(:double_integrator_energy)
+    big(ϵ) = Solution(
+        ocp;
+        state=state(s),
+        control=control(s),
+        costate=t -> k * costate(s)(t) .* (1 + ϵ),
+        objective=6k,
+        successful=true,
+        multipliers=(boundary=(equality=k * [-12.0, -6.0, 12.0, -6.0],),),
+    )
+    g = range(0, 1; length=21)
+    @test isempty(fails(big(0); grid=g))
+    @test has(fails(big(1e-4); grid=g), "stationarity")
+end
+
+# a subtype of AbstractSolution with the fields of a Solution, and one that wraps it
+struct WithStructure{S} <: AbstractSolution
+    model
+    state
+    control
+    variable
+    costate
+    multipliers
+    times
+    costate_normalisation::Int
+    objective::Float64
+    iterations
+    status::Symbol
+    message::String
+    successful::Bool
+    constraints_violation
+    infos::Dict{Symbol,Any}
+    structure::S
+end
+
+@testset "the getters, the display and the checker take a subtype of AbstractSolution" begin
+    s = TK.exact_solution(:double_integrator_time)
+    w = WithStructure((getfield(s, f) for f in fieldnames(typeof(s)))..., "bang-bang")
+    for f in (
+        model,
+        state,
+        control,
+        variable,
+        costate,
+        costate_normalisation,
+        initial_time,
+        final_time,
+        time_grid,
+        objective,
+        iterations,
+        status,
+        message,
+        successful,
+        infos,
+        constraints_violation,
+        state_dimension,
+        state_name,
+        criterion,
+    )
+        @test f(w) === f(s)
+    end
+    @test has_multipliers(w, :control) &&
+        multipliers(w, :control) === multipliers(s, :control)
+    @test multiplier(w, :control_1) === multiplier(s, :control_1)
+    g = range(0, 2; length=40)
+    @test computed_violation(w; grid=g) == computed_violation(s; grid=g)
+    @test isempty(fails(w; grid=g))
+    @test startswith(sprint(show, w), "WithStructure(status")
+    text(x) = sprint(show, MIME"text/plain"(), x)
+    @test text(w) == replace(text(s), "Solution" => "WithStructure")
+end
+
+@testset "the values of a real problem are real" begin
+    L = model(TK.exact_solution(:linear_max))
+    ok = (state=t -> float(t), control=t -> 1.0, objective=1.0, successful=true)
+    reported(; kw...) =
+        try
+            Solution(L; merge(ok, values(kw))...)
+            String[]
+        catch e
+            e isa InconsistentSolution || rethrow()
+            [i.reason for i in e.issues]
+        end
+    @test isempty(reported())
+    @test has(reported(; state=t -> t + 0im), "the state are not real")
+    @test has(reported(; control=t -> 1.0 + 0im), "the control are not real")
+    @test has(reported(; costate=t -> 1.0im), "the costate are not real")
+    @test has(reported(; state=([0, 1], [0im, 1])), "the state are not real")
+    @test has(reported(; multipliers=(control=(upper=t -> 1im,),)), "are not real")
+    @test has(reported(; multipliers=(boundary=(equality=1im,),)), "wrong shape")
+end
+
+@testset "the violation reported, and the one computed" begin
+    bad = ck(; state=t -> [5.0, 5.0], constraints_violation=0.0)
+    @test constraints_violation(bad) == 0.0
+    @test computed_violation(bad; grid=[0.5]) == 6.0
+    # the state has no grid: an error, never the value reported
+    @test_throws PreconditionError computed_violation(bad; grid=time_grid(bad))
+    @test_throws PreconditionError computed_violation(bad)
+    @test_throws MethodError constraints_violation(bad; grid=[0.5])
+end
+
+struct NoDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
+OCM.Trajectories.value_at(::NoDomain, t) = [0.0, 0.0]
+struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
+
+@testset "messages on the inputs of the producer" begin
+    ok = (state=t -> [0.0, 0.0], control=t -> 0.0, objective=1.0, successful=true)
+    only_issue(; kw...) =
+        try
+            Solution(DI; merge(ok, values(kw))...)
+            nothing
+        catch e
+            e isa InconsistentSolution || rethrow()
+            only(e.issues)
+        end
+    @test contains(only_issue(; iterations=big(10)^30).reason, "number of iterations")
+    @test contains(only_issue(; state=NoDomain()).reason, "does not define domain(X)")
+    @test contains(only_issue(; state=OldSize()).suggestion, "AbstractTrajectory{(2,)}")
+    @test only_issue(; costate_normalisation=-1.0) === nothing      # a real number is taken
+    i = only_issue(; costate_normalisation=-2)
+    @test contains(i.reason, "is not 0 or -1") && contains(i.suggestion, "divide")
+    @test contains(only_issue(; costate_normalisation="n").reason, "is not 0 or -1")
+    # a function that throws its own DomainError is not a question of domain
+    i = only_issue(; state=t -> [sqrt(t - 0.5), 0.0])
+    @test contains(i.reason, "cannot be evaluated at t0") && contains(i.reason, "sqrt")
+end
+
+@testset "the rows of a producer's trajectory of one row" begin
+    # a block of two labels, whose multipliers are a trajectory type of the producer
+    one_row = OCM.FunctionTrajectory(t -> [t], (1,))
+    @test OCM.SelectedTrajectory(one_row, [1])([0.0, 1.0]) == [0.0, 1.0]
+    X = Affine([0.0, 0.0], [1.0, -1.0], (0.0, 1.0))
+    @test OCM.Solutions._select(X, [2])(0.5) == -0.5 && OCM.Solutions._select(X, 1:2) === X
+end
+
+@testset "the checker: sampled solutions, at the ends of the grid" begin
+    s = TK.exact_solution(:double_integrator_energy)
+    g = range(0, 1; length=101)
+    sampled = changed(s; state=(g, state(s)(g)), costate=(g, costate(s)(g)))
+    @test isempty(fails(sampled; tol=1e-3))
+    @test has(fails(sampled; tol=1e-5), "the dynamics")     # the interpolation
+    # functions are checked at the ends, and only the ends is not enough for samples
+    @test has(
+        fails(changed(s; control=t -> t == 1 ? 0.0 : control(s)(t)); grid=g), "t = 1.0"
+    )
+    rs = fails(sampled; grid=[0.0, 1.0])
+    @test has(rs, "the dynamics is not checked") && has(rs, "the costate equation is not")
+    # no variable in the problem: not named
+    rs = fails(changed(s; multipliers=(;)); grid=g)
+    @test length(rs) == 1 && !has(rs, "variable")
+end
+
+@testset "the checker: at the edge of the domain of a function" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        ẋ(t) == 2sqrt(x(t)) + u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    root(x) = Solution(
+        ocp;
+        state=x,
+        control=t -> 0.0,
+        costate=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    s = root(t -> t^2)
+    @test isempty(fails(s; grid=range(0, 1; length=11)))
+    @test isempty(fails(s; grid=[0, 1e-3, 1e-2, 1]))        # steps smaller than x
+    @test has(fails(s; grid=[0.0]), "the costate equation is not checked")
+    @test has(fails(root(t -> 0.0); grid=[0.5]), "equation is not checked at t = 0.5")
+end
+
+@testset "the checker: a small free final time" begin
+    for T in (1.0, 1e-2, 1e-6, 1e-9)
+        k = T^2
+        ocp = @def begin
+            tf ∈ R, variable
+            t ∈ [0, tf], time
+            x ∈ R, state
+            u ∈ R, control
+            x(0) == 0
+            ẋ(t) == u(t)
+            tf + $k / tf + ∫(0.5u(t)^2) → min
+        end
+        stopped(tf) = Solution(
+            ocp;
+            state=t -> 0.0,
+            control=t -> 0.0,
+            variable=tf,
+            costate=t -> 0.0,
+            objective=tf + k / tf,
+            successful=true,
+            multipliers=(boundary=(;),),
+        )
+        @test isempty(fails(stopped(T); grid=range(0, T; length=5)))
+        @test has(
+            fails(stopped(2T); grid=range(0, 2T; length=5)), "condition on the variable"
+        )
+    end
+    # a cost that is not defined at negative times: no exception
+    ocp = @def begin
+        tf ∈ R, variable
+        t ∈ [0, tf], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        ẋ(t) == u(t)
+        sqrt(tf) + ∫(0.5u(t)^2) → min
+    end
+    s = Solution(
+        ocp;
+        state=t -> 0.0,
+        control=t -> 0.0,
+        variable=1e-6,
+        costate=t -> 0.0,
+        objective=1e-3,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    @test has(fails(s; grid=range(0, 1e-6; length=5)), "condition on the variable fails")
 end

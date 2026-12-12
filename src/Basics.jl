@@ -365,7 +365,8 @@ The size of a value of `a`, an argument or a trajectory: `()` for a number, `(n,
 vector, `(n, k)` for a matrix. By default, a number in dimension 1 and a vector otherwise.
 
 **Domain interface** (hook): a domain whose state has another shape adds a method for the
-type of its state.
+type of its state. Its callbacks then receive values of this size when they are called with
+the values of a solution (`computed_violation`, `TestKit.check_solution`).
 """
 value_size(a) = (n=dimension(a); n == 1 ? () : (n,))
 

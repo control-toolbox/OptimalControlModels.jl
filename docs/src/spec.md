@@ -495,18 +495,26 @@ The trajectories of v0.2 are the following.
 The values of a sampled trajectory are given as the batched values above: a vector of
 length ``N`` in dimension 1, a matrix with one column per node for vectors, an array whose
 last dimension is that of the nodes for arrays. Its
-interpolation is an object of a subtype of `AbstractInterpolation`: `Linear()`, or
-`PiecewiseConstant()`, which is continuous from the right, the value at a node holding
-until the next one. `time_grid(X)`, `values(X)` and `interpolation(X)` give back the
-grid, the values and the interpolation as stored.
+interpolation is `Linear()`, or `PiecewiseConstant()`, which is continuous from the right,
+the value at a node holding until the next one. `SampledTrajectory` takes no other: a
+producer with an interpolation of its own writes a trajectory type (developer guide).
+`time_grid(X)`, `values(X)` and `interpolation(X)` give back the grid, the values and the
+interpolation as stored, and `nothing` for a trajectory that is not sampled.
+
+**Size of the values.** The parameter of `AbstractTrajectory{N}` is the size of the values,
+always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices.
+
+**Element type.** The batched values have the common type of the values at the times given:
+a function may return integers at one time and floats at another.
 
 **Domain.** A trajectory of a solution is defined on ``[t_0, t_f]``, the initial and
 final times of the solution. Each trajectory has its own grid, which lies in
 ``[t_0, t_f]`` but need not reach its ends: between ``t_0`` and the first node, and
 between the last node and ``t_f``, the value at the nearest node holds. A time outside
 ``[t_0 - \delta, t_f + \delta]`` throws a `DomainError`, where
-``\delta = 8\,\varepsilon \max(|t_0|, |t_f|, 1)`` and ``\varepsilon`` is the machine
-epsilon of the type of the times, so that a grid that ends at ``t_f`` up to rounding is
+``\delta`` is 8 times the spacing of the floating-point numbers at
+``\max(|t_0|, |t_f|, 1)``, in the type of the times (`8 * eps(max(abs(t0), abs(tf), 1))`),
+so that a grid that ends at ``t_f`` up to rounding is
 accepted.
 
 ### Building a solution
@@ -531,15 +539,18 @@ sol = Solution(ocp;
    they are free.
 3. **Multipliers.** `multipliers` is a `NamedTuple` keyed by kind, below; a kind of the
    model left out has no multipliers.
-4. **Report of the producer.** `objective` (a number) and `successful` (a `Bool`) are
+4. **Real and complex values.** The values are real, except for those of the state and of
+   the costate when the state of the model is complex: real values given for them are
+   then converted, so that `state(sol)` and `costate(sol)` always have complex values.
+5. **Report of the producer.** `objective` (a number) and `successful` (a `Bool`) are
    required; `status` (a `Symbol`, default `:unknown`), `message` (a `String`, default
    `""`), `iterations` (an `Int` or `nothing`, the default), `constraints_violation` (a
    number or `nothing`, the default) and `infos` (a `Dict{Symbol,Any}`, empty by
    default) are optional.
-5. **Checks.** The constructor checks the dimensions and shapes of every value against
-   the model, that every grid is increasing and lies in ``[t_0, t_f]`` (up to
+6. **Checks.** The constructor checks the dimensions and shapes of every value against
+   the model, that they are real where they must be, that every grid is increasing and lies in ``[t_0, t_f]`` (up to
    ``\delta``), that a trajectory given with its own domain is defined on
-   ``[t_0, t_f]``, the multipliers as below, and the sign of `costate_normalisation`. It
+   ``[t_0, t_f]``, the multipliers as below, and that `costate_normalisation` is ``0`` or the sign of the criterion. It
    reports every problem at once, in an `InconsistentSolution`. A grid is never sorted
    or extended in silence. Each trajectory is evaluated once, at ``t_0``, to check the
    shape of its values (a function is not known before it is called).
@@ -565,8 +576,10 @@ H = p^0 f^0 + \,^tp f + \,^t\mu^- (c - c_l) + \,^t\mu^+ (c_u - c)
 ```
 
 where every function is taken at ``(t, x, u, v)`` and the boxes on the state and on the
-control add terms of the same form. Along a solution, ``H`` is maximised with respect to
-``u``, and ``p'(t) = -\partial H/\partial x``. With the boundary constraints ``b`` and
+control add terms of the same form. Along a solution, ``p^0 f^0 + \,^tp f`` is maximised
+over the admissible controls, hence ``\partial H/\partial u = 0``, and
+``p'(t) = -\partial H/\partial x``. (``H`` itself, with the terms of the multipliers, is
+stationary in ``u``, and need not be largest there.) With the boundary constraints ``b`` and
 ``b_E`` and their multipliers ``\nu^-``, ``\nu^+`` and ``\lambda_b``, the endpoint
 function is
 
@@ -583,10 +596,22 @@ p(t_f) = \frac{\partial G}{\partial x_f}, \qquad
 p(t_0) = -\frac{\partial G}{\partial x_0}\cdot
 ```
 
-Hence maximising ``J`` with ``p^0 = +1`` and minimising ``-J`` with ``p^0 = -1`` give the
-same costate and the same multipliers. A producer that solves a discretised problem
+For each component ``v_k`` of the variable,
+
+```math
+\frac{\partial G}{\partial v_k} + \int_{t_0}^{t_f} \frac{\partial H}{\partial v_k}\,\mathrm{d}t
+  + H(t_f)\,\frac{\partial t_f}{\partial v_k} - H(t_0)\,\frac{\partial t_0}{\partial v_k} = 0,
+```
+
+where the last two terms are there when ``v_k`` is a free final or initial time. Finally,
+``p^0``, the costate and the multipliers are not all zero.
+
+Maximising ``J`` with ``p^0 = +1`` and minimising ``-J`` with ``p^0 = -1`` give the
+same costate and the same multipliers, since ``p^0 J`` is the same function. A producer that solves a discretised problem
 converts its multipliers to this convention; OCM does not check their signs, except in
-the checker `TestKit.check_solution`, which the exact solutions of `TestKit` pass.
+the checker `TestKit.check_solution`, which the exact solutions of `TestKit` pass. The
+checker tests all these conditions, the maximisation apart, for which it tests the
+stationarity.
 
 **Complex state.** When the state is complex, as that of a [quantum model](quantum.md),
 the costate is a complex array of the same size, and ``\mathbf{C}^n`` is identified with
@@ -658,15 +683,17 @@ the trajectories of its block, or as a part of its vectors.
 | `objective(sol)`, `iterations(sol)` | as reported |
 | `status(sol)`, `message(sol)`, `successful(sol)`, `infos(sol)` | as reported |
 | `constraints_violation(sol)` | as reported (`nothing` when not given) |
-| `constraints_violation(sol, label; grid)` | computed, below |
-| `constraints_violation(sol; grid)` | computed when `grid` is given, the largest over all constraints |
+| `computed_violation(sol, label; grid)` | computed for one constraint, below |
+| `computed_violation(sol; grid)` | computed, the largest over the constraints that can be computed |
 
+The getters, the display and `TestKit.check_solution` apply to any subtype of
+`AbstractSolution` that has the fields of a `Solution`, or that adds methods to the getters.
 The getters of dimensions and names of the model (`state_dimension`, `state_name`,
 `state_components`, `time_name`, …) have methods on a solution. `multipliers` and
 `multiplier` throw a `PreconditionError` for a kind whose multipliers were not given.
 
 **Computed violation.** The violation of a row with bounds ``c_l`` and ``c_u`` at a value
-``c`` is ``\max(c_l - c, c - c_u, 0)``. `constraints_violation(sol, label; grid)` is the
+``c`` is ``\max(c_l - c, c - c_u, 0)``. `computed_violation(sol, label; grid)` is the
 largest violation of the rows of the constraint: at the points of `grid` for a constraint
 of path shape (by default the grid of the state; a `PreconditionError` when there is no
 grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint shape.
@@ -676,6 +703,9 @@ time is outside ``[t_0, t_f]`` (a fixed time point after a free final time).
 It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
 `PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
 model with extension arguments, of which a solution has no values.
+`computed_violation(sol; grid)` is the largest over the constraints of the model; those
+whose callbacks have another shape are left out. The value reported by the producer is
+`constraints_violation(sol)`, a getter: it is never replaced by a computed one.
 
 **Display.** `show(io, sol)` prints one line (the name of the type, the status and the
 objective), and `show(io, MIME"text/plain"(), sol)` the times, the dimensions, the
@@ -734,9 +764,13 @@ core code never lists the members of a family.
 5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
    `ExpressionDefinition` and `StatementDefinition`; `current_definition`. The statements of a
    problem are read with `statements` (`StatementRecord`) and `has_complete_definition`.
-6. **Trajectories**: `AbstractTrajectory`, with `FunctionTrajectory`,
-   `ConstantTrajectory` and `SampledTrajectory`, and `AbstractInterpolation`, with
-   `Linear` and `PiecewiseConstant` ([Trajectories](#Trajectories)).
+6. **Trajectories** ([above](#Trajectories)): `AbstractTrajectory`, with
+   `FunctionTrajectory`, `ConstantTrajectory`, `SampledTrajectory` and
+   `SelectedTrajectory`, and the functions `value_at`, `value_at!`, `domain`,
+   `with_domain` and `interpolation`.
+
+`AbstractInterpolation`, with `Linear` and `PiecewiseConstant`, is public and not a family
+to extend: `SampledTrajectory` takes these two only.
 
 ### Constraint-kind interface
 

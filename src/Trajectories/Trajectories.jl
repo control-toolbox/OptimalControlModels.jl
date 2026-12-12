@@ -6,7 +6,7 @@ vector of times, or in place. Used by the solutions of a model.
 module Trajectories
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
-using ..Basics: Basics, IncorrectArgument, value_size
+using ..Basics: Basics, IncorrectArgument, NotImplemented, value_size
 
 export AbstractInterpolation, Linear, PiecewiseConstant
 export AbstractTrajectory, FunctionTrajectory, ConstantTrajectory, SampledTrajectory
@@ -20,7 +20,9 @@ export time_grid, interpolation, domain, with_domain, value_at, value_at!
 $(TYPEDEF)
 
 Abstract type of the interpolation of a `SampledTrajectory` between the nodes of its
-grid. A new interpolation is a subtype with a method of `interpolate`.
+grid: `Linear` or `PiecewiseConstant`. The family is closed: a `SampledTrajectory` refuses
+another subtype, and a producer with an interpolation of its own writes a trajectory type
+(see `AbstractTrajectory`).
 """
 abstract type AbstractInterpolation end
 
@@ -45,36 +47,51 @@ struct PiecewiseConstant <: AbstractInterpolation end
 """
 $(TYPEDEF)
 
-Abstract type of a trajectory with values of dimension `N`: a number when `N == 1`, a
-vector of length `N` otherwise. For values that are arrays, `N` is their size, a tuple:
-`AbstractTrajectory{(4, 2)}` has values that are `4 × 2` matrices. A trajectory `X` is
-evaluated as `X(t)` (at a time), `X(ts)` (on a vector of times: a vector when `N == 1`,
-otherwise an array with one more dimension, the last one, for the times: an
-`N × length(ts)` matrix for vector values) and `X(out, ts)` or `X(out, t)` (in place). A trajectory has a domain, an
-interval of times outside of which it throws a `DomainError` (see `domain`).
+Abstract type of a trajectory. The parameter `N` is the size of its values, always a tuple:
+`()` for numbers, `(n,)` for vectors of length `n`, `(n, k)` for `n × k` matrices. A
+trajectory `X` is evaluated as `X(t)` (at a time), `X(ts)` (on a vector of times: an array
+with one more dimension than the values, the last one, for the times, hence a vector for
+numbers and an `n × length(ts)` matrix for vectors) and `X(out, ts)` or `X(out, t)` (in
+place). A trajectory has a domain, an interval of times outside of which it throws a
+`DomainError` (see `domain`).
 
-A new trajectory is a subtype with methods of `domain`, `with_domain` and of the
-internal function `value_at` (the value at a time of the domain), or `value_at!` (in
-place) for vector values.
+A new trajectory is a subtype, as `struct MyTrajectory <: AbstractTrajectory{(2,)}`, with
+methods of `domain`, `with_domain` and `value_at` (the value at a time of the domain), and
+optionally of `value_at!` (the same in place, for values that are arrays).
 """
 abstract type AbstractTrajectory{N} end
 
 Basics.dimension(X::AbstractTrajectory) = prod(value_size(X))
 
-# the size of the values: `()` for a number
-Basics.value_size(::AbstractTrajectory{N}) where {N} = _size(N)
-_size(n::Int) = n == 1 ? () : (n,)
-_size(sz::Tuple) = sz
+# the size of the values: the parameter, checked since a type of a producer may have another
+function Basics.value_size(X::AbstractTrajectory{N}) where {N}
+    N isa Tuple{Vararg{Int}} || _bad_parameter(X, N)
+    return N
+end
+@noinline function _bad_parameter(X, N)
+    throw(
+        IncorrectArgument(
+            "the parameter of a trajectory type is not the size of its values";
+            got="$(nameof(typeof(X))) <: AbstractTrajectory{$(repr(N))}",
+            expected="a tuple of integers: () for a number, (n,) for a vector, " *
+                     "(n, k) for a matrix",
+            suggestion=if N isa Integer
+                "declare it as a subtype of AbstractTrajectory{$(N == 1 ? () : (Int(N),))}"
+            else
+                ""
+            end,
+            context="value_size",
+        ),
+    )
+end
 
-# the parameter of a trajectory with values of size `sz`
-_parameter(::Tuple{}) = 1
-_parameter(sz::Tuple{Int}) = sz[1] == 1 ? sz : sz[1]
-_parameter(sz::Tuple) = sz
+# the size of a value of dimension n: a number in dimension 1 (DIM1), a vector otherwise
+vector_size(n::Integer) = n == 1 ? () : (Int(n),)
 
 """
 $(TYPEDEF)
 
-A trajectory given by a function of the time, `f(t)`, with values of dimension `N`.
+A trajectory given by a function of the time, `f(t)`, with values of size `N`.
 
 $(TYPEDFIELDS)
 """
@@ -88,13 +105,12 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The trajectory `t -> f(t)`, with values of dimension `n`, on the domain `(a, b)`
-(the whole real line by default).
+The trajectory `t -> f(t)`, with values of dimension `n` (numbers for `n = 1`, vectors of
+length `n` otherwise), on the domain `(a, b)` (the whole real line by default).
 """
 function FunctionTrajectory(f, n::Integer; domain::Tuple{Real,Real}=(-Inf, Inf))
     _check_dimension(n, "FunctionTrajectory")
-    a, b = _check_domain(domain, "FunctionTrajectory")
-    return FunctionTrajectory{Int(n),typeof(f),typeof(a)}(f, (a, b))
+    return FunctionTrajectory(f, vector_size(n); domain)
 end
 
 """
@@ -108,7 +124,7 @@ function FunctionTrajectory(
 )
     foreach(n -> _check_dimension(n, "FunctionTrajectory"), sz)
     a, b = _check_domain(domain, "FunctionTrajectory")
-    N = _parameter(map(Int, sz))
+    N = map(Int, sz)
     return FunctionTrajectory{N,typeof(f),typeof(a)}(f, (a, b))
 end
 
@@ -120,7 +136,7 @@ A trajectory with one value for all times.
 $(TYPEDFIELDS)
 """
 struct ConstantTrajectory{N,V,T<:Real} <: AbstractTrajectory{N}
-    "the value: a number when `N == 1`, an array otherwise"
+    "the value: a number when `N == ()`, an array of size `N` otherwise"
     value::V
     "the domain, `(a, b)`"
     domain::Tuple{T,T}
@@ -135,7 +151,7 @@ array with more dimensions), on the domain `(a, b)` (the whole real line by defa
 function ConstantTrajectory(value; domain::Tuple{Real,Real}=(-Inf, Inf))
     a, b = _check_domain(domain, "ConstantTrajectory")
     if value isa Number
-        return ConstantTrajectory{1,typeof(value),typeof(a)}(value, (a, b))
+        return ConstantTrajectory{(),typeof(value),typeof(a)}(value, (a, b))
     elseif value isa AbstractVector{<:Number}
         n = length(value)
         n ≥ 2 || throw(
@@ -148,10 +164,10 @@ function ConstantTrajectory(value; domain::Tuple{Real,Real}=(-Inf, Inf))
             ),
         )
         v = collect(value)
-        return ConstantTrajectory{n,typeof(v),typeof(a)}(v, (a, b))
+        return ConstantTrajectory{(n,),typeof(v),typeof(a)}(v, (a, b))
     elseif value isa AbstractArray{<:Number} && !isempty(value)
         v = collect(value)
-        return ConstantTrajectory{_parameter(size(v)),typeof(v),typeof(a)}(v, (a, b))
+        return ConstantTrajectory{size(v),typeof(v),typeof(a)}(v, (a, b))
     end
     return throw(
         IncorrectArgument(
@@ -175,8 +191,8 @@ struct SampledTrajectory{N,I<:AbstractInterpolation,T<:Real,V<:AbstractArray} <:
        AbstractTrajectory{N}
     "the grid, increasing"
     grid::Vector{T}
-    "the values: a vector when `N == 1`, otherwise an array whose last dimension is that of
-    the grid (an `N × length(grid)` matrix for vector values)"
+    "the values: an array of size `(N..., length(grid))`, the nodes along the last dimension
+    (a vector for numbers, a matrix with one column per node for vectors)"
     values::V
     "the interpolation"
     interpolation::I
@@ -192,7 +208,8 @@ length of the grid (dimension 1), a matrix with one column per node (vector valu
 an array whose last dimension is that of the grid (values that are arrays). The domain is
 the interval of the grid by default; it must contain the grid. The size of a value is read
 from `values`; given as `size`, it is checked, and `size=(1,)` is the only way to have
-vectors of length 1, with a `1 × length(grid)` matrix.
+vectors of length 1, with a `1 × length(grid)` matrix. The interpolation is `Linear()` or
+`PiecewiseConstant()`.
 """
 function SampledTrajectory(
     grid::AbstractVector{<:Real},
@@ -202,6 +219,16 @@ function SampledTrajectory(
     size::Union{Nothing,Tuple{Vararg{Integer}}}=nothing,
 )
     ctx = "SampledTrajectory"
+    interpolation isa Union{Linear,PiecewiseConstant} || throw(
+        IncorrectArgument(
+            "the interpolation is not one of the package";
+            got=string(typeof(interpolation)),
+            expected="Linear() or PiecewiseConstant()",
+            suggestion="write a trajectory type for another interpolation: a subtype of " *
+                       "AbstractTrajectory with value_at, domain and with_domain",
+            context=ctx,
+        ),
+    )
     K = length(grid)
     K ≥ 1 || throw(IncorrectArgument("the grid is empty"; context=ctx))
     for k in 1:(K - 1)
@@ -256,7 +283,6 @@ function SampledTrajectory(
             context=ctx,
         ),
     )
-    N = _parameter(sz)
     vals = float.(Array(values))
     g = float.(collect(grid))
     T = eltype(g)
@@ -264,6 +290,12 @@ function SampledTrajectory(
         a, b = first(g), last(g)
     else
         a0, b0 = _check_domain(domain, ctx)
+        # the domain takes the floating-point type of the grid; for another type of number
+        # (a dual number), both take the common type
+        if !(T <: AbstractFloat && typeof(a0) <: AbstractFloat)
+            T = promote_type(T, typeof(a0))
+            g = convert(Vector{T}, g)
+        end
         a, b = T(a0), T(b0)
         (_inside(first(g), a, b) && _inside(last(g), a, b)) || throw(
             IncorrectArgument(
@@ -275,7 +307,7 @@ function SampledTrajectory(
         )
     end
     I = typeof(interpolation)
-    return SampledTrajectory{N,I,T,typeof(vals)}(g, vals, interpolation, (a, b))
+    return SampledTrajectory{sz,I,T,typeof(vals)}(g, vals, interpolation, (a, b))
 end
 
 """
@@ -296,13 +328,12 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The components `rows` of the trajectory `X`, of dimension at least 2.
+The components `rows` of the trajectory `X`, whose values are vectors.
 """
-function SelectedTrajectory(
-    X::AbstractTrajectory{M}, rows::AbstractVector{<:Integer}
-) where {M}
+function SelectedTrajectory(X::AbstractTrajectory, rows::AbstractVector{<:Integer})
     r = collect(Int, rows)
-    (M isa Int && M ≥ 2 && !isempty(r) && all(i -> 1 ≤ i ≤ M, r)) || throw(
+    sz = value_size(X)
+    (length(sz) == 1 && !isempty(r) && all(i -> 1 ≤ i ≤ sz[1], r)) || throw(
         IncorrectArgument(
             "the rows are not components of the trajectory";
             got=string(r),
@@ -310,7 +341,44 @@ function SelectedTrajectory(
             context="SelectedTrajectory",
         ),
     )
-    return SelectedTrajectory{length(r),typeof(X)}(X, r)
+    return SelectedTrajectory{vector_size(length(r)),typeof(X)}(X, r)
+end
+
+"""
+$(TYPEDEF)
+
+The trajectory of another one whose values are real, with complex values. Internal: made by
+`to_complex`.
+
+$(TYPEDFIELDS)
+"""
+struct ComplexTrajectory{N,X<:AbstractTrajectory{N}} <: AbstractTrajectory{N}
+    "the trajectory"
+    parent::X
+end
+
+_complex(y::Number) = complex(y)
+_complex(y::AbstractArray) = eltype(y) <: Complex ? y : complex.(y)
+
+"""
+    to_complex(X)
+
+The trajectory `X` with complex values: the values of a sampled or constant trajectory are
+converted, those of a function or of another trajectory when it is evaluated.
+"""
+to_complex(X::AbstractTrajectory) = ComplexTrajectory(X)
+to_complex(X::ComplexTrajectory) = X
+function to_complex(X::FunctionTrajectory{N}) where {N}
+    f = _complex ∘ X.f
+    return FunctionTrajectory{N,typeof(f),eltype(X.domain)}(f, X.domain)
+end
+function to_complex(X::ConstantTrajectory{N}) where {N}
+    v = _complex(X.value)
+    return ConstantTrajectory{N,typeof(v),eltype(X.domain)}(v, X.domain)
+end
+function to_complex(X::SampledTrajectory{N,I,T}) where {N,I,T}
+    v = _complex(X.values)
+    return SampledTrajectory{N,I,T,typeof(v)}(X.grid, v, X.interpolation, X.domain)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -322,8 +390,23 @@ $(TYPEDSIGNATURES)
 The domain `(a, b)` of a trajectory: it throws a `DomainError` at a time outside
 `[a - δ, b + δ]`, where `δ = 8 eps(max(|a|, |b|, 1))` for finite ends.
 """
-domain(X::AbstractTrajectory) = X.domain
-domain(X::SelectedTrajectory) = domain(X.parent)
+function domain(X::AbstractTrajectory)
+    hasfield(typeof(X), :domain) || _missing_method(X, "domain(X)")
+    return X.domain
+end
+domain(X::Union{SelectedTrajectory,ComplexTrajectory}) = domain(X.parent)
+
+@noinline function _missing_method(X, method)
+    T = nameof(typeof(X))
+    throw(
+        NotImplemented(
+            "the trajectory type $T does not define $method";
+            required_method="Trajectories.$method, for X::$T",
+            suggestion="add this method (developer guide, Adding a trajectory type)",
+            context="trajectory",
+        ),
+    )
+end
 
 """
 $(TYPEDSIGNATURES)
@@ -338,6 +421,10 @@ end
 function with_domain(X::ConstantTrajectory{N}, d::Tuple{Real,Real}) where {N}
     a, b = _check_domain(d, "with_domain")
     return ConstantTrajectory{N,typeof(X.value),typeof(a)}(X.value, (a, b))
+end
+with_domain(X::AbstractTrajectory, d) = _missing_method(X, "with_domain(X, d)")
+function with_domain(X::ComplexTrajectory, d::Tuple{Real,Real})
+    return ComplexTrajectory(with_domain(X.parent, d))
 end
 function with_domain(X::SelectedTrajectory, d::Tuple{Real,Real})
     return SelectedTrajectory(with_domain(X.parent, d), X.rows)
@@ -355,6 +442,7 @@ The grid of a sampled trajectory, as stored; `nothing` for another trajectory.
 """
 time_grid(X::SampledTrajectory) = X.grid
 time_grid(::AbstractTrajectory) = nothing
+time_grid(X::ComplexTrajectory) = time_grid(X.parent)
 
 """
 $(TYPEDSIGNATURES)
@@ -367,9 +455,11 @@ interpolation(::AbstractTrajectory) = nothing
 """
 $(TYPEDSIGNATURES)
 
-The values of a sampled trajectory at the nodes of its grid, as stored.
+The values of a sampled trajectory at the nodes of its grid, as stored; `nothing` for
+another trajectory.
 """
 Base.values(X::SampledTrajectory) = X.values
+Base.values(::AbstractTrajectory) = nothing
 
 # ---------------------------------------------------------------------------------------
 # Evaluation
@@ -378,24 +468,30 @@ Base.values(X::SampledTrajectory) = X.values
     value_at(X, t)
 
 The value of the trajectory `X` at a time `t` of its domain, checked before the call: a
-number for a trajectory of dimension 1, an array of its size otherwise. A new trajectory type adds a
-method.
+number, or an array of the size of the values. A new trajectory type adds a method.
 """
-function value_at end
+value_at(X::AbstractTrajectory, t) = _missing_method(X, "value_at(X, t)")
+value_at(X::ComplexTrajectory, t) = _complex(value_at(X.parent, t))
 value_at(X::FunctionTrajectory, t) = X.f(t)
-value_at(X::ConstantTrajectory{1}, t) = X.value
+value_at(X::ConstantTrajectory{()}, t) = X.value
 value_at(X::ConstantTrajectory, t) = copy(X.value)
-function value_at(X::SampledTrajectory{1}, t)
+function value_at(X::SampledTrajectory{()}, t)
     return _interp_scalar(X.interpolation, X.grid, X.values, t)
 end
 function value_at(X::SampledTrajectory, t)
-    T = promote_type(eltype(X.values), typeof(float(t)))
-    out = Array{T}(undef, value_size(X))
+    out = Array{_value_type(X, typeof(t))}(undef, value_size(X))
     value_at!(out, X, t)
     return out
 end
+# the element type of the values of a sampled trajectory at times of type T
+function _value_type(X::SampledTrajectory, ::Type{T}) where {T}
+    return _value_type(eltype(X.values), eltype(X.grid), float(T))
+end
+# two floating-point types: the precision of the values and of the time. Another type of
+# number (a dual number) in the grid goes through the interpolation
+_value_type(V, G, T) = G <: AbstractFloat ? promote_type(V, T) : promote_type(V, G, T)
 
-value_at(X::SelectedTrajectory{1}, t) = value_at(X.parent, t)[X.rows[1]]
+value_at(X::SelectedTrajectory{()}, t) = value_at(X.parent, t)[X.rows[1]]
 value_at(X::SelectedTrajectory, t) = value_at(X.parent, t)[X.rows]
 
 """
@@ -476,30 +572,50 @@ end
 
 (X::AbstractTrajectory)(t::Real) = (_check_time(X, t); value_at(X, t))
 
-function (X::AbstractTrajectory{1})(ts::AbstractVector{<:Real})
-    return [X(t) for t in ts]
+"""
+    covers(X, t)
+
+Whether the time `t` is in the domain of the trajectory `X`, up to its tolerance.
+"""
+covers(X::AbstractTrajectory, t) = _inside(t, domain(X)...)
+
+(X::AbstractTrajectory)(ts::AbstractVector{<:Real}) = _batched(X, ts)
+
+# The values are computed first, then gathered in an array of their common type: a function
+# may return values of different types (integers, then floats; real, then complex).
+_batched(X::AbstractTrajectory, ts) = _gather([X(t) for t in ts], value_size(X))
+# the type of the values of a sampled trajectory is known: they are written in place
+_batched(X::SampledTrajectory{()}, ts) = _gather([X(t) for t in ts], ())
+function _batched(X::SampledTrajectory, ts)
+    T = eltype(ts)
+    isconcretetype(T) || return _gather([X(t) for t in ts], value_size(X))
+    return X(Array{_value_type(X, T)}(undef, value_size(X)..., length(ts)), ts)
 end
-function (X::AbstractTrajectory)(ts::AbstractVector{<:Real})
-    K = length(ts)
-    sz = value_size(X)
-    K == 0 && return Array{Float64}(undef, sz..., 0)
-    first_value = X(first(ts))
-    out = Array{eltype(first_value)}(undef, sz..., K)
-    _slice(out, X, 1) .= first_value
-    for (k, t) in enumerate(ts)
-        k == 1 && continue
-        _check_time(X, t)
-        value_at!(_slice(out, X, k), X, t)
+
+function _gather(ys::AbstractVector, ::Tuple{})
+    isconcretetype(eltype(ys)) && return ys
+    isempty(ys) && return Float64[]
+    return convert(Vector{mapreduce(typeof, promote_type, ys)}, ys)
+end
+function _gather(ys::AbstractVector, sz::Tuple)
+    out = Array{_common_eltype(ys)}(undef, sz..., length(ys))
+    for (k, y) in enumerate(ys)
+        view(out, ntuple(_ -> Colon(), Val(length(sz)))..., k) .= y
     end
     return out
+end
+function _common_eltype(ys)
+    T = eltype(eltype(ys))
+    isconcretetype(T) && return T
+    return isempty(ys) ? Float64 : mapreduce(eltype, promote_type, ys)
 end
 
 # the value number k of batched values
 @inline function _slice(out, ::AbstractTrajectory{N}, k) where {N}
-    return view(out, ntuple(_ -> Colon(), Val(length(_size(N))))..., k)
+    return view(out, ntuple(_ -> Colon(), Val(length(N)))..., k)
 end
 
-function (X::AbstractTrajectory{1})(out::AbstractVector, ts::AbstractVector{<:Real})
+function (X::AbstractTrajectory{()})(out::AbstractVector, ts::AbstractVector{<:Real})
     _check_size(out, (length(ts),))
     for k in eachindex(ts)
         out[k] = X(ts[k])
@@ -515,9 +631,9 @@ function (X::AbstractTrajectory)(out::AbstractArray, ts::AbstractVector{<:Real})
     return out
 end
 function (X::AbstractTrajectory{N})(out::AbstractArray, t::Real) where {N}
-    N === 1 && throw(
+    N === () && throw(
         IncorrectArgument(
-            "a trajectory of dimension 1 has scalar values";
+            "the values of the trajectory are numbers";
             suggestion="call X(t)",
             context="in-place evaluation",
         ),

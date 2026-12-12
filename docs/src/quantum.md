@@ -130,7 +130,7 @@ qu = build(pre)
 | `operator!(pre, names, source; replace)` | several names, for as many matrices or a function that returns them | `quantum_state!` |
 | `hamiltonian_term!(pre, sites, matrix, a; uses, label, replace)` | one term | `quantum_state!` |
 | `hamiltonian_term!(pre, P, a; uses, label, replace)` | the terms of a local operator `P` | `quantum_state!` |
-| `update_hamiltonian_term!(pre, label; matrix, coefficient, uses)` | changes a term | the term |
+| `update_hamiltonian_term!(pre, label; matrix, sites, coefficient, uses)` | changes a term | the term |
 | `remove_hamiltonian_term!(pre, label)` | removes a term | the term |
 | `remove_operator!(pre, name)` | removes a name | the operator |
 
@@ -151,7 +151,8 @@ qu = build(pre)
 4. **Terms.** `sites` is an integer, or distinct integers in any order, the matrix being in the
    order `kron(site, site, …)`. It is stored with the sites sorted. It must be Hermitian to
    rounding, ``\lVert M - M^*\rVert \le 100\,\varepsilon\,\lVert M\rVert``, and is stored as
-   ``(M + M^*)/2``. There is no limit on the number of sites.
+   ``(M + M^*)/2``. In `update_hamiltonian_term!`, `sites` gives the order of the new matrix
+   in the same way; it is required when the term acts on several sites. There is no limit on the number of sites.
 5. **Coefficients.** `a` is a real number or a function. `uses` is a symbol or a collection of
    symbols among `:time`, `:control`, `:variable` and the keys of the extension arguments. A
    number uses nothing. Without `uses`, a function is taken to use every argument of the

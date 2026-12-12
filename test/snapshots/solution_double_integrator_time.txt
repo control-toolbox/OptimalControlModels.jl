@@ -5,6 +5,6 @@ Solution (status :unknown, successful)
   variable   tf = 2.0
   objective  2.0 (min)
   costate    a function of the time, p⁰ = -1
-  multipliers :boundary, :control
+  multipliers :boundary, :control, :variable
 
 Solution(status = :unknown, objective = 2.0)

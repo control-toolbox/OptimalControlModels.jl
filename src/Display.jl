@@ -217,7 +217,24 @@ function number_text(v::AbstractVector)
     return length(v) == 1 ? number_text(v[1]) : "[" * join(number_text.(v), ", ") * "]"
 end
 
-function bounds_text(lb, ub, expr)
+# a formula that is a relation, or binds less, needs parentheses between its bounds (a
+# condition `a ? b : c` has them already, see `Syntax.text`)
+function _side_text(s::AbstractString)
+    e = Meta.parse(s; raise=false)
+    loose =
+        e isa Expr && (
+            e.head in (:comparison, :&&, :||, :->, :(=)) ||
+            (e.head === :call && e.args[1] isa Symbol && _binds_less(e.args[1]))
+        )
+    return loose ? "($s)" : s
+end
+function _binds_less(op::Symbol)
+    p = Base.operator_precedence(op)
+    return 0 < p ≤ Base.operator_precedence(:≤)
+end
+
+function bounds_text(lb, ub, formula)
+    expr = _side_text(formula)
     lb == ub && return "$expr = $(number_text(lb))"
     lo = all(isinf, lb) ? "" : "$(number_text(lb)) ≤ "
     hi = all(isinf, ub) ? "" : " ≤ $(number_text(ub))"
@@ -726,12 +743,13 @@ function _trajectory_text(X)
            lowercase(string(nameof(typeof(Trajectories.interpolation(X)))))
 end
 
-function Base.show(io::IO, ::MIME"text/plain", sol::Solution)
+function Base.show(io::IO, ::MIME"text/plain", sol::AbstractSolution)
     ocp = model(sol)
     line(label, text) = print(io, "\n  ", rpad(label, max(11, length(label) + 1)), text)
     print(
         io,
-        "Solution (status :",
+        nameof(typeof(sol)),
+        " (status :",
         status(sol),
         successful(sol) ? ", successful)" : ", not successful)",
     )

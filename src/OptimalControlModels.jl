@@ -102,7 +102,8 @@ export remove_constraint!,
 export time_name, state, control, variable
 export time_grid
 export AbstractSolution, Solution, model, costate, costate_normalisation
-export iterations, status, message, successful, infos, constraints_violation
+export iterations, status, message, successful, infos
+export constraints_violation, computed_violation
 export has_multipliers, multipliers, multiplier
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components

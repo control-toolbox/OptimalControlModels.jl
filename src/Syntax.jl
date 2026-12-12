@@ -1678,6 +1678,8 @@ function _constraint(r::Reader, written, x, label, replace)
                 replace,
             )
         end
+        # the right of a dynamics is a formula, which can be a relation
+        isnothing(d) && _check_sides(x)
         return Draft(
             :equation;
             parts=Any[cap(x.args[2]), cap(x.args[3]), form...],
@@ -1686,6 +1688,7 @@ function _constraint(r::Reader, written, x, label, replace)
             replace,
         )
     elseif is_call(x, (LESS..., GREATER...)) && length(x.args) == 3
+        _check_sides(x)
         a, b = x.args[2:3]
         x.args[1] in GREATER && ((a, b) = (b, a))
         return Draft(
@@ -1696,6 +1699,7 @@ function _constraint(r::Reader, written, x, label, replace)
             replace,
         )
     elseif x isa Expr && x.head === :comparison && length(x.args) == 5
+        _check_sides(x)
         a, o1, b, o2, c = x.args
         if o1 in LESS && o2 in LESS
             return Draft(
@@ -1721,6 +1725,50 @@ end
 
 const STRICT = (:<, :>)
 const DOTTED = (:.≤, :.<=, :.≥, :.>=, :.==, :.<, :.>)
+
+const RELATIONS = (LESS..., GREATER..., :(==), :!=, :≠, STRICT..., DOTTED...)
+
+is_relation(e) = false
+function is_relation(e::Expr)
+    return e.head === :comparison || (is_call(e, RELATIONS) && length(e.args) == 3)
+end
+
+# `(0 ≤ x₁(t)) ≤ 1` compares a Boolean with 1: it always holds, and is not `0 ≤ x₁(t) ≤ 1`
+function _check_sides(x)
+    sides = map(strip_block, x.head === :comparison ? x.args[1:2:end] : x.args[2:3])
+    k = findfirst(is_relation, sides)
+    isnothing(k) && return nothing
+    chain = _chain(x, sides)
+    return fail_syntax(
+        "`$(text(sides[k]))` is a relation, true or false, and not a side of a constraint";
+        suggestion=if isnothing(chain)
+            "write each relation as a constraint; a Boolean is possible inside a call, as in `ifelse(…)`"
+        else
+            "write `$(text(chain))` without parentheses"
+        end,
+    )
+end
+
+# `a ≤ e ≤ b` for `(a ≤ e) ≤ b` and `a ≤ (e ≤ b)`, or `nothing`
+function _chain(x, sides)
+    x.head === :call || return nothing
+    (a, b), op = sides, x.args[1]
+    same = if op in LESS
+        LESS
+    elseif op in GREATER
+        GREATER
+    else
+        return nothing
+    end
+    simple(e) = is_call(e, same) && length(e.args) == 3 && !any(is_relation, e.args[2:3])
+    simple(a) &&
+        !is_relation(b) &&
+        return Expr(:comparison, a.args[2], a.args[1], a.args[3], op, b)
+    simple(b) &&
+        !is_relation(a) &&
+        return Expr(:comparison, a, op, b.args[2], b.args[1], b.args[3])
+    return nothing
+end
 
 # what looks like a constraint or a cost, and is not
 function _check_relations(x)
