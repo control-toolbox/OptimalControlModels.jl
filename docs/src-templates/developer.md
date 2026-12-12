@@ -121,6 +121,14 @@ end
 The test problems are `TestKit.problems()` and, for the quantum models,
 `Quantum.QuantumTestKit.problems()`. `TestKit.check_problem` checks both.
 
+Some test problems have an exact solution, with its costate and multipliers:
+`TestKit.exact_solutions()` gives their names and `TestKit.exact_solution(name)` the
+`Solution`. `TestKit.check_solution(sol; grid)` checks a solution against the necessary
+conditions in the conventions of the specification (dynamics, costate equation,
+stationarity in the control, signs and complementarity of the multipliers,
+transversality, constraints), by central differences on `grid`: a producer of solutions
+can test its own on these problems.
+
 ## Adding a cost term
 
 A cost term is a subtype of `OptimalControlModels.Objective.AbstractObjectiveTerm`. The

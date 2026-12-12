@@ -274,3 +274,19 @@ end
     )
     @test multipliers(sol, :interior).equality == λ && length(λ) == r
 end
+
+@testset "the violation of an extension kind of unknown shape is not computed" begin
+    ocp = build(interior_pre())
+    sol = Solution(
+        ocp;
+        state=t -> [0.0, 0.0],
+        control=t -> 0.0,
+        variable=[2.0, 1.0],
+        objective=2.0,
+        successful=true,
+    )
+    l = first(l for l in constraint_labels(ocp) if constraint_rows(ocp, l)[1] === :interior)
+    @test_throws PreconditionError constraints_violation(sol, l)
+    # over all constraints: those that can be computed
+    @test constraints_violation(sol; grid=[0.0, 1.0, 2.0]) isa Float64
+end

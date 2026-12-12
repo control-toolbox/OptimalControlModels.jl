@@ -398,3 +398,88 @@ end
     @test OCM.Constraints.multiplier_shape(QC.StaticConstraint()) isa
         OCM.Constraints.EndpointShape
 end
+
+@testset "the violation of the constraints is computed on request" begin
+    g = [0.0, 0.5, 1.0]
+    sol = ck(; control=t -> 2.5)
+    @test constraints_violation(sol) === nothing            # as reported
+    @test constraints_violation(sol, :start) == 1.0         # x(0) = [0, 0], not [-1, 0]
+    @test constraints_violation(sol, :stop) == 0.0
+    @test constraints_violation(sol, :horizon) == 0.0
+    @test_throws PreconditionError constraints_violation(sol, :push)   # no grid
+    @test constraints_violation(sol, :push; grid=g) == 1.5
+    @test constraints_violation(sol, :mixed; grid=g) == 0.0
+    @test constraints_violation(sol; grid=g) == 1.5         # the largest
+    # the grid of the state by default
+    S = ck(; state=(g, [-1.0 0.0 0.0; 0.0 3.0 0.0]), control=t -> 0.0)
+    @test constraints_violation(S, :speed) == 1.0           # x₂ = 3 > 2 at 0.5
+    @test constraints_violation(S, :start) == 0.0
+    @test constraints_violation(S; grid=g) == 1.0
+    @test_throws PreconditionError constraints_violation(S, :nolabel)
+end
+
+const TK = OCM.TestKit
+
+@testset "the exact solutions pass the checker, perturbed ones do not" begin
+    grids = (
+        double_integrator_energy=range(0, 1; length=21),
+        double_integrator_time=range(0, 2; length=40),   # not near the switch at 1
+        linear_max=range(0, 1; length=11),
+    )
+    @test Set(TK.exact_solutions()) == Set(keys(grids))
+    for name in TK.exact_solutions()
+        sol = TK.exact_solution(name)
+        issues = TK.check_solution(sol; grid=grids[name])
+        isempty(issues) || @info name issues
+        @test isempty(issues)
+        @test isempty(TK.check_problem(TK.problem(name)))
+    end
+    @test_throws IncorrectArgument TK.exact_solution(:goddard)
+    # perturbed: the costate of the wrong sign (as with p⁰ of the wrong sign)
+    S = TK.exact_solution(:double_integrator_energy)
+    g = range(0, 1; length=21)
+    bad = Solution(
+        model(S);
+        state=state(S),
+        control=control(S),
+        costate=t -> -costate(S)(t),
+        objective=6.0,
+        successful=true,
+        multipliers=(boundary=multipliers(S, :boundary),),
+    )
+    reasons = [i.reason for i in TK.check_solution(bad; grid=g)]
+    @test any(contains("stationarity"), reasons)
+    @test any(contains("transversality"), reasons)
+    L = TK.exact_solution(:linear_max)
+    flip = Solution(
+        model(L);
+        state=state(L),
+        control=control(L),
+        costate=costate(L),
+        objective=1.0,
+        successful=true,
+        multipliers=(boundary=(equality=-1.0,), control=(lower=t -> 1.0,)),
+    )
+    reasons = [i.reason for i in TK.check_solution(flip; grid=range(0, 1; length=11))]
+    @test any(contains("complementarity of :u_box"), reasons)
+    @test any(contains("stationarity"), reasons)
+    # a wrong state: the dynamics and the constraints
+    wrong = Solution(
+        model(L); state=t -> 2t, control=control(L), objective=1.0, successful=true
+    )
+    reasons = [i.reason for i in TK.check_solution(wrong; grid=range(0, 1; length=11))]
+    @test any(contains("the dynamics"), reasons)
+    # no grid
+    @test !isempty(TK.check_solution(L))
+    # a NaN fails
+    nan = Solution(
+        model(L);
+        state=state(L),
+        control=control(L),
+        costate=t -> NaN,
+        objective=1.0,
+        successful=true,
+        multipliers=(boundary=(equality=-1.0,), control=(upper=t -> 1.0,)),
+    )
+    @test !isempty(TK.check_solution(nan; grid=range(0, 1; length=11)))
+end
