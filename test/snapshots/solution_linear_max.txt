@@ -1,0 +1,9 @@
+Solution (status :unknown, successful)
+  time         t ∈ [0.0, 1.0]
+  state        x(t) ∈ R, a function of the time
+  control      u(t) ∈ R, a function of the time
+  objective    1.0 (max)
+  costate      a function of the time, p⁰ = 1
+  multipliers  :boundary, :control
+
+Solution(status = :unknown, objective = 1.0)
