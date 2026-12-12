@@ -483,3 +483,22 @@ const TK = OCM.TestKit
     )
     @test !isempty(TK.check_solution(nan; grid=range(0, 1; length=11)))
 end
+
+# a trajectory type of a producer: a polynomial of degree 1 on its domain
+struct Affine <: OCM.Trajectories.AbstractTrajectory{2}
+    a::Vector{Float64}
+    b::Vector{Float64}
+    domain::Tuple{Float64,Float64}
+end
+OCM.Trajectories.value_at(X::Affine, t) = X.a .+ t .* X.b
+OCM.Trajectories.with_domain(X::Affine, d) = Affine(X.a, X.b, Float64.(d))
+
+@testset "a trajectory type of a producer, with value_at and with_domain" begin
+    X = Affine([1.0, 2.0], [1.0, -1.0], (-Inf, Inf))
+    sol = ck(; state=X, control=t -> 0.0)
+    @test state(sol)(0.5) == [1.5, 1.5]
+    @test state(sol)([0.0, 1.0]) == [1.0 2.0; 2.0 1.0]
+    out = zeros(2)
+    @test state(sol)(out, 0.25) === out && out == [1.25, 1.75]
+    @test_throws DomainError state(sol)(2.0)
+end
