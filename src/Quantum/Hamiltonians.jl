@@ -256,7 +256,7 @@ function _factor(c::Context, n::Factor, locals)
     x = _component(c, n, r, locals)
     isnothing(x) || return Monomial(x, _entry_expression(n, x), r.uses)
     f = isempty(n.locals) ? n.captured.f : call_reported(n.captured.f, e, locals...)
-    l = InputValue(_with_function(r, f), text(e))
+    l = FactorValue(_with_function(r, f), text(e))
     return Monomial(l, _with_values(n, locals), r.uses)
 end
 

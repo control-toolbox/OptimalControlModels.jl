@@ -76,20 +76,30 @@ function domain_uses(root)
 end
 
 # The lines of the domains that bring names of an internal module of the core without
-# listing them (a bare `using ..M`) or under another name (`as`), as "file: line".
+# listing them (a bare `using ..M`) or under another name (`as`, an assignment, `getfield`),
+# as "file: line".
 function hidden_imports(root)
     O = OptimalControlModels
     internal = filter(m -> !Base.ispublic(O, Symbol(m)), core_modules(root))
     out = String[]
     for file in domain_files(root), l in split(code_text(read(file, String)), '\n')
-        for m in internal
-            bare = Regex("^\\s*using\\s+(\\.\\.|OptimalControlModels\\.)$m\\s*(,|\$)")
-            alias = Regex("^\\s*using\\s+.*\\b$m\\b.*\\bas\\b")
-            (occursin(bare, l) || occursin(alias, l)) &&
-                push!(out, "$(relpath(file, root)): $(strip(l))")
-        end
+        any(m -> hides_module(l, m), internal) &&
+            push!(out, "$(relpath(file, root)): $(strip(l))")
     end
     return out
+end
+
+# Whether the line `l` brings the module `m` without saying which of its names are used.
+function hides_module(l, m)
+    path = "(?:\\w+\\.)*$m\\b(?!\\s*[.(!])"        # the module itself, not `m.x`
+    return any((
+        "^\\s*using\\s+(\\.\\.|OptimalControlModels\\.)$m\\s*(,|\$)",
+        "^\\s*using\\s+.*\\b$m\\b.*\\bas\\b",
+        "(?<![=!<>])=\\s*\\(?\\s*(?:[\\w.]+\\s*,\\s*)*$path",      # `R = m`, `A, R = B, m`
+        "\\b(?:getfield|getproperty|getglobal)\\(\\s*$path",
+    )) do r
+        return occursin(Regex(r), l)
+    end
 end
 
 # Whether "M.x" is an internal name of the core: defined in the submodule `M`, not a module,

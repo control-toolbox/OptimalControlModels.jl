@@ -31,10 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Components of a trajectory** (`SelectedTrajectory`, as `multiplier(sol, label)` gives them): `time_grid` and `interpolation` are those of the trajectory they come from, and the evaluation in place allocates nothing when it is sampled or constant.
 - **The getters of the kind `:state` of a quantum model agree**: `state_constraints_box` is an empty block and `dim_state_constraints_box` is 0, as `constraint_block(qu, :state)` and `dim_constraints(qu, :state)`, instead of a `PreconditionError`.
 - **`quantum_state!` accepts the shape `:states`**, which `state_shape` returns, with the number of states in the new keyword `count`.
+- **A grid outside `[t0, tf]`** given to `computed_violation` or `TestKit.check_solution` is an `IncorrectArgument` with the points, instead of a `DomainError`, and so is a tolerance that is not a positive number (`tol=NaN` accepted everything).
+- **Labels and kinds given as strings** are accepted by `multipliers`, `has_multipliers`, `multiplier` and `computed_violation`, and `multipliers` says when it is given a label, or a symbol that is not a kind.
 - **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
+
+### 🧪 Testing
+
+- The minimal domain (`test/domains/MatrixDomain.jl`) has `dynamics_parts`, and is checked by `TestKit.check_conventions`. The guard of the domain interface refuses an internal module under another name (an assignment, `getfield`).
 
 ### 📚 Documentation
 
+- `TestKit.check_solution` says what it does not see: the objective reported is not compared with the cost, and a jump of the costate between two points of the grid is missed.
 - The getters of a solution return what it stores, which is not to be changed (`variable`, the multipliers of endpoint shape, `infos`, `time_grid`).
 
 ### ⚠️ Breaking Changes

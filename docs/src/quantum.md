@@ -173,7 +173,8 @@ qu = build(pre)
    With several parts, the label `l` gives `l_1`, `l_2`, …. The label `l` stands for all of
    them: `hamiltonian_term(qu, l)` is the vector of these terms, `update_hamiltonian_term!`
    changes their coefficient or what it uses (a new matrix is an error, since each has its own),
-   and `remove_hamiltonian_term!` removes them. No other term can take this label.
+   and `remove_hamiltonian_term!` removes them. No other term can take this label. A term
+   `l_1` replaced by one term is still one of them.
 
 ### Functionals
 

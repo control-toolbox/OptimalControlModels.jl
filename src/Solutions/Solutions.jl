@@ -31,6 +31,7 @@ using ..Trajectories:
     to_complex,
     vector_size
 using ..Objective: Objective, criterion
+using ..Constraints: Constraints
 using ..Constraints:
     PathShape,
     EndpointShape,
@@ -645,6 +646,21 @@ Whether the multipliers of the constraints of kind `kind` were given.
 """
 has_multipliers(sol::AbstractSolution, kind::Symbol) = haskey(sol.multipliers, kind)
 
+# Labels and kinds may be given as strings, as in the getters of a model: they are converted
+# here, and nothing of a solution holds a string.
+function has_multipliers(sol::AbstractSolution, kind::AbstractString)
+    return has_multipliers(sol, Constraints._label(kind, "kind"))
+end
+function multipliers(sol::AbstractSolution, kind::AbstractString)
+    return multipliers(sol, Constraints._label(kind, "kind"))
+end
+function multiplier(sol::AbstractSolution, label::AbstractString)
+    return multiplier(sol, Constraints._label(label))
+end
+function computed_violation(sol::AbstractSolution, label::AbstractString; grid=nothing)
+    return computed_violation(sol, Constraints._label(label); grid)
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -654,6 +670,7 @@ functions of the time for a kind of path shape, vectors (numbers for one row) fo
 endpoint shape, as stored, not to be changed. A `PreconditionError` when they were not given.
 """
 function multipliers(sol::AbstractSolution, kind::Symbol)
+    has_multipliers(sol, kind) || _check_kind(sol, kind)
     has_multipliers(sol, kind) || throw(
         PreconditionError(
             "the multipliers of :$kind were not given";
@@ -662,6 +679,26 @@ function multipliers(sol::AbstractSolution, kind::Symbol)
         ),
     )
     return sol.multipliers[kind]
+end
+
+# throws for a symbol that is not a kind, and for a label, which is that of `multiplier`
+function _check_kind(sol, kind)
+    ocp = model(sol)
+    kind in Constraints.known_kinds() && return nothing
+    if kind in Models.constraint_labels(ocp)
+        k = kind_symbol(declaration_kind(Models.constraint(ocp, kind)))
+        throw(
+            IncorrectArgument(
+                ":$kind is the label of a constraint, not a kind";
+                got=":$kind",
+                expected="a kind, as :$k",
+                suggestion="write multiplier(sol, :$kind), or multipliers(sol, :$k)",
+                context="multipliers",
+            ),
+        )
+    end
+    Constraints.constraint_kind(kind)       # unknown: throws, with the known kinds
+    return nothing
 end
 
 """
@@ -737,15 +774,18 @@ can be computed for the kinds of the package, those of the quantum models includ
 kind of an extension, whose callbacks have a shape of their own, a `PreconditionError` is
 thrown when its label is given. It is `Inf` for a constraint at a time point outside
 ``[t_0, t_f]``, as a fixed one after a free final time. `constraints_violation(sol)` is the
-violation reported by the producer.
+violation reported by the producer. A point of `grid` outside ``[t_0, t_f]``, by more than the
+rounding that the trajectories accept, is an error.
 """
 function computed_violation(sol::AbstractSolution; grid=nothing)
+    check_grid(sol, grid, "computed_violation")
     return mapreduce(max, Models.constraint_labels(model(sol)); init=0.0) do l
         return something(_computed_violation(sol, l, grid), 0.0)
     end
 end
 
 function computed_violation(sol::AbstractSolution, label::Symbol; grid=nothing)
+    check_grid(sol, grid, "computed_violation")
     viol = _computed_violation(sol, label, grid)
     viol === nothing || return viol
     kind = declaration_kind(Models.constraint(model(sol), label))
@@ -755,6 +795,25 @@ function computed_violation(sol::AbstractSolution, label::Symbol; grid=nothing)
             ":$(kind_symbol(kind)) have an unknown shape";
             suggestion="compute it with constraint_function(ocp, :$label)",
             context="computed_violation",
+        ),
+    )
+end
+
+# throws when points of the grid given are not in the domain of the state, which is [t0, tf] up
+# to the tolerance of the trajectories
+check_grid(sol, ::Nothing, context) = nothing
+function check_grid(sol, grid, context)
+    out = [t for t in grid if !covers(Models.state(sol), t)]
+    isempty(out) && return nothing
+    t0, tf = Models.initial_time(sol), Models.final_time(sol)
+    n = length(out)
+    return throw(
+        IncorrectArgument(
+            "$n point$(n == 1 ? "" : "s") of the grid $(n == 1 ? "is" : "are") outside " *
+            "[t0, tf] = [$t0, $tf]";
+            got=join(first(out, 5), ", ") * (n > 5 ? ", …" : ""),
+            suggestion="give times in [t0, tf], for example range($t0, $tf; length=101)",
+            context,
         ),
     )
 end

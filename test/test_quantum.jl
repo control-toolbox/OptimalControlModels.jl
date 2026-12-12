@@ -858,6 +858,17 @@ end
     @test labels(pre) == [:x, :zz]
     hamiltonian_term!(pre, ZZ, 1.0; label=:zz, replace=true)
     @test labels(pre) == [:x, :zz_1, :zz_2]
+    # a term of the group replaced on its own stays in it; replaced by several, it does not
+    pre = chain()
+    hamiltonian_term!(pre, (1, 3), kron(SX, SX), 1.0; label=:zz_1, replace=true)
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    update_hamiltonian_term!(pre, :zz; coefficient=3)
+    @test [t.coefficient for t in hamiltonian_term(pre, :zz)] == [3.0, 3.0]
+    hamiltonian_term!(pre, ZZ, 1.0; label=:zz, replace=true)
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    hamiltonian_term!(pre, ZZ, 1.0; label=:zz_1, replace=true)
+    @test labels(pre) == [:x, :zz_1_1, :zz_1_2, :zz_2]
+    @test length(hamiltonian_term(pre, :zz_1)) == 2
     # a default label is not that of a group
     pre = chain()
     remove_hamiltonian_term!(pre, :x)

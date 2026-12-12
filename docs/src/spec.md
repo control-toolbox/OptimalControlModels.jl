@@ -700,7 +700,9 @@ The getters, the display and `TestKit.check_solution` apply to any subtype of
 `AbstractSolution` that has the fields of a `Solution`, or that adds methods to the getters.
 The getters of dimensions and names of the model (`state_dimension`, `state_name`,
 `state_components`, `time_name`, …) have methods on a solution. `multipliers` and
-`multiplier` throw a `PreconditionError` for a kind whose multipliers were not given.
+`multiplier` throw a `PreconditionError` for a kind whose multipliers were not given, and an
+`IncorrectArgument` for what is not a kind or not a label. A label or a kind can be given as a
+string.
 
 **Computed violation.** The violation of a row with bounds ``c_l`` and ``c_u`` at a value
 ``c`` is ``\max(c_l - c, c - c_u, 0)``. `computed_violation(sol, label; grid)` is the
@@ -713,7 +715,8 @@ time is outside ``[t_0, t_f]`` (a fixed time point after a free final time).
 It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
 `PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
 model with extension arguments, of which a solution has no values.
-`computed_violation(sol; grid)` is the largest over the constraints of the model; those
+A point of `grid` outside ``[t_0, t_f]``, by more than the tolerance above, is an error, as in
+`TestKit.check_solution`. `computed_violation(sol; grid)` is the largest over the constraints of the model; those
 whose callbacks have another shape are left out. The value reported by the producer is
 `constraints_violation(sol)`, a getter: it is never replaced by a computed one.
 

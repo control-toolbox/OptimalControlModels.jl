@@ -600,6 +600,9 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
     us = _uses(c, uses, setter)
     l = isnothing(label) ? nothing : _term_label(label, setter)
     old = replace ? findall(t -> t.label === l || t.group === l, terms) : Int[]
+    # a term of a group replaced by one term stays in the group
+    own = isnothing(l) ? nothing : findfirst(i -> terms[i].label === l, old)
+    group = isnothing(own) || length(parts) > 1 ? l : terms[old[own]].group
     first_index = isempty(old) ? length(terms) + 1 : first(old)
     deleteat!(terms, old)
     # the label of a group also names its terms: no other term takes it
@@ -618,7 +621,7 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
         li === l || _check_free(terms, li, setter)
         push!(labels, li)
         u = isnothing(us) ? nothing : copy(us)
-        push!(new, HamiltonianTerm(s, M, c, u, li, something(l, li)))
+        push!(new, HamiltonianTerm(s, M, c, u, li, something(group, li)))
     end
     splice!(terms, first_index:(first_index - 1), new)
     pre.dynamics = SchrodingerDynamics(terms)
@@ -673,7 +676,8 @@ Add the term ``a(t, u, v)\\,P`` to the Hamiltonian ``H`` of the Schrödinger equ
    `is_constant`. It must not omit an argument: `TestKit.check_conventions` looks for one.
 4. `label` is unique among the terms, by default `:term_k`. With `replace=true`, the new term
    takes the place of the one with this label, or of those that this label gave. No other term
-   can take a label that gave several terms.
+   can take a label that gave several terms. A term `:l_1` replaced by one term is still one of
+   those of `:l`; replaced by several, it is not.
 
 With a local operator `P`, there is one term for each set of sites, all with the coefficient
 `a`. With several terms, the label `l` gives `l_1`, `l_2`, …, and `l` stands for all of them in

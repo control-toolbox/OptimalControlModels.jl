@@ -94,6 +94,10 @@ function Models.freeze(state::MatrixState, pre, (TD, CD, VD, PD), ext, blocks, d
         def,
     )
 end
+# the pieces of the dynamics, read by the test kit
+function Dynamics.dynamics_parts(ocp::MatrixModel)
+    return Dynamics.dynamics_parts(ocp.dynamics_declaration, Basics.dimension(ocp.state))
+end
 Models.own_parts(::MatrixModel) = (;)                # nothing besides the fields of a Model
 Models.time_dependence(::MatrixModel{TD}) where {TD} = TD()
 Models.control_dependence(::MatrixModel{TD,CD}) where {TD,CD} = CD()

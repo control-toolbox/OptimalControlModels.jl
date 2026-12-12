@@ -654,3 +654,20 @@ end
     @test (@inferred l(0.0, [2.0, 0.0], nothing)) === 4.0
     @test allocs(l, 0.0, [2.0, 0.0], nothing) == 0
 end
+
+@testset "a factor of a coefficient can be an array" begin
+    qu = @def begin
+        v ∈ R², variable
+        t ∈ [0, 1], time
+        ψ ∈ C², state
+        u ∈ R², control
+        X = [0 1; 1 0], operator
+        ψ(0) == [1, 0]
+        ψ̇(t) == -im * (u(t)' * u(t) * X₁ + v' * v * X₁) * ψ(t)
+        ∫(u(t)' * u(t)) → min
+    end
+    a = zeros(length(hamiltonian_terms(qu)))
+    hamiltonian_coefficients(qu)(a, 0.0, [1.0, 2.0], [0.0, 3.0])
+    @test sum(a) == 14.0
+    @test input_cost(qu)(0.0, [1.0, 2.0], [0.0, 3.0]) == 5.0
+end
