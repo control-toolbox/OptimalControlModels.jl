@@ -21,6 +21,7 @@ using OrderedCollections: OrderedDict
 include("Basics.jl")
 include("Arguments.jl")
 include("Times.jl")
+include("Trajectories/Trajectories.jl")
 include("Dynamics.jl")
 include("Objective.jl")
 include("PreModels.jl")
@@ -40,6 +41,7 @@ using .Basics
 using .Basics: map_functions
 using .Arguments
 using .Times
+using .Trajectories
 using .Dynamics
 using .Objective
 using .PreModels
@@ -91,6 +93,7 @@ export remove_argument!, remove_control!, remove_variable!, remove_time_point!
 export remove_constraint!,
     update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
 export time_name, state, control, variable
+export time_grid
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
 export variable_dimension, variable_name, variable_components
@@ -136,7 +139,17 @@ export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Quantum
-@compat public Basics, Arguments, Times
+@compat public Basics, Arguments, Times, Trajectories
+@compat public AbstractTrajectory,
+FunctionTrajectory,
+ConstantTrajectory,
+SampledTrajectory,
+AbstractInterpolation,
+Linear,
+PiecewiseConstant,
+interpolation,
+domain,
+with_domain
 @compat public map_functions, map_functions!
 @compat public REFERENCE_KINDS, REFERENCE_TERMS, REFERENCE_DYNAMICS
 @compat public AbstractArgument,
