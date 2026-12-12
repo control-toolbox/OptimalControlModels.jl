@@ -6,8 +6,10 @@ the errors and the public API. The implementation follows it; a change of design
 recorded here.
 
 OCM *describes* optimal control problems: a model holds the mathematics of a problem
-(functions, dimensions, bounds, times, names and labels) and nothing else. Nothing in
-the package refers to how a problem is solved.
+(functions, dimensions, bounds, times, names and labels) and nothing else. A
+[solution](#Solutions) of a model holds its trajectories and multipliers, with the
+status reported by whoever produced it, to which OCM attaches no meaning. Nothing in the
+package refers to how a problem is solved.
 
 ## Problem class
 
@@ -452,6 +454,182 @@ also accept a model type, and are then compile-time constants.
 `definition(ocp)` returns the abstract definition, `has_abstract_definition(ocp)` whether
 it is not an `EmptyDefinition`, and `expression(ocp)` its expression, or `nothing`.
 
+## Solutions
+
+A solution of a model gathers what the solving of the problem gives: the state, the
+control and the variable, the costate, the multipliers of the constraints, the value of
+the cost, and a status. It is an object of type `Solution`, a subtype of
+`AbstractSolution`, built by whoever solved the problem (the *producer*) and read with
+getters, without knowing what produced it. OCM attaches no meaning to the status, the
+message or the other information of the producer: it stores them as given.
+
+### Trajectories
+
+A trajectory is a function of the time, with values of one argument (state, control,
+costate) or of the multipliers of a block of path constraints. It is an object of a
+subtype of `AbstractTrajectory`, evaluated in one way whatever its type:
+
+```julia
+X(t)          # the value at the time t
+X(ts)         # the values at the times of the vector ts
+X(out, ts)    # the same, in place, into out
+```
+
+The value at one time is a number when the dimension is 1 and a vector otherwise (as in
+the [callbacks](#Arguments)). On a vector of ``N`` times, the values are a vector of
+length ``N`` when the dimension is 1, and a matrix with ``n`` rows and ``N`` columns
+otherwise, one column per time.
+
+The trajectories of v0.2 are the following.
+
+| Trajectory | Made from | Value at ``t`` |
+| :--- | :--- | :--- |
+| `FunctionTrajectory` | a function of ``t`` | the value of the function |
+| `ConstantTrajectory` | a value | the value |
+| `SampledTrajectory` | a grid ``s_1 < \dots < s_N`` and the values at its nodes | interpolated (below) |
+
+The values of a sampled trajectory are given as the batched values above: a vector of
+length ``N`` in dimension 1, a matrix with one column per node otherwise. Its
+interpolation is an object of a subtype of `AbstractInterpolation`: `Linear()`, or
+`PiecewiseConstant()`, which is continuous from the right, the value at a node holding
+until the next one. `time_grid(X)`, `values(X)` and `interpolation(X)` give back the
+grid, the values and the interpolation as stored.
+
+**Domain.** A trajectory of a solution is defined on ``[t_0, t_f]``, the initial and
+final times of the solution. Each trajectory has its own grid, which lies in
+``[t_0, t_f]`` but need not reach its ends: between ``t_0`` and the first node, and
+between the last node and ``t_f``, the value at the nearest node holds. A time outside
+``[t_0 - \delta, t_f + \delta]`` throws a `DomainError`, where
+``\delta = 8\,\varepsilon \max(|t_0|, |t_f|, 1)`` and ``\varepsilon`` is the machine
+epsilon of the type of the times, so that a grid that ends at ``t_f`` up to rounding is
+accepted.
+
+### Building a solution
+
+```julia
+sol = Solution(ocp;
+    state, control, variable,
+    costate, multipliers,
+    objective, status, message, successful,
+    iterations, constraints_violation,
+    costate_normalisation, infos)
+```
+
+1. **Arguments.** `state` is required; `control` and `variable` are required when the
+   model has a control or a variable, and not accepted otherwise. `costate` is optional.
+   A trajectory is given as an `AbstractTrajectory`, a function of ``t``, or a pair
+   `(grid, values)`, which makes a `SampledTrajectory`, interpolated with `Linear()` for
+   the state and the costate and with `PiecewiseConstant()` for the control and the
+   multipliers. `variable` is a number when its dimension is 1, a vector otherwise.
+2. **Times.** ``t_0`` and ``t_f`` are those of the model, read from `variable` when
+   they are free.
+3. **Multipliers.** `multipliers` is a `NamedTuple` keyed by kind, below; a kind of the
+   model left out has no multipliers.
+4. **Report of the producer.** `objective` (a number) and `successful` (a `Bool`) are
+   required; `status` (a `Symbol`, default `:unknown`), `message` (a `String`, default
+   `""`), `iterations` (an `Int` or `nothing`, the default), `constraints_violation` (a
+   number or `nothing`, the default) and `infos` (a `Dict{Symbol,Any}`, empty by
+   default) are optional.
+5. **Checks.** The constructor checks the dimensions and shapes of every value against
+   the model, that every grid is increasing and lies in ``[t_0, t_f]`` (up to
+   ``\delta``), the multipliers as below, and the sign of `costate_normalisation`. It
+   reports every problem at once, in an `InconsistentSolution`. A grid is never sorted
+   or extended in silence.
+
+### Multipliers
+
+The multipliers follow the conventions of the maximum principle in its maximisation
+form. In the normal case, ``p^0`` has the sign of the criterion: ``p^0 = -1`` for
+`:min` and ``p^0 = +1`` for `:max`; ``p^0 = 0`` in the abnormal case. Every inequality
+is written ``c \ge 0``, and its multiplier, non-negative, enters the Hamiltonian with a
+plus sign. A row ``c_l \le c \le c_u`` of a constraint block is read as the two
+inequalities ``c - c_l \ge 0`` and ``c_u - c \ge 0``, with the multipliers
+``\mu^- \ge 0`` and ``\mu^+ \ge 0``; a multiplier of an infinite bound is zero. A row
+with ``c_l = c_u`` is an equality, with one multiplier ``\lambda`` of any sign, which
+enters as ``+\lambda (c - c_l)``.
+
+With the path constraints ``c`` (inequality rows) and ``c_E`` (equality rows), the
+pseudo-Hamiltonian is
+
+```math
+H = p^0 f^0 + \,^tp f + \,^t\mu^- (c - c_l) + \,^t\mu^+ (c_u - c)
+  + \,^t\lambda (c_E - c_{E,l}),
+```
+
+where every function is taken at ``(t, x, u, v)`` and the boxes on the state and on the
+control add terms of the same form. Along a solution, ``H`` is maximised with respect to
+``u``, and ``p'(t) = -\partial H/\partial x``. With the boundary constraints ``b`` and
+``b_E`` and their multipliers ``\nu^-``, ``\nu^+`` and ``\lambda_b``, the endpoint
+function is
+
+```math
+G = p^0 g + \,^t\nu^- (b - b_l) + \,^t\nu^+ (b_u - b)
+  + \,^t\lambda_b (b_E - b_{E,l}),
+```
+
+where every function is taken at ``(x_0, x_f, v)`` and the boxes on the variable add
+terms of the same form, and
+
+```math
+p(t_f) = \frac{\partial G}{\partial x_f}, \qquad
+p(t_0) = -\frac{\partial G}{\partial x_0}\cdot
+```
+
+Hence maximising ``J`` with ``p^0 = +1`` and minimising ``-J`` with ``p^0 = -1`` give the
+same costate and the same multipliers. A producer that solves a discretised problem
+converts its multipliers to this convention; OCM does not check their signs, except in
+the checkers of `TestKit`.
+
+**Layout.** The multipliers of a constraint block are a `NamedTuple`
+`(lower, upper, equality)`, each with one row per row of the block: `lower` holds
+``\mu^-`` and `upper` holds ``\mu^+`` on the inequality rows, `equality` holds
+``\lambda`` on the equality rows, and every other entry is zero. Each is a trajectory
+for a kind of path shape (`:path`, `:state`, `:control`) and a vector for a kind of
+endpoint shape (`:boundary`, `:variable`); a block of one row has scalar values. A merged
+box row (several labels bounding one component) has one set of multipliers, shared by
+its labels. For a path constraint, the multiplier is a function of ``t`` in the sense of
+the continuous problem: a producer working on a grid divides its discrete multipliers by
+the step. For a constraint on the state only, whose multiplier is a measure, a producer
+gives its density on its grid; jumps are not represented in v0.2.
+
+The constructor checks, for each kind given, that the kind is in the model, the shapes
+and dimensions, and that the entries that must be zero are zero (on vectors and on the
+values of sampled trajectories).
+
+### Getters of a solution
+
+| Getter | Value |
+| :--- | :--- |
+| `model(sol)` | the model |
+| `state(sol)`, `control(sol)`, `costate(sol)` | the trajectories (`nothing` when absent), evaluated as `state(sol)(t)`, `state(sol)(ts)` or `state(sol)(out, ts)` |
+| `variable(sol)` | the value of ``v`` (`nothing` when absent) |
+| `initial_time(sol)`, `final_time(sol)` | ``t_0`` and ``t_f`` of the solution |
+| `time_grid(sol)` | the grid of the state when it is sampled, `nothing` otherwise |
+| `has_multipliers(sol, kind)` | whether the multipliers of `kind` were given |
+| `multipliers(sol, kind)` | the multipliers of the block of `kind`, `(lower, upper, equality)` |
+| `multiplier(sol, label)` | the same for the rows of one constraint, in the order of its declaration |
+| `costate_normalisation(sol)` | ``p^0`` |
+| `objective(sol)`, `iterations(sol)` | as reported |
+| `status(sol)`, `message(sol)`, `successful(sol)`, `infos(sol)` | as reported |
+| `constraints_violation(sol)` | as reported (`nothing` when not given) |
+| `constraints_violation(sol, label; grid)` | computed, below |
+| `constraints_violation(sol; grid)` | computed, the largest over all constraints |
+
+The getters of dimensions and names of the model (`state_dimension`, `state_name`,
+`state_components`, `time_name`, …) have methods on a solution. `multipliers` and
+`multiplier` throw a `PreconditionError` for a kind whose multipliers were not given.
+
+**Computed violation.** The violation of a row with bounds ``c_l`` and ``c_u`` at a value
+``c`` is ``\max(c_l - c, c - c_u, 0)``. `constraints_violation(sol, label; grid)` is the
+largest violation of the rows of the constraint: at the points of `grid` for a constraint
+of path shape (by default the grid of the state; a `PreconditionError` when there is no
+grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint shape.
+It is computed when called, from `constraint_function(ocp, label)`, and not stored.
+
+**Display.** `show(io, sol)` prints one line (the name of the type, the status and the
+objective), and `show(io, MIME"text/plain"(), sol)` the times, the dimensions, the
+objective, the report of the producer, and the kinds that have multipliers.
+
 ## Display
 
 `show(io, MIME"text/plain"(), pre)` and `show(io, MIME"text/plain"(), ocp)` print the
@@ -475,6 +653,7 @@ received and what was expected, empty when not given), and `NotImplemented` has
 | `PreconditionError` | a call comes at the wrong moment (a second call without `replace=true`, a requirement not declared, an unknown label, a getter of a fixed time asked for its index) |
 | `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
+| `InconsistentSolution` | `Solution` finds its arguments inconsistent with the model; it holds the vector `issues` of every problem found |
 | `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called |
 
 ## Public API
@@ -482,7 +661,8 @@ received and what was expected, empty when not given), and `NotImplemented` has
 `using OptimalControlModels` exports the user API: `@def`, `@update`, `@update!`, `PreModel`, the setters, `build`,
 `validate`, the editing operations, the getters, the traits and their predicates, and the
 exceptions, including `Model`, `AbstractModel`, `Issue`, `name`, `dimension`,
-`components` and `arguments`. A package built on OCM can re-export these names; where a
+`components` and `arguments`, and the solutions: `Solution`, `AbstractSolution` and
+their getters. A package built on OCM can re-export these names; where a
 name is also exported by another package loaded at the same time, qualify it
 (`OptimalControlModels.Model`).
 
@@ -503,6 +683,9 @@ core code never lists the members of a family.
 5. **Definitions**: `AbstractDefinition`, with `EmptyDefinition`,
    `ExpressionDefinition` and `StatementDefinition`; `current_definition`. The statements of a
    problem are read with `statements` (`StatementRecord`) and `has_complete_definition`.
+6. **Trajectories**: `AbstractTrajectory`, with `FunctionTrajectory`,
+   `ConstantTrajectory` and `SampledTrajectory`, and `AbstractInterpolation`, with
+   `Linear` and `PiecewiseConstant` ([Trajectories](#Trajectories)).
 
 ### Constraint-kind interface
 
@@ -520,6 +703,7 @@ core code never lists the members of a family.
 | `assemble(kind, decls, pre)` | at `build`, once no issue is found, merges the declarations of the kind into one immutable block | boxes, nonlinear |
 | `empty_block(kind)` | the block of dimension 0, returned by getters when the kind is absent | boxes, nonlinear |
 | `signature(kind)` | the callback shape (path, endpoint, or a new one); called by core for nonlinear kinds | required for a nonlinear kind |
+| `multiplier_shape(kind)` | the shape of the multipliers of the kind in a [solution](#Solutions): `PathShape()` (trajectories) or `EndpointShape()` (vectors) | `signature(kind)` for a nonlinear kind; the box kinds give theirs |
 | `declaration_kind(d)` | the kind of a declaration | its field `kind` |
 | `map_functions(w, d)` | the declaration with its callback `f` replaced by `w(f)`, used by `map_functions(w, ocp)`; a declaration type of an extension adds it (returning `copy(d)` when it holds no callback; the result shares no mutable state with `d`), the same holding for a new dynamics form or cost term | boxes (a copy), nonlinear; a `NotImplemented` otherwise |
 | `==`, `hash`, `copy` of a declaration | equality (fields compared with `isequal`: functions by identity), consistent hash, copy of the array fields | field by field, with the default constructor |
@@ -580,3 +764,11 @@ The design decisions that shape this page are the following.
    reopening and rebuilding a model gives the same labels.
 6. **D6.** Getters of an absent control or variable return `0`, `""` and `String[]`,
    rather than throwing, so that a consumer can read every model the same way.
+7. **D7.** A solution is in OCM; an initial guess is not, as it depends on the solver
+   that reads it.
+8. **D8.** The multipliers follow the maximisation form of the maximum principle, with
+   ``p^0`` of the sign of the criterion in the normal case, two non-negative multipliers
+   for an inequality row and one of any sign for an equality row
+   ([Multipliers](#Multipliers)).
+9. **D9.** A time outside the domain of a trajectory throws, up to a few units of
+   rounding at the ends, rather than extending the end values.
