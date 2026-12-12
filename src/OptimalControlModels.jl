@@ -27,6 +27,7 @@ include("Objective.jl")
 include("PreModels.jl")
 include("Constraints.jl")
 include("Models.jl")
+include("Solutions/Solutions.jl")
 include("Editing.jl")
 include("Syntax.jl")
 include("Resolution.jl")
@@ -47,6 +48,7 @@ using .Objective
 using .PreModels
 using .Constraints
 using .Models
+using .Solutions
 using .Editing
 using .Abstract
 using .Definitions:
@@ -68,7 +70,12 @@ using .Display:
 
 # User API
 export OCMException,
-    IncorrectArgument, PreconditionError, NotImplemented, InconsistentModel, ParsingError
+    IncorrectArgument,
+    PreconditionError,
+    NotImplemented,
+    InconsistentModel,
+    InconsistentSolution,
+    ParsingError
 export @def, @update, @update!
 export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
@@ -94,6 +101,8 @@ export remove_constraint!,
     update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
 export time_name, state, control, variable
 export time_grid
+export AbstractSolution, Solution, model, costate, costate_normalisation
+export iterations, status, message, successful, infos, constraints_violation
 export state_dimension, state_name, state_components
 export control_dimension, control_name, control_components
 export variable_dimension, variable_name, variable_components
@@ -139,7 +148,7 @@ export unsupported_members, check_supported
 
 # Developer API: public, not exported
 @compat public Quantum
-@compat public Basics, Arguments, Times, Trajectories
+@compat public Basics, Arguments, Times, Trajectories, Solutions
 @compat public AbstractTrajectory,
 FunctionTrajectory,
 ConstantTrajectory,

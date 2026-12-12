@@ -12,6 +12,7 @@ export OCMException,
     PreconditionError,
     NotImplemented,
     InconsistentModel,
+    InconsistentSolution,
     ParsingError,
     Issue
 export TimeDependence, Autonomous, NonAutonomous
@@ -157,6 +158,32 @@ end
 """
 $(TYPEDEF)
 
+`Solution` found its arguments inconsistent with the model; `issues` holds every problem
+found.
+
+$(TYPEDFIELDS)
+"""
+struct InconsistentSolution <: OCMException
+    "summary of what is wrong"
+    reason::String
+    "how to fix it"
+    suggestion::String
+    "where it was detected"
+    context::String
+    "every problem found"
+    issues::Vector{Issue}
+end
+function InconsistentSolution(issues::Vector{Issue}; context="Solution")
+    k = length(issues)
+    reason = k == 1 ? "1 inconsistency found" : "$k inconsistencies found"
+    return InconsistentSolution(
+        reason, "fix every issue listed below", string(context), issues
+    )
+end
+
+"""
+$(TYPEDEF)
+
 Statements of a block (`@def`, `@update`, `@update!`) are not understood; `issues` holds
 every problem found, each with its statement, its file and its line.
 
@@ -222,7 +249,9 @@ function Base.show(io::IO, ::MIME"text/plain", i::Issue)
     return nothing
 end
 
-function Base.showerror(io::IO, e::Union{InconsistentModel,ParsingError})
+function Base.showerror(
+    io::IO, e::Union{InconsistentModel,InconsistentSolution,ParsingError}
+)
     print(io, nameof(typeof(e)), ": ", e.reason)
     for (k, i) in enumerate(e.issues)
         print(io, "\n  ", k, ". ")
