@@ -245,7 +245,7 @@ function _variable(variable, q, issue)
 end
 
 # the initial and final times, read from the variable when free
-function _times(ocp, v, issue)
+function _times(ocp::AbstractModel, v, issue)
     needs_v = Models.has_free_initial_time(ocp) || Models.has_free_final_time(ocp)
     if needs_v && v === nothing
         return (0.0, 0.0)   # the missing variable is already reported
