@@ -7,6 +7,7 @@
         Basics,
         Arguments,
         Times,
+        OCM.Trajectories,
         OCM.Dynamics,
         OCM.Objective,
         OCM.PreModels,

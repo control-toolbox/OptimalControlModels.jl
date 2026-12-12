@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✨ New Features
+
+- **Trajectories** (`OptimalControlModels.Trajectories`, developer API, public): functions of the time with the values of one argument, for the solutions to come. `FunctionTrajectory`, `ConstantTrajectory` and `SampledTrajectory` (with `Linear` or `PiecewiseConstant` interpolation, `AbstractInterpolation`), all subtypes of `AbstractTrajectory{N}`; evaluated at a time (a number in dimension 1), on a vector of times (a vector in dimension 1, an `N × K` matrix otherwise) or in place; a `DomainError` outside their domain, up to a few units of rounding at its ends. Getters `time_grid` (exported), `interpolation`, `domain`, `with_domain`, and `values` of a sampled trajectory.
+
 ## [0.1.0] - 2026-12-10
 
 ### ✨ New Features

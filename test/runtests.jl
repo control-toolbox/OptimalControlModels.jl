@@ -24,6 +24,7 @@ reasons(pre) = [i.reason for i in validate(pre)]
     @testset "Basics" include("test_basics.jl")
     @testset "Arguments" include("test_arguments.jl")
     @testset "Times" include("test_times.jl")
+    @testset "Trajectories" include("test_trajectories.jl")
     @testset "Operators" include("test_operators.jl")
     @testset "Setters" include("test_setters.jl")
     @testset "Constraints" include("test_constraints.jl")
