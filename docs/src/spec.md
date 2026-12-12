@@ -534,7 +534,8 @@ sol = Solution(ocp;
    the model, that every grid is increasing and lies in ``[t_0, t_f]`` (up to
    ``\delta``), the multipliers as below, and the sign of `costate_normalisation`. It
    reports every problem at once, in an `InconsistentSolution`. A grid is never sorted
-   or extended in silence.
+   or extended in silence. Each trajectory is evaluated once, at ``t_0``, to check the
+   shape of its values (a function is not known before it is called).
 
 ### Multipliers
 
