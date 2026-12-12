@@ -246,6 +246,7 @@ end
 # a trajectory type whose domain cannot change
 struct Rigid <: OCM.Trajectories.AbstractTrajectory{2} end
 OCM.Trajectories.with_domain(::Rigid, d) = throw(IncorrectArgument("rigid"))
+OCM.Trajectories.domain(::Rigid) = (-Inf, Inf)
 
 @testset "a trajectory that refuses the domain is reported" begin
     e = try
@@ -377,4 +378,23 @@ end
     )
     D = OCM.Trajectories.with_domain(S, (0.0, 1.0))
     @test_throws DomainError D(2.0)
+end
+
+@testset "domains, bad times and zeros are checked as well with multipliers" begin
+    # free final time before t0, with a path kind whose parts are left out: reported
+    @test_throws InconsistentSolution ck(;
+        variable=-1.0, multipliers=(path=(upper=t -> 1.0,),)
+    )
+    # a trajectory on a domain that does not contain [t0, tf]
+    @test_throws InconsistentSolution ck(;
+        state=FunctionTrajectory(t -> [0.0, 0.0], 2; domain=(0.0, 0.5))
+    )
+    # zero at t0 but not later, where it must be zero (infinite lower bound)
+    @test_throws InconsistentSolution ck(; multipliers=(path=(lower=t -> t,),))
+    # the kinds of the quantum models say their shape
+    QC = OCM.Quantum.QuantumConstraints
+    @test OCM.Constraints.multiplier_shape(QC.InputConstraint()) isa
+        OCM.Constraints.PathShape
+    @test OCM.Constraints.multiplier_shape(QC.StaticConstraint()) isa
+        OCM.Constraints.EndpointShape
 end

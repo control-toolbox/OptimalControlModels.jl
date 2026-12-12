@@ -533,7 +533,8 @@ sol = Solution(ocp;
    default) are optional.
 5. **Checks.** The constructor checks the dimensions and shapes of every value against
    the model, that every grid is increasing and lies in ``[t_0, t_f]`` (up to
-   ``\delta``), the multipliers as below, and the sign of `costate_normalisation`. It
+   ``\delta``), that a trajectory given with its own domain is defined on
+   ``[t_0, t_f]``, the multipliers as below, and the sign of `costate_normalisation`. It
    reports every problem at once, in an `InconsistentSolution`. A grid is never sorted
    or extended in silence. Each trajectory is evaluated once, at ``t_0``, to check the
    shape of its values (a function is not known before it is called).
@@ -602,7 +603,8 @@ number (one row) or a vector.
 
 The constructor checks, for each kind given, that the kind is in the model, the fields,
 the shapes and dimensions, and that the entries that must be zero are zero (on vectors,
-on the values of sampled trajectories, and at ``t_0`` for other trajectories).
+on the values of sampled trajectories, and at ``t_0``, ``(t_0 + t_f)/2`` and ``t_f``
+for other trajectories, which is not a proof).
 `multiplier(sol, label)` gives the rows of the constraint as a `SelectedTrajectory` of
 the trajectories of its block, or as a part of its vectors.
 

@@ -25,6 +25,7 @@ using ..Trajectories:
     Linear,
     PiecewiseConstant,
     with_domain,
+    domain,
     time_grid
 using ..Objective: Objective, criterion
 using ..Constraints:
@@ -302,6 +303,18 @@ function _trajectory(x, n, times, interp, what, issue)
     )
     t0, tf = times
     t0 < tf || return X
+    # a domain given with the trajectory must contain [t0, tf]; a sampled trajectory is
+    # checked through its grid
+    if !(X isa SampledTrajectory)
+        a, b = domain(X)
+        (Trajectories._inside(t0, a, b) && Trajectories._inside(tf, a, b)) || (
+            issue(
+                "the $what is defined on [$a, $b], which does not contain [t0, tf] = [$t0, $tf]";
+                suggestion="give it on a domain that contains [t0, tf]",
+            );
+            return nothing
+        )
+    end
     Y = try
         with_domain(X, times)
     catch e
@@ -421,6 +434,13 @@ function _kind_multipliers(ocp, kind, given, times, issue)
         )
         return nothing
     end
+    if !(shape isa PathShape || shape isa EndpointShape)
+        issue(
+            "the multipliers of the kind :$kind have the shape $(typeof(shape))";
+            suggestion="multiplier_shape gives PathShape() or EndpointShape()",
+        )
+        return nothing
+    end
     path = shape isa PathShape
     ok = true
     parts = map(_PARTS) do p
@@ -459,7 +479,9 @@ function _zero_hint(p)
 end
 
 function _zero_trajectory(r, (t0, tf))
-    return ConstantTrajectory(r == 1 ? 0.0 : zeros(r); domain=(t0, tf))
+    z = r == 1 ? 0.0 : zeros(r)
+    t0 < tf || return ConstantTrajectory(z)   # the times are already reported
+    return ConstantTrajectory(z; domain=(t0, tf))
 end
 
 function _endpoint_value(x, r, what, issue)
@@ -490,7 +512,7 @@ end
 function _zero_where(X::AbstractTrajectory, mask, times)
     t0, tf = times
     t0 < tf || return true
-    return _zero_where(X(t0), mask, times)
+    return all(t -> _zero_where(X(t), mask, times), (t0, (t0 + tf) / 2, tf))
 end
 
 # ---------------------------------------------------------------------------------------
