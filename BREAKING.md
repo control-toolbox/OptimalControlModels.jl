@@ -4,7 +4,7 @@ This file lists the breaking changes of OptimalControlModels, with the code to c
 
 ## Non-breaking note (Unreleased)
 
-- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed. No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed. No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; its dynamics, costs and constraints are then called with values of this size by `computed_violation` and `TestKit.check_solution` (a domain whose callbacks take `vec(X)` does not add it, and its solutions hold `vec(X)`); one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`.
 
 ## Non-breaking note (0.1.0)
 

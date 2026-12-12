@@ -726,12 +726,13 @@ function _trajectory_text(X)
            lowercase(string(nameof(typeof(Trajectories.interpolation(X)))))
 end
 
-function Base.show(io::IO, ::MIME"text/plain", sol::Solution)
+function Base.show(io::IO, ::MIME"text/plain", sol::AbstractSolution)
     ocp = model(sol)
     line(label, text) = print(io, "\n  ", rpad(label, max(11, length(label) + 1)), text)
     print(
         io,
-        "Solution (status :",
+        nameof(typeof(sol)),
+        " (status :",
         status(sol),
         successful(sol) ? ", successful)" : ", not successful)",
     )

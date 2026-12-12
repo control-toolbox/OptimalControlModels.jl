@@ -43,7 +43,7 @@ It implements the methods of the [kind interface](spec.md#Constraint-kind-interf
    here (vectors, as for the boundary constraints), since its callbacks have a shape of
    their own. Without it, a solution that gives these multipliers is reported as
    inconsistent; the violation of the kind is not computed by
-   `constraints_violation(sol; grid)`, which leaves it out.
+   `computed_violation(sol; grid)`, which leaves it out.
 
 `requires`, `kind_issues` and `show_math` have defaults (no requirement, no issue, the
 name of the block type); a required method that is missing is reported by a
@@ -137,14 +137,14 @@ can test its own on these problems.
 ## Adding a trajectory type
 
 A solution holds its trajectories as subtypes of
-`OptimalControlModels.Trajectories.AbstractTrajectory{N}`, where `N` is the dimension of
-the values (a number when `N = 1`), or their size when they are arrays, as
-`AbstractTrajectory{(4, 2)}` for matrices. A producer whose trajectories have their own
+`OptimalControlModels.Trajectories.AbstractTrajectory{N}`, where `N` is the size of the
+values, always a tuple: `AbstractTrajectory{()}` for numbers, `AbstractTrajectory{(2,)}` for
+vectors of length 2, `AbstractTrajectory{(4, 2)}` for matrices. A producer whose trajectories have their own
 representation (a polynomial on each interval of a mesh, for instance) gives them as
 they are, with a type of its own and these methods:
 
 1. `Trajectories.value_at(X, t)`, the value at a time `t` of the domain (the domain is
-   checked before, with its tolerance), and optionally, for vector values,
+   checked before, with its tolerance), and optionally, for values that are arrays,
    `Trajectories.value_at!(out, X, t)`, in place without allocation (by default, from
    `value_at`);
 2. `Trajectories.domain(X)`, the interval `(a, b)` where it is defined (by default the
@@ -153,9 +153,12 @@ they are, with a type of its own and these methods:
    reason is reported, for a domain that its data do not cover (another exception is
    reported with its message);
 3. optionally `Trajectories.time_grid(X)`, its grid (by default `nothing`), used as the
-   default grid of `constraints_violation` and of `TestKit.check_solution`.
+   default grid of `computed_violation` and of `TestKit.check_solution`.
 
-The evaluations `X(t)`, `X(ts)` and `X(out, ts)` are generic.
+The evaluations `X(t)`, `X(ts)` and `X(out, ts)` are generic. A method that is missing is
+reported by a `NotImplemented` that names it. This is also the way to have another
+interpolation than those of `SampledTrajectory`, which takes `Linear()` and
+`PiecewiseConstant()` only.
 
 ## Adding a cost term
 
@@ -262,7 +265,12 @@ The pieces of a domain, with Quantum as the worked example:
 5. **The test kit**: `TestKit.sample_arguments`, `TestKit.check_dynamics!` and the test
    problems of the domain (`src/Quantum/QuantumTestKit.jl`).
 6. **The solutions**: `Basics.value_size`, the size of a value of the state, when it is not
-   a vector of length `dimension` (`src/Quantum/Schrodinger.jl`); for callbacks of a new
+   a vector of length `dimension` (`src/Quantum/Schrodinger.jl`). It sets what the
+   callbacks receive from a solution: the violation of the constraints and
+   `TestKit.check_solution` call the dynamics, the costs and the constraints with the value
+   of the trajectory, of this size. A domain whose callbacks take `vec(X)`, as the minimal
+   domain below, does not add the method, and its solutions hold `vec(X)`; a domain that
+   adds it writes callbacks that take the array. For callbacks of a new
    shape, `Solutions.arguments_along` (called at each time) or `Solutions.arguments_at_ends`
    (called once), from which the violation of the constraints is computed and the solution
    checked (`src/Quantum/QuantumSolutions.jl`); `TestKit.known_initial_state` when the
