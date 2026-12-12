@@ -601,8 +601,7 @@ values of sampled trajectories).
 | Getter | Value |
 | :--- | :--- |
 | `model(sol)` | the model |
-| `state(sol)`, `control(sol)`, `costate(sol)` | the trajectories (`nothing` when absent) |
-| `state(sol, t)`, `control(sol, t)`, `costate(sol, t)` | their values at a time, or on a vector of times |
+| `state(sol)`, `control(sol)`, `costate(sol)` | the trajectories (`nothing` when absent), evaluated as `state(sol)(t)`, `state(sol)(ts)` or `state(sol)(out, ts)` |
 | `variable(sol)` | the value of ``v`` (`nothing` when absent) |
 | `initial_time(sol)`, `final_time(sol)` | ``t_0`` and ``t_f`` of the solution |
 | `time_grid(sol)` | the grid of the state when it is sampled, `nothing` otherwise |
