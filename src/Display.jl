@@ -15,6 +15,8 @@ using ..Constraints
 using ..Models
 using ..Definitions
 using ..Definitions: formulas
+using ..Solutions
+using ..Trajectories: Trajectories, SampledTrajectory, time_grid
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
 @compat public DisplayNames,
@@ -710,6 +712,63 @@ Base.show(io::IO, ::MIME"text/plain", c::_ConstraintFunction) = show(io, c)
 
 function Base.show(io::IO, pre::PreModel)
     print(io, "PreModel(", count_text(length(pre.constraints), "constraint"), ")")
+    return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# Solutions
+# ---------------------------------------------------------------------------------------
+
+_space(n) = n == 1 ? "R" : "R" * superscript(n)
+
+function _trajectory_text(X)
+    X isa SampledTrajectory || return "a function of the time"
+    g = time_grid(X)
+    return "sampled on $(length(g)) points, " *
+           lowercase(string(nameof(typeof(Trajectories.interpolation(X)))))
+end
+
+function Base.show(io::IO, ::MIME"text/plain", sol::Solution)
+    ocp = model(sol)
+    line(label, text) = print(io, "\n  ", rpad(label, 13), text)
+    print(
+        io,
+        "Solution (status :",
+        status(sol),
+        successful(sol) ? ", successful)" : ", not successful)",
+    )
+    t = time_name(sol)
+    line("time", "$t ∈ [$(initial_time(sol)), $(final_time(sol))]")
+    line(
+        "state",
+        "$(state_name(sol))($t) ∈ $(_space(state_dimension(sol))), " *
+        _trajectory_text(state(sol)),
+    )
+    control(sol) === nothing || line(
+        "control",
+        "$(control_name(sol))($t) ∈ $(_space(control_dimension(sol))), " *
+        _trajectory_text(control(sol)),
+    )
+    variable(sol) === nothing ||
+        line("variable", "$(variable_name(sol)) = $(variable(sol))")
+    line("objective", "$(objective(sol)) ($(criterion(sol)))")
+    p = costate(sol)
+    line(
+        "costate",
+        if p === nothing
+            "not given"
+        else
+            _trajectory_text(p) * ", p⁰ = $(costate_normalisation(sol))"
+        end,
+    )
+    kinds = [k for k in constraint_kinds(ocp) if has_multipliers(sol, k)]
+    isempty(constraint_kinds(ocp)) || line(
+        "multipliers", isempty(kinds) ? "not given" : join((":$k" for k in kinds), ", ")
+    )
+    iterations(sol) === nothing || line("iterations", string(iterations(sol)))
+    v = constraints_violation(sol)
+    v === nothing || line("violation", "$v (reported)")
+    isempty(message(sol)) || line("message", repr(message(sol)))
     return nothing
 end
 
