@@ -10,6 +10,7 @@ using ..Basics: Basics, IncorrectArgument
 
 export AbstractInterpolation, Linear, PiecewiseConstant
 export AbstractTrajectory, FunctionTrajectory, ConstantTrajectory, SampledTrajectory
+export SelectedTrajectory
 export time_grid, interpolation, domain, with_domain
 
 # ---------------------------------------------------------------------------------------
@@ -241,6 +242,41 @@ function SampledTrajectory(
     return SampledTrajectory{N,I,T,typeof(vals)}(g, vals, interpolation, (a, b))
 end
 
+"""
+$(TYPEDEF)
+
+The components `rows` of a trajectory with vector values: a number when there is one
+row. It shares the domain of its parent.
+
+$(TYPEDFIELDS)
+"""
+struct SelectedTrajectory{N,X<:AbstractTrajectory} <: AbstractTrajectory{N}
+    "the trajectory"
+    parent::X
+    "the components selected"
+    rows::Vector{Int}
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The components `rows` of the trajectory `X`, of dimension at least 2.
+"""
+function SelectedTrajectory(
+    X::AbstractTrajectory{M}, rows::AbstractVector{<:Integer}
+) where {M}
+    r = collect(Int, rows)
+    (M ≥ 2 && !isempty(r) && all(i -> 1 ≤ i ≤ M, r)) || throw(
+        IncorrectArgument(
+            "the rows are not components of the trajectory";
+            got=string(r),
+            expected="indices in 1:$M, for a trajectory of dimension at least 2",
+            context="SelectedTrajectory",
+        ),
+    )
+    return SelectedTrajectory{length(r),typeof(X)}(X, r)
+end
+
 # ---------------------------------------------------------------------------------------
 # Getters
 
@@ -251,6 +287,7 @@ The domain `(a, b)` of a trajectory: it throws a `DomainError` at a time outside
 `[a - δ, b + δ]`, where `δ = 8 eps(max(|a|, |b|, 1))` for finite ends.
 """
 domain(X::AbstractTrajectory) = X.domain
+domain(X::SelectedTrajectory) = domain(X.parent)
 
 """
 $(TYPEDSIGNATURES)
@@ -265,6 +302,9 @@ end
 function with_domain(X::ConstantTrajectory{N}, d::Tuple{Real,Real}) where {N}
     a, b = _check_domain(d, "with_domain")
     return ConstantTrajectory{N,typeof(X.value),typeof(a)}(X.value, (a, b))
+end
+function with_domain(X::SelectedTrajectory, d::Tuple{Real,Real})
+    return SelectedTrajectory(with_domain(X.parent, d), X.rows)
 end
 function with_domain(X::SampledTrajectory, d::Tuple{Real,Real})
     return SampledTrajectory(X.grid, X.values; interpolation=X.interpolation, domain=d)
@@ -308,6 +348,9 @@ function value_at(X::SampledTrajectory{N}, t) where {N}
     value_at!(out, X, t)
     return out
 end
+
+value_at(X::SelectedTrajectory{1}, t) = value_at(X.parent, t)[X.rows[1]]
+value_at(X::SelectedTrajectory, t) = value_at(X.parent, t)[X.rows]
 
 # the value at a time t of the domain, written into out (vector values)
 value_at!(out, X::AbstractTrajectory, t) = (out.=value_at(X, t); out)

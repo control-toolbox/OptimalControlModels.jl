@@ -487,6 +487,7 @@ The trajectories of v0.2 are the following.
 | `FunctionTrajectory` | a function of ``t`` | the value of the function |
 | `ConstantTrajectory` | a value | the value |
 | `SampledTrajectory` | a grid ``s_1 < \dots < s_N`` and the values at its nodes | interpolated (below) |
+| `SelectedTrajectory` | a trajectory with vector values and some of its components | those components (a number for one) |
 
 The values of a sampled trajectory are given as the batched values above: a vector of
 length ``N`` in dimension 1, a matrix with one column per node otherwise. Its
@@ -593,9 +594,17 @@ the continuous problem: a producer working on a grid divides its discrete multip
 the step. For a constraint on the state only, whose multiplier is a measure, a producer
 gives its density on its grid; jumps are not represented in v0.2.
 
-The constructor checks, for each kind given, that the kind is in the model, the shapes
-and dimensions, and that the entries that must be zero are zero (on vectors and on the
-values of sampled trajectories).
+**Input.** The multipliers of a kind are given as a `NamedTuple` with any of the fields
+`lower`, `upper` and `equality`, each with one row per row of the block; a field left out
+is zero. For a kind of path shape, each is given as a trajectory is (a pair
+`(grid, values)` is interpolated piecewise constant); for a kind of endpoint shape, as a
+number (one row) or a vector.
+
+The constructor checks, for each kind given, that the kind is in the model, the fields,
+the shapes and dimensions, and that the entries that must be zero are zero (on vectors,
+on the values of sampled trajectories, and at ``t_0`` for other trajectories).
+`multiplier(sol, label)` gives the rows of the constraint as a `SelectedTrajectory` of
+the trajectories of its block, or as a part of its vectors.
 
 ### Getters of a solution
 
