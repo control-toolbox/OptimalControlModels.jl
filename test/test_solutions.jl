@@ -885,3 +885,95 @@ end
     X = Affine([0.0, 0.0], [1.0, -1.0], (0.0, 1.0))
     @test OCM.Solutions._select(X, [2])(0.5) == -0.5 && OCM.Solutions._select(X, 1:2) === X
 end
+
+@testset "the checker: sampled solutions, at the ends of the grid" begin
+    s = TK.exact_solution(:double_integrator_energy)
+    g = range(0, 1; length=101)
+    sampled = changed(s; state=(g, state(s)(g)), costate=(g, costate(s)(g)))
+    @test isempty(fails(sampled; tol=1e-3))
+    @test has(fails(sampled; tol=1e-5), "the dynamics")     # the interpolation
+    # functions are checked at the ends, and only the ends is not enough for samples
+    @test has(
+        fails(changed(s; control=t -> t == 1 ? 0.0 : control(s)(t)); grid=g), "t = 1.0"
+    )
+    rs = fails(sampled; grid=[0.0, 1.0])
+    @test has(rs, "the dynamics is not checked") && has(rs, "the costate equation is not")
+    # no variable in the problem: not named
+    rs = fails(changed(s; multipliers=(;)); grid=g)
+    @test length(rs) == 1 && !has(rs, "variable")
+end
+
+@testset "the checker: at the edge of the domain of a function" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        ẋ(t) == 2sqrt(x(t)) + u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    root(x) = Solution(
+        ocp;
+        state=x,
+        control=t -> 0.0,
+        costate=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    s = root(t -> t^2)
+    @test isempty(fails(s; grid=range(0, 1; length=11)))
+    @test isempty(fails(s; grid=[0, 1e-3, 1e-2, 1]))        # steps smaller than x
+    @test has(fails(s; grid=[0.0]), "the costate equation is not checked")
+    @test has(fails(root(t -> 0.0); grid=[0.5]), "equation is not checked at t = 0.5")
+end
+
+@testset "the checker: a small free final time" begin
+    for T in (1.0, 1e-2, 1e-6, 1e-9)
+        k = T^2
+        ocp = @def begin
+            tf ∈ R, variable
+            t ∈ [0, tf], time
+            x ∈ R, state
+            u ∈ R, control
+            x(0) == 0
+            ẋ(t) == u(t)
+            tf + $k / tf + ∫(0.5u(t)^2) → min
+        end
+        stopped(tf) = Solution(
+            ocp;
+            state=t -> 0.0,
+            control=t -> 0.0,
+            variable=tf,
+            costate=t -> 0.0,
+            objective=tf + k / tf,
+            successful=true,
+            multipliers=(boundary=(;),),
+        )
+        @test isempty(fails(stopped(T); grid=range(0, T; length=5)))
+        @test has(
+            fails(stopped(2T); grid=range(0, 2T; length=5)), "condition on the variable"
+        )
+    end
+    # a cost that is not defined at negative times: no exception
+    ocp = @def begin
+        tf ∈ R, variable
+        t ∈ [0, tf], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0
+        ẋ(t) == u(t)
+        sqrt(tf) + ∫(0.5u(t)^2) → min
+    end
+    s = Solution(
+        ocp;
+        state=t -> 0.0,
+        control=t -> 0.0,
+        variable=1e-6,
+        costate=t -> 0.0,
+        objective=1e-3,
+        successful=true,
+        multipliers=(boundary=(;),),
+    )
+    @test has(fails(s; grid=range(0, 1e-6; length=5)), "condition on the variable fails")
+end

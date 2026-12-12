@@ -904,19 +904,45 @@ _shifted(x::Number, i, e) = x + e
 _shifted(x, i, e) = (y=copy(x); y[i] += e; y)
 
 # The gradient at x of the real function sum(F(x)), F giving the vector of its terms, by
-# central differences; in a complex argument, ∂/∂Re x + i ∂/∂Im x.
-function _gradient(F, x)
+# central differences; in a complex argument, ∂/∂Re x + i ∂/∂Im x. The steps follow the
+# scale of a component, `scales[i]` (1 by default) or |x[i]|: the largest first, then the
+# smallest, until halving the step does not change the result.
+# `nothing` when x is at the edge of the domain of F (a `DomainError` for every step).
+function _gradient(F, x; scales=nothing)
     x = x isa Number ? float(x) : float.(x)
     E = _eltype(x)
     value = zeros(E, length(x))
     size, noise = 0.0, 0.0
     total = sum(abs, F(x); init=0.0)
     for i in eachindex(value), direction in (E <: Complex ? (1, im) : (1,))
-        h = cbrt(eps(Float64)) * max(1.0, abs(x[i]))
-        d = (F(_shifted(x, i, h * direction)) .- F(_shifted(x, i, -h * direction))) ./ 2h
-        value[i] += direction * sum(d; init=0.0)
-        size = max(size, _maxabs(d))
-        noise = max(noise, _ROUNDING * total / h)
+        function difference(h)
+            a, b = x[i] + h * direction, x[i] - h * direction
+            return (F(_shifted(x, i, h * direction)) .- F(_shifted(x, i, -h * direction))) ./
+                   abs(a - b)
+        end
+        a = Float64(abs(x[i]))
+        scale = scales === nothing ? 1.0 : scales[i]
+        best = nothing
+        for ℓ in sort!(unique!(filter!(>(0), [a, scale])); rev=true)
+            h = cbrt(eps(Float64)) * ℓ
+            x[i] + h * direction == x[i] && continue
+            d, half = try
+                difference(h), difference(h / 2)
+            catch e
+                e isa DomainError || rethrow()
+                continue
+            end
+            δ, n = _maxabs(d .- half), _ROUNDING * total / h
+            δ = isnan(δ) ? Inf : δ
+            if best === nothing || δ + n < best.δ + best.n
+                best = (; d, δ, n)
+            end
+            δ ≤ n + 1e-7 * (1 + _maxabs(d)) && break
+        end
+        best === nothing && return nothing
+        value[i] += direction * sum(best.d; init=0.0)
+        size = max(size, _maxabs(best.d))
+        noise = max(noise, best.n)
     end
     return (; value, size, noise)
 end
@@ -1044,7 +1070,10 @@ reported as not checked; for a kind whose multipliers are zero, give `(kind = (;
 a constraint is there.
 
 The step of the differences in time is a small part of ``t_f - t_0`` (about 3e-5), and the
-differences are one-sided near the ends. A point of the grid at a jump of the control, or
+differences are one-sided near the ends. At ``t_0`` and ``t_f``, conditions 1 and 2 are left
+out for sampled values, whose slope there is that of the middle of a segment, and so is a
+condition whose differences leave the domain of a function (a `DomainError`, as for
+``\\sqrt{x}`` at 0); elsewhere, the latter is reported as not checked. A point of the grid at a jump of the control, or
 closer to it than two steps, fails: choose a grid that avoids it.
 
 Usable by any producer, to test its solutions on the problems of `exact_solutions`.
@@ -1131,7 +1160,10 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         )
         if !has_multipliers(sol, kind)
             P === nothing && continue
-            lost = _conditions_of(k, along)
+            lost = filter(_conditions_of(k, along)) do c
+                return (c !== :variable || v !== nothing) &&
+                       (c !== :control || U !== nothing)
+            end
             union!(unknown, lost)
             kind in reported && continue
             push!(reported, kind)
@@ -1204,6 +1236,19 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
 
     # conditions along the solution
     h, tmax = _time_step(t0, tf), max(abs(t0), abs(tf))
+    # the conditions that a point does not allow to check, with the points other than t0 and tf
+    checked, skipped = Set{String}(), Dict{String,Vector{String}}()
+    function skip(what, t)
+        ts = get!(skipped, what, String[])
+        t0 < t < tf && push!(ts, "t = $t")
+        return nothing
+    end
+    function check(what, err, t)
+        push!(checked, what)
+        return note(what, err, "t = $t")
+    end
+    # near an end, the slope of sampled values is that of the middle of the last segment
+    sampled(Y) = time_grid(Y) !== nothing
     differences = 0
     # on a long horizon, derivatives in time are small: their unit is 1 / (tf - t0)
     unit = min(1.0, 1 / Float64(tf - t0))
@@ -1218,26 +1263,50 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         near = extrema(first(stencil)) .* h .+ s
         any(τ -> near[1] - h ≤ τ ≤ near[2] + h, interior) && continue # the costate may jump
         differences += 1
-        dx, noise = _time_derivative(X, s, stencil, h, tmax)
-        fx = _vec(f(t, x, u, v))
-        note("the dynamics", _relative(dx - fx, noise, _maxabs(fx), unit), "t = $t")
+        one_sided = first(stencil)[1] == 0
+        if one_sided && sampled(state(sol))
+            skip("the dynamics", s)
+        else
+            dx, noise = _time_derivative(X, s, stencil, h, tmax)
+            fx = _vec(f(t, x, u, v))
+            check("the dynamics", _relative(dx - fx, noise, _maxabs(fx), unit), t)
+        end
         P === nothing && continue
         p = P(t)
         if :costate ∉ unknown
-            dp, noise = _time_derivative(P, s, stencil, h, tmax)
-            Hx = _gradient(y -> H(t, y, u, v, p, mvs), x)
-            note(
-                "the costate equation",
-                _relative(dp + Hx.value, noise + Hx.noise, Hx.size, unit),
-                "t = $t",
-            )
+            what = "the costate equation"
+            Hx = if one_sided && sampled(costate(sol))
+                nothing
+            else
+                _gradient(y -> H(t, y, u, v, p, mvs), x)
+            end
+            if Hx === nothing
+                skip(what, s)
+            else
+                dp, noise = _time_derivative(P, s, stencil, h, tmax)
+                check(what, _relative(dp + Hx.value, noise + Hx.noise, Hx.size, unit), t)
+            end
         end
         if U !== nothing && :control ∉ unknown
+            what = "the stationarity in the control"
             Hu = _gradient(w -> H(t, x, w, v, p, mvs), u)
-            note(
-                "the stationarity in the control",
-                _relative(Hu.value, Hu.noise, Hu.size),
-                "t = $t",
+            if Hu === nothing
+                skip(what, s)
+            else
+                check(what, _relative(Hu.value, Hu.noise, Hu.size), t)
+            end
+        end
+    end
+    for (what, ts) in sort!(collect(skipped); by=first)
+        if !isempty(ts)
+            report(
+                "$what is not checked at $(first(ts)): no differences there";
+                suggestion="the state or the control is at the edge of the domain of a function",
+            )
+        elseif what ∉ checked
+            report(
+                "$what is not checked: it cannot be at t0 nor at tf";
+                suggestion="give a grid with points between them",
             )
         end
     end
@@ -1249,6 +1318,10 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     )
 
     # endpoint conditions
+    edge(what) = report(
+        "$what is not checked: no differences there";
+        suggestion="the solution is at the edge of the domain of a function",
+    )
     E = known_initial_state(ocp)
     E === nothing || note("the initial state", _maxabs(_vec(x0) - _vec(E)), "t0")
     for e in ends
@@ -1256,30 +1329,47 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     end
     if P !== nothing && :ends ∉ unknown
         Gf = _gradient(b -> G(x0, b, v), xf)
-        note(
-            "the transversality at tf",
-            _relative(_vec(P(tf)) - Gf.value, Gf.noise, Gf.size),
-            "tf",
-        )
+        if Gf === nothing
+            edge("the transversality at tf")
+        else
+            note(
+                "the transversality at tf",
+                _relative(_vec(P(tf)) - Gf.value, Gf.noise, Gf.size),
+                "tf",
+            )
+        end
         # no condition when the initial value is a datum
         if E === nothing
             G0 = _gradient(a -> G(a, xf, v), x0)
-            note(
-                "the transversality at t0",
-                _relative(_vec(P(t0)) + G0.value, G0.noise, G0.size),
-                "t0",
-            )
+            if G0 === nothing
+                edge("the transversality at t0")
+            else
+                note(
+                    "the transversality at t0",
+                    _relative(_vec(P(t0)) + G0.value, G0.noise, G0.size),
+                    "t0",
+                )
+            end
         end
     end
 
     # the condition on each component of the variable
     if P !== nothing && v !== nothing && :variable ∉ unknown
-        Gv = _gradient(w -> G(x0, xf, w), v)
+        T = Float64(tf - t0)
+        # a free time has the scale of the horizon
+        scales = ones(length(v))
+        has_free_initial_time(ocp) && (scales[initial_time_index(ocp)] = T)
+        has_free_final_time(ocp) && (scales[final_time_index(ocp)] = T)
+        Gv = _gradient(w -> G(x0, xf, w), v; scales)
+        Gv === nothing && edge("the condition on the variable")
+        Gv = something(Gv, (value=zeros(length(v)), size=0.0, noise=Inf))
         H_at(t, w) = H(t, X(t), u_at(t), w, P(t), path_multipliers(t))
-        Hv(t) = _gradient(w -> H_at(t, w), v)
+        function Hv(t)      # NaN where there is no difference, then "not checked"
+            G_t = _gradient(w -> H_at(t, w), v; scales)
+            return something(G_t, (value=fill(NaN, length(v)), size=0.0, noise=0.0))
+        end
         nodes = sort!(unique!(Float64[t0; clamp.(g, t0, tf); tf; interior]))
         filter!(t -> t0 ≤ t ≤ tf, nodes)
-        T = Float64(tf - t0)
         samples_v = [Hv(t) for t in [nodes; (nodes[1:(end - 1)] .+ nodes[2:end]) ./ 2]]
         noise_v = T * maximum(s.noise for s in samples_v)
         size_v = T * maximum(s.size for s in samples_v)
@@ -1308,7 +1398,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
                 size_k = max(size_k, _maxabs(Ht))
                 noise_k += _ROUNDING * sum(abs, Ht)
             end
-            if err > tol * (1 + size_k)
+            if !(err ≤ tol * (1 + size_k))      # or NaN
                 report(
                     "the condition on $name_k is not checked: the integral of ∂H/∂$name_k " *
                     "is known up to $err";

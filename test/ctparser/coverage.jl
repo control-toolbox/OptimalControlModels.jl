@@ -335,9 +335,8 @@ end
         x₁₂(1) → min
     end
     @test mayer(many(13))(zeros(13), collect(1.0:13), nothing) == 12
-    # below, `x₁₂` is a name of the user, which is not defined
-    few = @test_logs (:warn, r"`x₁₂` is not a name of the problem") many(3)
-    @test thrown(() -> mayer(few)(zeros(3), zeros(3), nothing)) isa UndefVarError
+    # below, `x₁₂` is a name of the user, which is not defined: the cost reads no other name
+    @test_throws "contains no name of the problem, and `x₁₂` is not defined" many(3)
     # 401: the sides are exchanged when only one depends on the problem
     @test constraint_bounds(problem(:((1 ≤ q(t), c))), :c) == ([1], [Inf])
 end
