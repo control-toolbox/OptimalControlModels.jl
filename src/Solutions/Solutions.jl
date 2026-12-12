@@ -35,7 +35,9 @@ using ..Constraints:
     block_kind,
     kind_symbol,
     lower_bounds,
-    upper_bounds
+    upper_bounds,
+    rows,
+    declaration_kind
 using ..Models: Models, AbstractModel
 
 export AbstractSolution, Solution
@@ -307,7 +309,7 @@ function _trajectory(x, n, times, interp, what, issue)
     # checked through its grid
     if !(X isa SampledTrajectory)
         a, b = domain(X)
-        (Trajectories._inside(t0, a, b) && Trajectories._inside(tf, a, b)) || (
+        (_covers(X, t0) && _covers(X, tf)) || (
             issue(
                 "the $what is defined on [$a, $b], which does not contain [t0, tf] = [$t0, $tf]";
                 suggestion="give it on a domain that contains [t0, tf]",
@@ -378,6 +380,17 @@ end
 function _make_trajectory(f, n, interp)
     (f isa Function || !isempty(methods(f))) || return nothing
     return FunctionTrajectory(f, n)
+end
+
+# whether the time t is in the domain of X, up to the tolerance of the trajectories: a
+# DomainError of the evaluation says no; another error is reported by the shape check
+function _covers(X, t)
+    try
+        X(t)
+    catch e
+        e isa DomainError && return false
+    end
+    return true
 end
 
 # ---------------------------------------------------------------------------------------
@@ -593,8 +606,10 @@ The multipliers of the rows of the constraint `label`, in the order of its decla
 `multipliers` gives them for its block.
 """
 function multiplier(sol::Solution, label::Symbol)
-    b, r = Models._block_rows(sol.model, label, "multiplier")
-    M = multipliers(sol, kind_symbol(block_kind(b)))
+    ocp = sol.model
+    kind = kind_symbol(declaration_kind(Models.constraint(ocp, label)))
+    r = rows(Models.constraint_block(ocp, kind), label)
+    M = multipliers(sol, kind)
     return map(p -> _select(p, r), M)
 end
 
