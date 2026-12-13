@@ -34,7 +34,7 @@ Arguments.is_time_dependent(::Disturbance) = true
 
 end # module
 
-using .ExtensionArguments: ParameterArgument, Disturbance
+using .ExtensionArguments: ParameterArgument, ValueParameter, Disturbance
 
 mayer_of(pre) = OCM.find_term(objective(pre), OCM.MayerTerm).g
 
