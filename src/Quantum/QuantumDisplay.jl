@@ -13,8 +13,8 @@ using ..Functionals
 using ..QuantumConstraints
 using ..QuantumConstraints: FunctionalRow
 using ..QuantumModels
-using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..Hamiltonians: Coefficient
+using ..QuantumSetters: OperatorTable, declared_initial_state, operator_sources
 using ..Display:
     DisplayNames,
     argument_name,
@@ -189,7 +189,7 @@ const MAX_TERMS = 12        # above, the list is cut
 function _coefficient_text(h::HamiltonianTerm, nm::DisplayNames)
     a = h.coefficient
     a isa Real && return number_text(a)
-    a isa Coefficient && haskey(nm.formulas, (:dynamics,)) && return string(a.text)
+    !isnothing(h.text) && haskey(nm.formulas, (:dynamics,)) && return string(h.text.product)
     isnothing(h.uses) && return "a($(shape_arguments(InputShape(), nm)))"
     # what it uses only
     t = argument_name(nm, :time)
@@ -230,6 +230,9 @@ end
 function Base.show(io::IO, d::SchrodingerDynamics)
     print(io, "SchrodingerDynamics(", count_text(length(d.terms), "term"), ")")
     return nothing
+end
+function Base.show(io::IO, a::Coefficient)
+    return print(io, "Coefficient(", count_text(length(a.factors), "factor"), ")")
 end
 function Base.show(io::IO, t::HamiltonianTerm)
     print(io, "HamiltonianTerm(:", t.label, ", on ", _sites_text(t.sites), ")")

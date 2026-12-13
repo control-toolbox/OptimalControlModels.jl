@@ -13,7 +13,8 @@ using ..Operators
 using ..Operators:
     Component, _check_dimensions, _check_sites, _check_size, _embed, _list, _sites
 using ..Schrodinger
-using ..Schrodinger: check_norms, hermitian, initial_issues, terms_issues
+using ..Schrodinger:
+    WrittenCoefficient, check_norms, hermitian, initial_issues, terms_issues
 using ..Models: Models, dynamics_setter, state_issues
 using ..PreModels
 using ..PreModels: AbstractPart, check_declared, check_name, check_once, check_new_names
@@ -596,7 +597,8 @@ _label_list(terms) = join((":$(t.label)" for t in terms), ", ")
 function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
     terms = _terms(pre.dynamics, replace, setter)
     _check_replace(terms, label, replace, setter)
-    c = _coefficient(a, setter)
+    f, text = a isa WrittenCoefficient ? (a.coefficient, a.text) : (a, nothing)
+    c = _coefficient(f, setter)
     us = _uses(c, uses, setter)
     l = isnothing(label) ? nothing : _term_label(label, setter)
     old = replace ? findall(t -> t.label === l || t.group === l, terms) : Int[]
@@ -621,7 +623,7 @@ function _add_terms!(pre, parts, @nospecialize(a), uses, label, replace, setter)
         li === l || _check_free(terms, li, setter)
         push!(labels, li)
         u = isnothing(us) ? nothing : copy(us)
-        push!(new, HamiltonianTerm(s, M, c, u, li, something(group, li)))
+        push!(new, HamiltonianTerm(s, M, c, u, li, something(group, li), text))
     end
     splice!(terms, first_index:(first_index - 1), new)
     pre.dynamics = SchrodingerDynamics(terms)
@@ -871,7 +873,8 @@ function _updated_term(t, q, matrix, sites, @nospecialize(coefficient), uses, se
     end
     c = isnothing(coefficient) ? t.coefficient : _coefficient(coefficient, setter)
     us = isnothing(coefficient) && isnothing(uses) ? t.uses : _uses(c, uses, setter)
-    return HamiltonianTerm(t.sites, M, c, us, t.label, t.group)
+    text = isnothing(coefficient) ? t.text : nothing
+    return HamiltonianTerm(t.sites, M, c, us, t.label, t.group, text)
 end
 
 # the sites of the term, in the order of its new matrix

@@ -253,6 +253,29 @@ end
 """
 $(TYPEDEF)
 
+What is written in a statement for the coefficient of a term, for the display and the messages.
+
+$(TYPEDFIELDS)
+"""
+struct CoefficientText
+    "the product, with the values of the indices of the sums"
+    product::Symbol
+    "each factor that is a function"
+    factors::Vector{Symbol}
+end
+Base.:(==)(a::CoefficientText, b::CoefficientText) = a.product === b.product
+Base.hash(a::CoefficientText, h::UInt) = hash(a.product, hash(:CoefficientText, h))
+
+# A coefficient with its text, on its way to the term, where they are separate: a text in the
+# coefficient would prevent its use on a GPU.
+struct WrittenCoefficient
+    coefficient::Any
+    text::CoefficientText
+end
+
+"""
+$(TYPEDEF)
+
 A term ``a(t, u, v)\\,P`` of a Hamiltonian, where ``P`` is the Hermitian matrix `matrix` on
 `sites`, tensored with the identity on the other sites. See `hamiltonian_term!`,
 `is_drift`, `is_constant`.
@@ -276,6 +299,13 @@ struct HamiltonianTerm{T<:AbstractFloat}
     label::Symbol
     "internal: the label given with a local operator, common to its terms; otherwise `label`"
     group::Symbol
+    "internal: the coefficient as written in a statement, or `nothing`"
+    text::Union{Nothing,CoefficientText}
+end
+function HamiltonianTerm(
+    sites, matrix::Matrix{Complex{T}}, coefficient, uses, label, group, text=nothing
+) where {T}
+    return HamiltonianTerm{T}(sites, matrix, coefficient, uses, label, group, text)
 end
 
 """
@@ -300,8 +330,9 @@ _without(uses::Set{Symbol}, what) = !(what in uses)
 # the same term, with another coefficient; nothing mutable is shared
 function _with(t::HamiltonianTerm, coefficient)
     uses = isnothing(t.uses) ? nothing : copy(t.uses)
+    text = coefficient === t.coefficient ? t.text : nothing
     return HamiltonianTerm(
-        copy(t.sites), copy(t.matrix), coefficient, uses, t.label, t.group
+        copy(t.sites), copy(t.matrix), coefficient, uses, t.label, t.group, text
     )
 end
 
@@ -312,10 +343,11 @@ function Base.:(==)(a::HamiltonianTerm, b::HamiltonianTerm)
            a.sites == b.sites &&
            isequal(a.matrix, b.matrix) &&
            isequal(a.coefficient, b.coefficient) &&
+           a.text == b.text &&
            a.uses == b.uses
 end
 function Base.hash(t::HamiltonianTerm, h::UInt)
-    h = hash(t.label, hash(:HamiltonianTerm, h))
+    h = hash(t.text, hash(t.label, hash(:HamiltonianTerm, h)))
     return hash(t.uses, hash(t.coefficient, hash(t.matrix, hash(t.sites, h))))
 end
 
@@ -493,6 +525,7 @@ function _resolved(::Type{T}, d, everything) where {T}
             copy(something(t.uses, everything)),
             t.label,
             t.group,
+            t.text,
         ) for t in d.terms
     ]
 end
