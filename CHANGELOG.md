@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Solutions of quantum models**: the state and the costate of a `Solution` of a `quModel` are complex arrays of the size of the state, a vector or a matrix, given as functions, trajectories or pairs `(grid, values)` with the nodes along the last dimension. The conventions hold with the real inner product, `H = p⁰ f⁰ + Re tr(p* f) + …` (spec, "Complex state"). Real values given for the state or the costate are converted to complex. `computed_violation` computes the kinds `:input`, `:static` and `:point`; `TestKit.check_solution` checks quantum models; `QuantumTestKit` has the problem `spin_flip` and its exact solution (`exact_solutions`, `exact_solution`).
 - **Trajectories whose values are arrays**: the parameter `N` of `AbstractTrajectory{N}` is the size of the values, always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices; on `K` times, the values have one more dimension, the last one, of length `K`. `FunctionTrajectory(f, size)`, and the keyword `size` of `SampledTrajectory`.
-- **Domain interface**: four new hooks, `Basics.value_size`, `Solutions.arguments_along`, `Solutions.arguments_at_ends` and `TestKit.known_initial_state`.
+- **Domain interface**: four new hooks, `Basics.value_size`, `Solutions.arguments_along`, `Solutions.arguments_at_ends` and `TestKit.known_initial_state`, and a helper, `Resolution.scalar_value`.
 - **Display of a solution** in `text/plain`: the status, the times, the trajectories (sampled or functions of the time), the variable, the objective, the costate and `p⁰`, the kinds with multipliers, and the report of the producer. Documentation page "Solutions".
 - **Exact solutions and a checker in `TestKit`**: `exact_solutions()`, `exact_solution(name)` (the double integrator with energy and with time cost, and the new test problem `linear_max`, a maximisation with an active control box and scalar arguments), with their costate and multipliers; `check_solution(sol; grid, tol)` checks the necessary conditions of the maximum principle in the conventions of the spec by finite differences: the dynamics, the costate equation, the stationarity in the control, the transversality, the condition on each component of the variable (free times included), the signs and the complementarity of the multipliers, that `p⁰`, the costate and the multipliers are not all zero, and the constraints. The step in time follows the horizon, the errors are relative to the size of the terms, and what cannot be checked is reported as such (the conditions that need multipliers that were not given, for instance).
 - **Computed violation of the constraints**: `computed_violation(sol, label; grid)` (on the grid of the state by default for a constraint of path shape) and `computed_violation(sol; grid)` (the largest over the constraints that can be computed), from `constraint_function` and the bounds; `constraints_violation(sol)` is the value reported by the producer.
@@ -24,10 +24,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A cost that reads nothing of the problem is refused** by `@def` and `@update` (`tf → min` with `tf` not declared), with the two ways to write what was meant.
 - **A relation as a side of a constraint is refused** by `@def` and `@update` (`(0 ≤ x₁(t)) ≤ 1`). The display puts parentheses around a formula that binds less than `≤`.
 - **`update_hamiltonian_term!` takes `sites`**, the order in which the new matrix is given, required for a term on several sites.
+- **A cost that is a vector is refused** by `@def` and `@update`, when the block is run if the expression shows its length, otherwise by a `DimensionMismatch` when the function is called.
+- **The names of values of Julia** (`Inf`, `NaN`, `nothing`, `missing`, `true`, `false`) are refused by `@def` and `@update` as names of arguments, components and labels.
+- **Quantum constraints without argument**: `build` reports a `:static` constraint without variable, and an `:input` constraint without control nor variable.
+- **The label of a local operator** with several parts (`:zz` for `:zz_1`, `:zz_2`) is accepted by `hamiltonian_term` (a vector of terms), `update_hamiltonian_term!` (the coefficient, not the matrix) and `remove_hamiltonian_term!`, and no other term can take it.
+- **Components of a trajectory** (`SelectedTrajectory`, as `multiplier(sol, label)` gives them): `time_grid` and `interpolation` are those of the trajectory they come from, and the evaluation in place allocates nothing when it is sampled or constant.
+- **The getters of the kind `:state` of a quantum model agree**: `state_constraints_box` is an empty block and `dim_state_constraints_box` is 0, as `constraint_block(qu, :state)` and `dim_constraints(qu, :state)`, instead of a `PreconditionError`.
+- **`quantum_state!` accepts the shape `:states`**, which `state_shape` returns, with the number of states in the new keyword `count`.
+- **A grid outside `[t0, tf]`** given to `computed_violation` or `TestKit.check_solution` is an `IncorrectArgument` with the points, instead of a `DomainError`, and so is a tolerance that is not a positive number (`tol=NaN` accepted everything).
+- **Labels and kinds given as strings** are accepted by `multipliers`, `has_multipliers`, `multiplier` and `computed_violation`, and `multipliers` says when it is given a label, or a symbol that is not a kind.
+- **A coefficient of a Hamiltonian with an inner product**, as `2 * u(t)' * u(t) * X₁`, is evaluated without allocation.
+- **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
+- **Errors of wrong length in the functions made by `@def`**: the message is a `LazyString`, with the same text and the same exception (`DimensionMismatch`). Building a string kept the functions in place (dynamics, constraints) from being compiled for a GPU. A formula that makes an array, as `A * x(t)`, still allocates it, and cannot be called in a GPU kernel; a literal `[x₂(t), u(t)]` can.
+
+### 🧪 Testing
+
+- The functions made by `@def` are tested to be plain data (`isbits`), and analysed by JET.
+- The minimal domain (`test/domains/MatrixDomain.jl`) has `dynamics_parts`, and is checked by `TestKit.check_conventions`. The guard of the domain interface refuses an internal module under another name (an assignment, `getfield`).
+
+### 📚 Documentation
+
+- `TestKit.check_solution` says what it does not see: the objective reported is not compared with the cost, and a jump of the costate between two points of the grid is missed.
+- The getters of a solution return what it stores, which is not to be changed (`variable`, the multipliers of endpoint shape, `infos`, `time_grid`).
+- **A logo**, on the site and in the README. It is derived from the Julia logo (© Stefan Karpinski) and is under the same licence, CC BY-NC-SA 4.0; the package stays under MIT.
 
 ### ⚠️ Breaking Changes
 
-- These three refusals. See [BREAKING.md](BREAKING.md).
+- The refusals above. See [BREAKING.md](BREAKING.md).
 - **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
 
 ## [0.1.0] - 2026-12-10

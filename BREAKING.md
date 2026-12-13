@@ -4,11 +4,15 @@ This file lists the breaking changes of OptimalControlModels, with the code to c
 
 ## Breaking changes (Unreleased)
 
-Three inputs that 0.1.0 accepted with another meaning than the one intended are now refused, and an expression is no longer a definition.
+Inputs that 0.1.0 accepted, with another meaning than the one intended or with an error when the functions are called, are now refused, and an expression is no longer a definition.
 
 - **`@def` and `@update` refuse a cost, or a part of it outside the integral, that reads nothing of the problem**, such as `tf → min` where `tf` is not declared and has a value outside the block: the cost was then a constant. For a free final time, declare `tf ∈ R, variable`; for a constant, write `$tf → min`. A literal (`0 → min`) and `∫(1) → min` are unchanged.
 - **`@def` and `@update` refuse a side of a constraint that is itself a relation**, such as `(0 ≤ x₁(t)) ≤ 1`, which compared a Boolean with 1 and always held. Write `0 ≤ x₁(t) ≤ 1`. A condition inside a formula (`ifelse(t ≤ 1, …, …)`) is unchanged.
 - **`Quantum.update_hamiltonian_term!` requires `sites` with a new matrix for a term on several sites.** The sites are stored sorted, and the matrix was read in this order, not in that of the declaration. `update_hamiltonian_term!(pre, :zx; matrix=kron(Z, X))` becomes `update_hamiltonian_term!(pre, :zx; sites=(2, 1), matrix=kron(Z, X))`, where `sites` is the order of the factors of `kron`. Terms on one site are unchanged.
+- **`@def` and `@update` refuse a cost that is a vector**, such as `x(1) → min` or `∫(x(t)) → min` with a state of dimension 2: when the block is run if the expression shows its length, otherwise with a `DimensionMismatch` when the function is called (`2x(1) → min`). Write a number: `x₁(1) → min`, `∫(sum(abs2, x(t))) → min`; a vector with one entry, `x[1:1](1)`, becomes `x[1](1)`. The functions given to `objective!` are unchanged.
+- **`@def` and `@update` refuse the names of values of Julia** (`Inf`, `NaN`, `nothing`, `missing`, `true`, `false`) for an argument, a component or a label: `Inf ∈ R, variable` declared a variable that no formula could read. Choose another name.
+- **`build` refuses a `:static` constraint without variable, and an `:input` constraint without control nor variable** (quantum models), whose function was called with `nothing`. Remove the constraint, or declare the argument. A problem with extension arguments is unchanged.
+- **The label given to a local operator with several parts is taken** (quantum models): after `hamiltonian_term!(pre, P, a; label=:zz)`, which gives the terms `:zz_1` and `:zz_2`, another term cannot have the label `:zz`, and the reverse. Choose another label.
 - **`definition!(pre, ::Expr)` and `ExpressionDefinition` are removed, and `definition!` is no longer exported.** A problem written with `@def` has its definition without any call, and is unchanged. A parser that targets the functional API stores a definition of its own type, with the qualified name:
 
 ```julia
@@ -30,7 +34,7 @@ OptimalControlModels.definition!(pre, MyDefinition(deepcopy(ex)))
 
 ## Non-breaking note (Unreleased)
 
-- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed. No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; its dynamics, costs and constraints are then called with values of this size by `computed_violation` and `TestKit.check_solution` (a domain whose callbacks take `vec(X)` does not add it, and its solutions hold `vec(X)`); one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): four hooks are added, and nothing is renamed or removed. No migration required for a domain whose state is seen by the callbacks as a number or a vector of length `dimension(state)`. A domain whose state has another shape adds `Basics.value_size(a::MyState) = (n, k)`; its dynamics, costs and constraints are then called with values of this size by `computed_violation` and `TestKit.check_solution` (a domain whose callbacks take `vec(X)` does not add it, and its solutions hold `vec(X)`); one whose callbacks have a shape of their own adds a method of `Solutions.arguments_along` or `Solutions.arguments_at_ends`, without which the violation of its constraints is not computed; one whose model holds the initial value of the state adds `TestKit.known_initial_state(ocp)`. A helper is added, `Resolution.scalar_value(y, Val(W))`: a domain with a function of its own for a cost (`@statement_function`) calls it on the value, so that a vector is refused.
 
 ## Non-breaking note (0.1.0)
 

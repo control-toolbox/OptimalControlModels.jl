@@ -258,7 +258,8 @@ in any release, and every change is recorded in `CHANGELOG.md` and `BREAKING.md`
 code to change, so that the maintainer of a fork can follow. The domain submodules of the
 repository change in the same pull request. A test (`test/test_meta.jl`) checks that every
 internal name used in `src/<Domain>/` and in `test/domains/` is in the domain interface: a
-new submodule is checked as soon as its pull request is opened.
+new submodule is checked as soon as its pull request is opened. It also refuses an internal module
+under another name, as `const R = OptimalControlModels.Resolution`, which would hide the names used.
 
 The pieces of a domain, with Quantum as the worked example:
 
@@ -269,6 +270,7 @@ The pieces of a domain, with Quantum as the worked example:
    `check_new_names` of `PreModels`.
 2. **The model type**, a subtype of `AbstractModel` with the fields of a `Model`, made by
    `build` through a method of `Models.freeze` on the type of the state, with the traits and
+   `dynamics_parts` (the pieces of the dynamics, read by the test kit), and
    `Models.own_parts` (the parts of the pre-model that the model keeps, so that
    `build(PreModel(ocp)) == ocp`) and, if needed, `Models.compared_parts` (`quModel` in
    `src/Quantum/QuantumModels.jl`).

@@ -69,7 +69,9 @@ end
     @test [t.sites for t in ts] == [[2], [1, 2], [1, 2], [1], [1]]
     @test [is_drift(t) for t in ts] == [true, true, true, false, false]
     @test [is_constant(t) for t in ts] == [true, true, true, false, false]
-    @test @inferred(hamiltonian_term(qu, :drive_y)).matrix == SY
+    # a vector for the label of several terms: no other type
+    T = eltype(ts)
+    @test @inferred(Union{T,Vector{T}}, hamiltonian_term(qu, :drive_y)).matrix == SY
     @test hamiltonian_term(qu, "drive_y") === hamiltonian_term(qu, :drive_y)
     @test_throws PreconditionError hamiltonian_term(qu, :nope)
     # shared getters
@@ -82,10 +84,11 @@ end
     @test constraint_labels(qu) == [:disk, :box]
     @test has_mayer_cost(qu) && criterion(qu) === :min
     @test mayer(qu)(nothing, ComplexF64.(CNOT), nothing) ≈ 0
-    # those of a real state
-    for f in (dynamics_parts, state_constraints_box, dim_state_constraints_box)
-        @test_throws PreconditionError f(qu)
-    end
+    # those of a real state: no dynamics by rows, and no box
+    @test_throws PreconditionError dynamics_parts(qu)
+    @test dim_state_constraints_box(qu) == dim_constraints(qu, :state) == 0
+    @test dimension(state_constraints_box(qu)) == 0
+    @test typeof(state_constraints_box(qu)) == typeof(constraint_block(qu, :state))
     # the terms
     H = @inferred hamiltonian_matrix(qu, 0.0, [0.5, -0.7], nothing)
     Id = Matrix(I, 2, 2)
@@ -783,4 +786,112 @@ end
     )
     tasks = [Threads.@spawn(value($k)) for k in 1:20]
     @test fetch.(tasks) == value.(1:20)
+end
+
+@testset "the label of the terms of a local operator" begin
+    L = OptimalControlModels.Quantum.LocalOperator
+    ZZ = L([2, 2, 2], (1, 2), kron(SZ, SZ)) + L([2, 2, 2], (2, 3), kron(SZ, SZ))
+    function chain()
+        pre = PreModel()
+        time!(pre; t0=0, tf=1.0)
+        quantum_state!(pre, [2, 2, 2], :propagator, "U")
+        control!(pre, 1)
+        hamiltonian_term!(pre, 1, SX, 2.0; label=:x)
+        hamiltonian_term!(pre, ZZ, 1.0; label=:zz)
+        objective!(pre, :min; input=(t, u, v) -> u^2)
+        time_dependence!(pre; autonomous=true)
+        return pre
+    end
+    labels(p) = [t.label for t in hamiltonian_terms(p)]
+    message(f) =
+        try
+            f()
+            ""
+        catch e
+            sprint(showerror, e)
+        end
+    pre = chain()
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    # read: a vector for the group, a term for its own label
+    qu = build(pre)
+    for p in (pre, qu)
+        @test [t.label for t in hamiltonian_term(p, :zz)] == [:zz_1, :zz_2]
+        @test hamiltonian_term(p, "zz_2").sites == [2, 3]
+        @test hamiltonian_term(p, :x).label === :x
+    end
+    @test hamiltonian_term(pre, :y) === nothing
+    @test contains(
+        message(() -> hamiltonian_term(qu, :y)), "known labels: :x, :zz_1, :zz_2, :zz"
+    )
+    # update: the coefficient and what it uses
+    update_hamiltonian_term!(pre, :zz; coefficient=(t, u, v) -> u, uses=:control)
+    @test all(t -> t.uses == Set([:control]), hamiltonian_term(pre, :zz))
+    @test hamiltonian_term(pre, :x).coefficient == 2.0
+    update_hamiltonian_term!(pre, "zz"; coefficient=3)
+    @test all(t -> t.coefficient === 3.0, hamiltonian_term(pre, :zz))
+    # a matrix is that of one term
+    before = hamiltonian_terms(pre)
+    msg = message(
+        () -> update_hamiltonian_term!(pre, :zz; matrix=kron(SX, SX), sites=(1, 2))
+    )
+    @test contains(msg, "the label :zz is that of 2 terms, :zz_1, :zz_2")
+    @test_throws IncorrectArgument update_hamiltonian_term!(pre, :zz; matrix=kron(SX, SX))
+    @test_throws IncorrectArgument update_hamiltonian_term!(pre, :zz; sites=(1, 2))
+    @test hamiltonian_terms(pre) == before
+    update_hamiltonian_term!(pre, :zz_1; matrix=kron(SX, SX), sites=(1, 2))
+    @test hamiltonian_term(pre, :zz_1).matrix == kron(SX, SX)
+    # no other term takes the label of the group, nor a group that of a term
+    msg = message(() -> hamiltonian_term!(pre, 1, SZ, 1.0; label=:zz))
+    @test contains(msg, "the label :zz is that of the terms :zz_1, :zz_2")
+    @test_throws PreconditionError hamiltonian_term!(pre, ZZ, 1.0; label=:x)
+    remove_hamiltonian_term!(pre, :zz_1)
+    @test_throws PreconditionError hamiltonian_term!(pre, ZZ, 1.0; label=:zz)
+    @test labels(pre) == [:x, :zz_2]
+    # one term is left in the group: it can have a new matrix
+    update_hamiltonian_term!(pre, :zz; matrix=kron(SZ, SX), sites=(2, 3))
+    @test hamiltonian_term(pre, :zz_2).matrix == kron(SZ, SX)
+    # remove, and replace
+    pre = chain()
+    remove_hamiltonian_term!(pre, :zz)
+    @test labels(pre) == [:x]
+    hamiltonian_term!(pre, 2, SZ, 1.0; label=:zz)
+    @test labels(pre) == [:x, :zz]
+    hamiltonian_term!(pre, ZZ, 1.0; label=:zz, replace=true)
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    # a term of the group replaced on its own stays in it; replaced by several, it does not
+    pre = chain()
+    hamiltonian_term!(pre, (1, 3), kron(SX, SX), 1.0; label=:zz_1, replace=true)
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    update_hamiltonian_term!(pre, :zz; coefficient=3)
+    @test [t.coefficient for t in hamiltonian_term(pre, :zz)] == [3.0, 3.0]
+    hamiltonian_term!(pre, ZZ, 1.0; label=:zz, replace=true)
+    @test labels(pre) == [:x, :zz_1, :zz_2]
+    hamiltonian_term!(pre, ZZ, 1.0; label=:zz_1, replace=true)
+    @test labels(pre) == [:x, :zz_1_1, :zz_1_2, :zz_2]
+    @test length(hamiltonian_term(pre, :zz_1)) == 2
+    # a default label is not that of a group
+    pre = chain()
+    remove_hamiltonian_term!(pre, :x)
+    hamiltonian_term!(pre, ZZ, 1.0; label=:term_1)
+    hamiltonian_term!(pre, 1, SX, 1.0)
+    @test last(labels(pre)) === :term_2
+end
+
+@testset "the state declared again from its getters" begin
+    for shape in (:propagator, :state, 3, 1)
+        pre = PreModel()
+        quantum_state!(pre, [2, 3], shape, "ψ")
+        S, k = state_shape(pre), state_count(pre)
+        new = PreModel()
+        quantum_state!(new, site_dimensions(pre), S, "ψ"; count=k)
+        @test new.state == pre.state && state_shape(new) === S && state_count(new) == k
+    end
+    pre = PreModel()
+    @test_throws IncorrectArgument quantum_state!(pre, [2], :states)
+    for k in (0, true, "2")
+        @test_throws IncorrectArgument quantum_state!(pre, [2], :states; count=k)
+    end
+    @test_throws IncorrectArgument quantum_state!(pre, [2], :state; count=2)
+    @test_throws IncorrectArgument quantum_state!(pre, [2], 3; count=2)
+    @test pre.state === nothing
 end

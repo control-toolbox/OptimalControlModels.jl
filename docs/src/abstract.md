@@ -239,7 +239,9 @@ The model keeps its statements, with the aliases replaced, and shows their formu
 
 A vector literal `[a, b]` is evaluated without allocation. Any other expression has to give
 a number or a vector of the right length; otherwise, the function throws a
-`DimensionMismatch` with the statement. As everywhere in OCM, an argument of dimension 1
+`DimensionMismatch` with the statement. A cost has to give a number: `x(1) → min` with a state
+of dimension 2 is an error when the block is run, since the expression shows its length, and
+`2x(1) → min` when the function is called. As everywhere in OCM, an argument of dimension 1
 is a scalar.
 
 In a script, a formula that reads a global variable is slow, as any function of Julia:

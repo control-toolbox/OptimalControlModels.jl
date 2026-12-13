@@ -75,8 +75,9 @@ include("domain_scan.jl")
     @test isempty(bad)
     # the names of an internal module are listed or qualified, never hidden
     hidden = hidden_imports(root)
-    isempty(hidden) || @error "bare `using` or `as` of an internal module in a domain: " *
-        "list the names taken (`using ..Resolution: resolve`) or qualify them" hidden
+    isempty(hidden) ||
+        @error "bare `using`, or another name, of an internal module in a domain: " *
+            "list the names taken (`using ..Resolution: resolve`) or qualify them" hidden
     @test isempty(hidden)
     # each name of the domain interface is internal and used by a domain
     for mx in listed
@@ -91,6 +92,25 @@ include("domain_scan.jl")
     @test !internal_name("Constraints.check_bounds")         # public
     @test internal_name("Constraints._missing_method")       # internal
     @test internal_name("Resolution.resolve")                # exported by an internal module
+    for l in (
+        "using ..Resolution",
+        "using ..Resolution: Resolution as R",
+        "const R = OptimalControlModels.Resolution",
+        "    R = Resolution",
+        "let S = 1, R = Resolution",
+        "S, R = Syntax, OptimalControlModels.Resolution",
+        "f = getfield(OptimalControlModels.Resolution, :walk)",
+    )
+        @test hides_module(l, "Resolution")
+    end
+    for l in (
+        "using ..Resolution: Resolution, resolve",
+        "n = Resolution.constant(r, \"the order\")",
+        "x == Resolution",
+        "r = Resolutions",
+    )
+        @test !hides_module(l, "Resolution")
+    end
     @test code_text("x = 1 # Resolution.resolve\n\"\"\"Syntax.walk\"\"\"") == "x = 1 \n\"\""
     @test code_text("a = \"#\"; # c") == "a = \"#\"; "
 end

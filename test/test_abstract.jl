@@ -47,6 +47,9 @@ reasons(e) = map(i -> i.reason, e.issues)
 const x̂ = [1.0, 2.0]
 const ŷ = [3.0, 4.0]
 alloc_path(f, r, t, x, u, v) = @allocated f(r, t, x, u, v)
+# in a function, where the value is not boxed (Julia 1.10)
+alloc_cost(f, a, b, c) = @allocated f(a, b, c)
+alloc_cost(f, a, b, c, d) = @allocated f(a, b, c, d)
 
 @testset "a problem with everything" begin
     ocp = @def begin
@@ -1144,6 +1147,54 @@ end
     @test any(here, frames)
 end
 
+alloc_endpoint(g, r, x0, xf, v) = @allocated g(r, x0, xf, v)
+alloc_value(f, args::Vararg{Any,N}) where {N} = @allocated f(args...)
+
+@testset "the functions made by @def: plain data, inferred, no allocation" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        x(0) == [1, 2]
+        x₁(1)^2 + x₂(1) ≤ 4, ends
+        x₁(t) + u(t) ≤ 9, mixed
+        x₁(1) + ∫(u(t)^2) → min
+    end
+    c!, b! = path_constraints_nl(ocp).f!, boundary_constraints_nl(ocp).f!
+    f!, f0, g = dynamics(ocp), lagrange(ocp), mayer(ocp)
+    # the text of the statement is in the type: a field would prevent their use on a GPU
+    for f in (f!, c!, b!, f0, g)
+        @test isbits(f)
+    end
+    @test occursin("ẋ(t) == [x₂(t), u(t)]", sprint(show, f!))
+    # the message of an error is not built when it is thrown, for the same reason
+    e = try
+        f!(zeros(3), 0.0, x̂, 5.0, nothing)
+    catch err
+        err
+    end
+    @test e isa DimensionMismatch && e.msg isa LazyString
+    @test e.msg == "`ẋ(t) == [x₂(t), u(t)]`: the expression has 2 values, 3 are expected"
+    # inferred, without allocation
+    r, r2 = zeros(1), zeros(2)
+    @test (@inferred f!(r2, 0.0, x̂, 5.0, nothing)) === nothing && r2 == [2, 5]
+    @test (@inferred f0(0.0, x̂, 5.0, nothing)) == 25 && (@inferred g(x̂, ŷ, nothing)) == 3
+    @inferred c!(r, 0.0, x̂, 5.0, nothing)
+    @test r == [6]
+    for f in (f!, c!)
+        out = f === f! ? r2 : r
+        alloc_path(f, out, 0.0, x̂, 5.0, nothing)
+        @test alloc_path(f, out, 0.0, x̂, 5.0, nothing) == 0
+    end
+    e = zeros(dimension(boundary_constraints_nl(ocp)))
+    @inferred b!(e, x̂, ŷ, nothing)
+    alloc_endpoint(b!, e, x̂, ŷ, nothing)
+    @test alloc_endpoint(b!, e, x̂, ŷ, nothing) == 0
+    alloc_value(f0, 0.0, x̂, 5.0, nothing), alloc_value(g, x̂, ŷ, nothing)
+    @test alloc_value(f0, 0.0, x̂, 5.0, nothing) == 0 == alloc_value(g, x̂, ŷ, nothing)
+end
+
 @testset "wrong length at run time" begin
     z = zeros(3)
     ocp = @def begin
@@ -1293,6 +1344,134 @@ end
     @test isnothing(Syntax.undotted(:x))
     @test Syntax.superscript_dimension(Symbol("R²¹")) == 21
     @test isnothing(Syntax.superscript_dimension(Symbol("Rⁿ")))
+end
+
+@testset "a cost is a number" begin
+    # the expression shows its length: an error of the block
+    for f in (
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t)]
+                x(1) → min
+            end
+        ),
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R², state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t)]
+                ∫(x(t)) → min
+            end
+        ),
+        () -> @def(
+            begin
+                t ∈ [0, 1], time
+                x ∈ R³, state
+                u ∈ R, control
+                ẋ(t) == [x₂(t), u(t), 0]
+                x[1:2](1) → min
+            end
+        ),
+        () -> @def(
+            begin
+                v ∈ R², variable
+                t ∈ [0, 1], time
+                x ∈ R, state
+                u ∈ R, control
+                ẋ(t) == u(t)
+                v → min
+            end
+        ),
+    )
+        e = thrown(f)
+        @test e isa ParsingError
+        @test any(contains("is not a scalar: it has length 2"), reasons(e))
+    end
+    # otherwise, an error of the function, with the statement
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        2x(1) + ∫(x(t) .* u(t)) → min
+    end
+    for e in (
+        thrown(() -> mayer(ocp)([1.0, 2.0], [1.0, 2.0], nothing)),
+        thrown(() -> lagrange(ocp)(0.0, [1.0, 2.0], 1.0, nothing)),
+    )
+        @test e isa DimensionMismatch
+        @test contains(e.msg, "2 * x(1) + ∫(x(t) .* u(t)) → min")
+        @test contains(e.msg, "a vector of length 2, not a number")
+    end
+    # an argument of dimension 1 is a number, and so are an entry and a product
+    ocp = @def begin
+        v ∈ R, variable
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        x[1](1) + v + ∫(x(t)' * x(t) + u(t)) → min
+    end
+    x = [1.0, 2.0]
+    g, l = mayer(ocp), lagrange(ocp)
+    @test (@inferred g(x, x, 3.0)) === 4.0 && (@inferred l(0.0, x, 1.0, 3.0)) === 6.0
+    alloc_cost(g, x, x, 3.0), alloc_cost(l, 0.0, x, 1.0, 3.0)
+    @test alloc_cost(g, x, x, 3.0) == 0 && alloc_cost(l, 0.0, x, 1.0, 3.0) == 0
+    @test mayer(@update(
+        ocp,
+        begin
+            v → min, replace
+        end
+    ))(x, x, 3.0) === 3.0
+    @test lagrange(@update(
+        ocp,
+        begin
+            ∫(u(t)) → min, replace
+        end
+    ))(0.0, x, 1.0, 3.0) === 1.0
+end
+
+@testset "names that are values of Julia" begin
+    for n in (:Inf, :NaN, :nothing, :missing, true, false)
+        blocks = Any[
+            quote
+                $n ∈ R, variable
+            end,
+            quote
+                $n ∈ R², state
+            end,
+            quote
+                x = ($n, q) ∈ R², state
+            end,
+            quote
+                t ∈ [0, 1], time
+                x ∈ R, state
+                x(0) == 1, $n
+            end,
+        ]
+        what = ["an argument", "an argument", "a component", "a label"]
+        for (b, w) in zip(blocks, what)
+            e = thrown(() -> Core.eval(@__MODULE__, :(@def $b)))
+            e isa LoadError && (e = e.error)
+            @test e isa ParsingError
+            @test any(r -> contains(r, "`$n` cannot be") && contains(r, w), reasons(e))
+        end
+    end
+    # in a formula, and an integer label, they keep their meaning
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        ẋ(t) == u(t)
+        -Inf ≤ u(t) ≤ 1, (1)
+        x(0) == 0, (0)
+        ∫(u(t)^2) → min
+    end
+    @test constraint_labels(ocp) == [:eq1, :eq0]
 end
 
 end # module

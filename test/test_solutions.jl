@@ -886,6 +886,83 @@ end
     @test OCM.Solutions._select(X, [2])(0.5) == -0.5 && OCM.Solutions._select(X, 1:2) === X
 end
 
+@testset "the checker: a grid outside the times, a tolerance that is not one" begin
+    s = TK.exact_solution(:double_integrator_energy)
+    for (f, ctx) in (
+        (g -> TK.check_solution(s; grid=g), "check_solution"),
+        (g -> computed_violation(s; grid=g), "computed_violation"),
+        (
+            g -> computed_violation(s, first(constraint_labels(model(s))); grid=g),
+            "computed_violation",
+        ),
+    )
+        error_of(g) =
+            try
+                f(g)
+            catch e
+                e
+            end
+        e = error_of([0.0, 1.2, 0.5, 1.5])
+        @test e isa IncorrectArgument && e.got == "1.2, 1.5" && e.context == ctx
+        @test e.reason == "2 points of the grid are outside [t0, tf] = [0.0, 1.0]"
+        @test contains(e.suggestion, "range(0.0, 1.0; length=101)")
+        @test startswith(error_of([-0.1]).reason, "1 point of the grid is outside")
+        @test error_of(2:0.5:9).got == "2.0, 2.5, 3.0, 3.5, 4.0, …"
+        @test error_of([NaN]) isa IncorrectArgument
+        # outside by rounding: accepted, as by the trajectories
+        @test !(error_of([0.0, 0.5, nextfloat(1.0)]) isa Exception)
+    end
+    for tol in (NaN, 0, -1e-6, "1e-6")
+        @test_throws IncorrectArgument TK.check_solution(s; grid=[0.5], tol)
+    end
+end
+
+@testset "labels and kinds given as strings, and those that are not" begin
+    s = TK.exact_solution(:linear_max)
+    k = first(k for k in constraint_kinds(model(s)) if has_multipliers(s, k))
+    l = first(
+        l for l in constraint_labels(model(s)) if
+        OCM.kind_symbol(OCM.declaration_kind(constraint(model(s), l))) === k
+    )
+    @test has_multipliers(s, string(k)) && !has_multipliers(s, "nonsense")
+    @test multipliers(s, string(k)) === multipliers(s, k)
+    # the string is converted: the same types as with a symbol
+    @test typeof(multiplier(s, string(l))) === typeof(multiplier(s, l))
+    g = range(0, 1; length=5)
+    @test computed_violation(s, string(l); grid=g) == computed_violation(s, l; grid=g)
+    @test_throws IncorrectArgument multipliers(s, "")
+    error_of(x) =
+        try
+            multipliers(s, x)
+        catch e
+            e
+        end
+    e = error_of(:nonsense)
+    @test e isa IncorrectArgument && contains(e.reason, "unknown constraint kind :nonsense")
+    e = error_of(l)
+    @test e isa IncorrectArgument && contains(e.reason, ":$l is the label of a constraint")
+    @test contains(e.suggestion, "multiplier(sol, :$l)")
+    # a kind of the package that the model does not have
+    @test !has_constraints(model(s), :path) && error_of(:path) isa PreconditionError
+end
+
+@testset "components of a sampled trajectory in a solution" begin
+    s = TK.exact_solution(:double_integrator_energy)
+    g = collect(range(0, 1; length=1001))
+    S = OCM.SelectedTrajectory
+    part(X) = S(SampledTrajectory(g, vcat(X(g), X(g)[1:1, :])), [1, 2])
+    sampled = changed(s; state=(g, state(s)(g)), costate=(g, costate(s)(g)))
+    selected = changed(s; state=part(state(s)), costate=part(costate(s)))
+    @test time_grid(selected) == time_grid(sampled) == g
+    # the checker knows that the values are sampled, as for the whole trajectory
+    for tol in (1e-3, 1e-5)
+        @test fails(selected; tol) == fails(sampled; tol)
+    end
+    @test contains(
+        sprint(show, MIME("text/plain"), selected), "sampled on 1001 points, linear"
+    )
+end
+
 @testset "the checker: sampled solutions, at the ends of the grid" begin
     s = TK.exact_solution(:double_integrator_energy)
     g = range(0, 1; length=101)

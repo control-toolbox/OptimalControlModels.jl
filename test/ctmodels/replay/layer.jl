@@ -335,13 +335,7 @@ module Building
     Base.show(io::IO, m::MIME"text/plain", p::PreModel) = show(io, m, raw(p))
     Base.deepcopy(p::PreModel) = PreModel(copy(raw(p)))
     for f in (
-        :state!,
-        :control!,
-        :time!,
-        :dynamics!,
-        :objective!,
-        :constraint!,
-        :time_dependence!,
+        :state!, :control!, :time!, :dynamics!, :objective!, :constraint!, :time_dependence!
     )
         @eval $f(p::PreModel, a...; kw...) = O.$f(raw(p), a...; kw...)
     end

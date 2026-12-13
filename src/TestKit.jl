@@ -30,7 +30,8 @@ using ..Arguments: is_complex
 using ..Trajectories: AbstractTrajectory, time_grid
 using ..Times: interior_points, time_value, is_free, time_index
 using ..Solutions
-using ..Solutions: argument_shape, arguments_along, arguments_at_ends, point_time
+using ..Solutions:
+    argument_shape, arguments_along, arguments_at_ends, check_grid, point_time
 
 export TestProblem, problems, problem
 export check_getters, check_round_trip, check_conventions, check_problem
@@ -1066,11 +1067,25 @@ differences are one-sided near the ends. At ``t_0`` and ``t_f``, conditions 1 an
 out for sampled values, whose slope there is that of the middle of a segment, and so is a
 condition whose differences leave the domain of a function (a `DomainError`, as for
 ``\\sqrt{x}`` at 0); elsewhere, the latter is reported as not checked. A point of the grid at a jump of the control, or
-closer to it than two steps, fails: choose a grid that avoids it.
+closer to it than two steps, fails: choose a grid that avoids it. A point outside
+``[t_0, t_f]``, and a `tol` that is not a positive number, are errors.
+
+Two things are not seen: the objective reported by the producer is not compared with the cost
+of the trajectory, and a jump of the costate between two points of the grid is missed, so that
+a finer grid is a stronger check.
 
 Usable by any producer, to test its solutions on the problems of `exact_solutions`.
 """
 function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
+    (tol isa Real && tol > 0) || throw(       # NaN is not positive
+        IncorrectArgument(
+            "the tolerance must be a positive number";
+            got="tol = $tol",
+            suggestion="give a positive tolerance, as 1e-6",
+            context="check_solution",
+        ),
+    )
+    check_grid(sol, grid, "check_solution")
     issues = Issue[]
     report(reason; suggestion="") =
         push!(issues, Issue(reason; suggestion=suggestion, context="check_solution"))

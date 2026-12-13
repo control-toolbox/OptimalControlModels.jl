@@ -20,6 +20,9 @@ using .MatrixDomain
     f = dynamics(ocp)
     @test (@inferred f(dx, 0.0, [1.0, 2.0, 3.0, 4.0], 2.0, nothing)) === nothing
     @test (@inferred dynamics(ocp)) === f
+    # the functions of the problem, called by the test kit
+    @test length(dynamics_parts(ocp)) == 1 && first(only(dynamics_parts(ocp))) == 1:4
+    @test isempty(OptimalControlModels.TestKit.check_conventions(ocp))
     # its statement of @def, and the errors of its setter
     pre = PreModel()
     @update! pre begin

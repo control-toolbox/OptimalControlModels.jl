@@ -1462,7 +1462,17 @@ function _marks(marks)
         "`$l` cannot be a label, nor stand here";
         suggestion="write `statement, label, replace` or `label, remove`",
     )
+    _check_not_reserved(rest[1], "a label")
     return l, replace
+end
+
+# `Inf`, `nothing`, … are never read as names of the problem. `true` is an integer for Julia, and
+# `:true` in `RESERVED` is equal to the label `1`: only symbols are compared
+function _check_not_reserved(n, what)
+    (n isa Bool || (n isa Symbol && n in RESERVED)) && fail_syntax(
+        "`$n` cannot be $what: it is a value of Julia"; suggestion="choose another name"
+    )
+    return nothing
 end
 
 # --- declarations ----------------------------------------------------------------------
@@ -1486,6 +1496,7 @@ function _declaration(r::Reader, name, membership, marks; given)
         "unknown role `$(text(role))`";
         suggestion="the roles are $(join(ROLES, ", ", " and "))",
     )
+    _check_not_reserved(name, "the name of an argument")
     name isa Symbol || fail_syntax("`$(text(name))` is not a name")
     set = membership.args[3]
     for space in _spaces(set)
@@ -1526,6 +1537,7 @@ end
 function read_components(r::Reader, membership)
     c = membership.args[2]
     list = c isa Expr && c.head in (:tuple, :vect) ? c.args : Any[c]
+    foreach(a -> _check_not_reserved(a, "the name of a component"), list)
     all(a -> a isa Symbol, list) ||
         fail_syntax("the components `$(text(c))` are not a list of names")
     no_interpolation(r, "the name of a component", list...)

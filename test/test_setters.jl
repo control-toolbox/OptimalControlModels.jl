@@ -1,10 +1,5 @@
 using OptimalControlModels.PreModels:
-    PreModel,
-    is_declared,
-    declared_names,
-    EmptyDefinition,
-    AbstractDefinition,
-    definition!
+    PreModel, is_declared, declared_names, EmptyDefinition, AbstractDefinition, definition!
 using OptimalControlModels.Dynamics:
     FullDynamics,
     PartialDynamics,

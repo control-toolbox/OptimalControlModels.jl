@@ -1,5 +1,7 @@
 # OptimalControlModels.jl
 
+<img src="docs/src/assets/logo.svg" alt="Logo of OptimalControlModels.jl" width="120" align="right">
+
 The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosystem](https://github.com/control-toolbox).
 
 | **Category** | **Badge** |
@@ -90,3 +92,7 @@ If you want to ask a question, feel free to start a discussion [here](https://gi
 ## Developer resources
 
 The code follows the [Blue style](https://github.com/JuliaDiff/BlueStyle), checked by continuous integration; to format it, run `using JuliaFormatter; format(".")` at the root of the repository, with the version of JuliaFormatter given in `.github/workflows/CI.yml`.
+
+## License
+
+The package is under the [MIT license](LICENSE). The logo is derived from the [Julia logo](https://github.com/JuliaLang/julia-logo-graphics), © Stefan Karpinski, with changes, and is under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), as the Julia logo: see the [notice](docs/src/assets/LICENSE-LOGO.txt).
