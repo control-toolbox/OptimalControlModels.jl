@@ -123,19 +123,21 @@ qu = build(pre)
 
 | Setter | Declares | Requires first |
 | :--- | :--- | :--- |
-| `quantum_state!(pre, dims, shape, name="q", components; replace)` | the sites and the state | none |
+| `quantum_state!(pre, dims, shape, name="q", components; count, replace)` | the sites and the state | none |
 | `initial_state!(pre, E; replace)` | the initial value | `quantum_state!` |
 | `remove_initial_state!(pre)` | removes the initial value | the initial value |
 | `operator!(pre, name, source; replace)` | a name for an operator, used by the abstract syntax | `quantum_state!` |
 | `operator!(pre, names, source; replace)` | several names, for as many matrices or a function that returns them | `quantum_state!` |
 | `hamiltonian_term!(pre, sites, matrix, a; uses, label, replace)` | one term | `quantum_state!` |
 | `hamiltonian_term!(pre, P, a; uses, label, replace)` | the terms of a local operator `P` | `quantum_state!` |
-| `update_hamiltonian_term!(pre, label; matrix, sites, coefficient, uses)` | changes a term | the term |
-| `remove_hamiltonian_term!(pre, label)` | removes a term | the term |
+| `update_hamiltonian_term!(pre, label; matrix, sites, coefficient, uses)` | changes a term, or those of a local operator | the term |
+| `remove_hamiltonian_term!(pre, label)` | removes a term, or those of a local operator | the term |
 | `remove_operator!(pre, name)` | removes a name | the operator |
 
 1. **State.** `shape` is `:propagator` (``q`` is ``n \times n``), `:state` (a vector of length
-   ``n``) or an integer ``k \ge 1`` (``n \times k``, also for ``k = 1``). `state!` and
+   ``n``) or an integer ``k \ge 1`` (``n \times k``, also for ``k = 1``), which is also written
+   `:states` with `count=k`, so that `state_shape(qu)` and `state_count(qu)` can be given back.
+   `state!` and
    `quantum_state!` declare the same part of the pre-model: the second call is an error
    without `replace=true`. With the shape `:state`, the entries have names, by default `q₁`, …,
    `qₙ`, in the order of the basis: for two qubits, `q₁` is the amplitude on ``|00\rangle`` and
@@ -168,7 +170,11 @@ qu = build(pre)
    A part that is zero to rounding is dropped (at most ``10\,\varepsilon`` times the largest
    part, in norm). A multiple of the identity is added to the first other part;
    alone, it is an error, since it only changes the global phase. Each part must be Hermitian.
-   With several parts, the label `l` gives `l_1`, `l_2`, ….
+   With several parts, the label `l` gives `l_1`, `l_2`, …. The label `l` stands for all of
+   them: `hamiltonian_term(qu, l)` is the vector of these terms, `update_hamiltonian_term!`
+   changes their coefficient or what it uses (a new matrix is an error, since each has its own),
+   and `remove_hamiltonian_term!` removes them. No other term can take this label. A term
+   `l_1` replaced by one term is still one of them.
 
 ### Functionals
 
@@ -238,14 +244,16 @@ checks are those of a `Model`, with the following ones:
 4. `uses` names arguments of the problem, and not `:time` when the problem is declared
    autonomous;
 5. the time point of each `:point` constraint exists;
-6. each operator given by a matrix fits at least one set of sites.
+6. each operator given by a matrix fits at least one set of sites;
+7. there is a variable when there is a `:static` constraint, and a control or a variable when
+   there is an `:input` one, unless the problem has extension arguments.
 
 ### Getters
 
 The getters of a `Model` on times, control, variable, objective, constraints, traits and
 definition apply. `state_components(qu)` gives the names of the entries of a vector, and is
-empty for a matrix. `dynamics_parts` and the getters of the kind `:state` do not apply, and
-throw a `PreconditionError`.
+empty for a matrix. The getters of the kind `:state` answer that there is none: an empty block,
+and the dimension 0. `dynamics_parts` does not apply, and throws a `PreconditionError`.
 
 | Getter | Result |
 | :--- | :--- |
@@ -255,7 +263,7 @@ throw a `PreconditionError`.
 | `state_shape(qu)` | `:propagator`, `:state` or `:states` |
 | `initial_state(qu)` | ``E``, with the size of the state |
 | `hamiltonian_terms(qu)` | the terms, in order |
-| `hamiltonian_term(qu, label)` | one term |
+| `hamiltonian_term(qu, label)` | one term (a vector for the label of several terms) |
 | `hamiltonian_coefficients(qu)` | `a!(a, t, u, v)`, which writes the ``K`` coefficients |
 | `locality(qu)` | the largest number of sites of a term |
 | `operators(qu)` | the names declared, with their sources |
