@@ -1144,53 +1144,6 @@ end
     @test any(here, frames)
 end
 
-alloc_endpoint(g, r, x0, xf, v) = @allocated g(r, x0, xf, v)
-alloc_value(f, args::Vararg{Any,N}) where {N} = @allocated f(args...)
-
-@testset "the text of a statement is a field" begin
-    ocp = @def begin
-        t ∈ [0, 1], time
-        x ∈ R², state
-        u ∈ R, control
-        ẋ(t) == [x₂(t), u(t)]
-        x(0) == [1, 2]
-        x₁(1)^2 + x₂(1) ≤ 4, ends
-        x₁(t) + u(t) ≤ 9, mixed
-        x₁(1) + ∫(u(t)^2) → min
-    end
-    c!, b! = path_constraints_nl(ocp).f!, boundary_constraints_nl(ocp).f!
-    f!, f0, g = dynamics(ocp), lagrange(ocp), mayer(ocp)
-    for (f, txt) in (
-        (f!, "ẋ(t) == [x₂(t), u(t)]"),
-        (f0, "x₁(1) + ∫(u(t)^2) → min"),
-        (g, "x₁(1) + ∫(u(t)^2) → min"),
-    )
-        @test f.statement == txt && occursin(txt, sprint(show, f))
-        @test !occursin("→ min", string(typeof(f))) && !occursin("==", string(typeof(f)))
-    end
-    # two functions are equal when their statements are too
-    other = typeof(f!)(f!.f, f!.s, f!.dims, "another statement")
-    same = typeof(f!)(f!.f, f!.s, f!.dims, String(collect(f!.statement)))
-    @test f! == same && hash(f!) == hash(same) && f! != other
-    # inferred, without allocation
-    r, r2 = zeros(1), zeros(2)
-    @test (@inferred f!(r2, 0.0, x̂, 5.0, nothing)) === nothing && r2 == [2, 5]
-    @test (@inferred f0(0.0, x̂, 5.0, nothing)) == 25 && (@inferred g(x̂, ŷ, nothing)) == 3
-    @inferred c!(r, 0.0, x̂, 5.0, nothing)
-    @test r == [6]
-    for f in (f!, c!)
-        out = f === f! ? r2 : r
-        alloc_path(f, out, 0.0, x̂, 5.0, nothing)
-        @test alloc_path(f, out, 0.0, x̂, 5.0, nothing) == 0
-    end
-    e = zeros(dimension(boundary_constraints_nl(ocp)))
-    @inferred b!(e, x̂, ŷ, nothing)
-    alloc_endpoint(b!, e, x̂, ŷ, nothing)
-    @test alloc_endpoint(b!, e, x̂, ŷ, nothing) == 0
-    alloc_value(f0, 0.0, x̂, 5.0, nothing), alloc_value(g, x̂, ŷ, nothing)
-    @test alloc_value(f0, 0.0, x̂, 5.0, nothing) == 0 == alloc_value(g, x̂, ŷ, nothing)
-end
-
 @testset "wrong length at run time" begin
     z = zeros(3)
     ocp = @def begin

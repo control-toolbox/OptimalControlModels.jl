@@ -125,7 +125,7 @@ has_interior_times(state) = false
 has_entries(state) = false
 
 "The captured function `f` of a statement, with what the state requires of its values."
-checked_values(state, f, statement::String) = f
+checked_values(state, f, statement::Symbol) = f
 
 function NameTable(pre::PreModel, given::Set{Symbol}=Set{Symbol}())
     names = Dict{Symbol,Tuple{Symbol,Int}}()
@@ -655,48 +655,40 @@ end
 # Functions
 # ---------------------------------------------------------------------------------------
 
-# The text of the statement is a field of the function: it is in the messages and in the display
-# of the function, and is not read when the function is called, except for an error.
+# `W` is the statement, as a symbol: it is in the messages and in the display of the
+# function, and costs nothing when the function is called.
 
-"""
-A function made from a statement. Its fields are those that `@statement_function` gives, the
-text of the statement (`statement`) included.
-"""
-abstract type StatementFunction end
+"A function made from a statement."
+abstract type StatementFunction{W} end
 
-statement_of(f::StatementFunction) = f.statement
+statement_of(::StatementFunction{W}) where {W} = W
 
-# the same function, of the same statement, with equal prepared values
+# the same function, with equal prepared values
 function Base.:(==)(a::F, b::F) where {F<:StatementFunction}
-    a === b && return true
-    return a.f === b.f && a.statement == b.statement && a.dims == b.dims && a.s == b.s
+    return a === b || (a.f === b.f && a.dims == b.dims && a.s == b.s)
 end
 Base.:(==)(a::StatementFunction, b::StatementFunction) = false
-function Base.hash(a::StatementFunction, h::UInt)
-    return hash(a.s, hash(a.dims, hash(a.statement, hash(a.f, h))))
-end
+Base.hash(a::StatementFunction, h::UInt) = hash(a.s, hash(a.dims, hash(a.f, h)))
 
 # defines the type `T` of the functions of one shape
 macro statement_function(T, doc)
     doc *= " Made from a statement; extension arguments are accepted and ignored."
     return esc(
         quote
-            @doc $doc struct $T{F,S<:Tuple} <: $StatementFunction
+            @doc $doc struct $T{W,F,S<:Tuple} <: $StatementFunction{W}
                 "the captured expression"
                 f::F
                 "selectors of its sites"
                 s::S
                 "dimensions of the state, of the control and of the variable"
                 dims::NTuple{3,Int}
-                "text of the statement"
-                statement::String
             end
             function $T(r::$Resolved, statement::AbstractString)
-                txt = String(statement)
-                f = $checked_values(r.state, r.captured.f, txt)
-                return $T(f, Tuple(r.selectors), r.dims, txt)
+                f = $checked_values(r.state, r.captured.f, Symbol(statement))
+                s = Tuple(r.selectors)
+                return $T{Symbol(statement),typeof(f),typeof(s)}(f, s, r.dims)
             end
-            Base.show(io::IO, f::$T) = print(io, $(string(T)), "(", f.statement, ")")
+            Base.show(io::IO, ::$T{W}) where {W} = print(io, $(string(T)), "(", W, ")")
         end
     )
 end
@@ -740,42 +732,36 @@ _read(::ControlNow) = :control, 0
 _read(::Variable) = :variable, 0
 _read(::Component{S,I}) where {S,I} = first(_read(S())), I
 
-@inline function (p::PathFunction)(r, t, x, u, v, ext...)
-    return write_values!(r, p.f(p.s, PathPoint(t, x, u, v)), p.statement)
+@inline function (p::PathFunction{W})(r, t, x, u, v, ext...) where {W}
+    return write_values!(r, p.f(p.s, PathPoint(t, x, u, v)), Val(W))
 end
 @inline (p::PathValue)(t, x, u, v, ext...) = p.f(p.s, PathPoint(t, x, u, v))
-@inline function (p::EndpointFunction)(r, x0, xf, v, ext...)
-    return write_values!(r, p.f(p.s, EndPoints(x0, xf, v)), p.statement)
+@inline function (p::EndpointFunction{W})(r, x0, xf, v, ext...) where {W}
+    return write_values!(r, p.f(p.s, EndPoints(x0, xf, v)), Val(W))
 end
 @inline (p::EndpointValue)(x0, xf, v, ext...) = p.f(p.s, EndPoints(x0, xf, v))
 
-@noinline function length_error(n, m, statement::String)
-    throw(DimensionMismatch("`$statement`: the expression has $m values, $n are expected"))
+@noinline function length_error(n, m, ::Val{W}) where {W}
+    throw(DimensionMismatch("`$W`: the expression has $m values, $n are expected"))
 end
 
-"""
-    write_values!(r, y, statement)
-
-Write in the buffer `r` the value `y` of the expression of a statement, whose text is for the
-message of an error.
-"""
-@inline function write_values!(r, y::Tuple, statement)
-    length(r) == length(y) || length_error(length(r), length(y), statement)
+@inline function write_values!(r, y::Tuple, w)
+    length(r) == length(y) || length_error(length(r), length(y), w)
     ntuple(i -> (r[firstindex(r) + i - 1]=y[i]; nothing), Val(length(y)))
     return nothing
 end
-@inline function write_values!(r, y::Number, statement)
-    length(r) == 1 || length_error(length(r), 1, statement)
+@inline function write_values!(r, y::Number, w)
+    length(r) == 1 || length_error(length(r), 1, w)
     r[firstindex(r)] = y
     return nothing
 end
-@noinline function _matrix_error(y, statement::String)
+@noinline function _matrix_error(y, ::Val{W}) where {W}
     size = join(Base.size(y), "×")
-    throw(DimensionMismatch("`$statement`: the expression is a $size array, not a vector"))
+    throw(DimensionMismatch("`$W`: the expression is a $size array, not a vector"))
 end
-@inline function write_values!(r, y, statement)
-    length(r) == length(y) || length_error(length(r), length(y), statement)
-    y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, statement)
+@inline function write_values!(r, y, w)
+    length(r) == length(y) || length_error(length(r), length(y), w)
+    y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, w)
     r .= y
     return nothing
 end

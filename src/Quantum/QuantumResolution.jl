@@ -125,37 +125,36 @@ end
 @statement_function StaticFunction "Function of the variable, in place: `h!(r, v)`."
 @statement_function PointFunction "Function of the state at one instant, in place: `d!(r, q, v)`."
 
-@inline function (p::InputFunction)(r, t, u, v, ext...)
-    return write_values!(r, p.f(p.s, PathPoint(t, nothing, u, v)), p.statement)
+@inline function (p::InputFunction{W})(r, t, u, v, ext...) where {W}
+    return write_values!(r, p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
 end
 @inline (p::InputValue)(t, u, v, ext...) = p.f(p.s, PathPoint(t, nothing, u, v))
-@inline function (p::StaticFunction)(r, v, ext...)
-    return write_values!(r, p.f(p.s, EndPoints(nothing, nothing, v)), p.statement)
+@inline function (p::StaticFunction{W})(r, v, ext...) where {W}
+    return write_values!(r, p.f(p.s, EndPoints(nothing, nothing, v)), Val(W))
 end
-@inline function (p::PointFunction)(r, q, v, ext...)
-    return write_values!(r, p.f(p.s, OnePoint(q, v)), p.statement)
+@inline function (p::PointFunction{W})(r, q, v, ext...) where {W}
+    return write_values!(r, p.f(p.s, OnePoint(q, v)), Val(W))
 end
 
 # The captured expression of a quantum problem: a complex value is an error, also when its
 # imaginary part is zero, since the conversion to a real number would hide a mistake.
-struct RealValued{F}
+struct RealValued{W,F}
     f::F
-    statement::String
 end
-function Resolution.checked_values(::QuantumState, f, statement::String)
-    return RealValued(f, statement)
+function Resolution.checked_values(::QuantumState, f, statement::Symbol)
+    return RealValued{statement,typeof(f)}(f)
 end
-@inline (g::RealValued)(s, z) = _real(g.f(s, z), g.statement)
-@inline _real(y::Real, statement) = y
-@inline _real(y::Tuple, statement) = map(a -> _real(a, statement), y)
-@inline _real(y::AbstractArray{<:Real}, statement) = y
-@inline _real(y, statement) = _is_real(y) ? y : _complex_error(statement)
+@inline (g::RealValued{W})(s, z) where {W} = _real(g.f(s, z), Val(W))
+@inline _real(y::Real, w) = y
+@inline _real(y::Tuple, w) = map(a -> _real(a, w), y)
+@inline _real(y::AbstractArray{<:Real}, w) = y
+@inline _real(y, w) = _is_real(y) ? y : _complex_error(w)
 _is_real(y) = !(y isa Number)
 _is_real(y::AbstractArray) = all(a -> a isa Real, y)
-@noinline function _complex_error(statement::String)
+@noinline function _complex_error(::Val{W}) where {W}
     throw(
         IncorrectArgument(
-            "`$statement`: the value is complex";
+            "`$W`: the value is complex";
             suggestion="write `real(…)`, `imag(…)` or `abs2(…)`",
             context="abstract syntax",
         ),
@@ -170,9 +169,9 @@ struct Parts{Y}
     y::Y
 end
 @inline (g::ComplexParts)(s, z) = Parts(g.f(s, z))
-@inline function Resolution.write_values!(r, p::Parts, statement)
+@inline function Resolution.write_values!(r, p::Parts, w)
     k = length(p.y)
-    length(r) == 2k || length_error(length(r), 2k, statement)
+    length(r) == 2k || length_error(length(r), 2k, w)
     for (i, z) in enumerate(p.y)
         r[firstindex(r) + i - 1] = real(z)
         r[firstindex(r) + k + i - 1] = imag(z)

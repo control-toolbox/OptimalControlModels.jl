@@ -29,7 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - These three refusals. See [BREAKING.md](BREAKING.md).
 - **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
-- **The text of a statement is a field of the functions made by `@def`**, no longer a parameter of their type: types are shorter, in stack traces for instance. The display, the messages and `==` are unchanged, and the functions are still inferred and free of allocations. Since a text is not plain data, `isbitstype` is now `false` for these functions. In the domain interface, `Resolution.checked_values`, `Resolution.write_values!` and `Resolution.length_error` take the text as a `String`. See [BREAKING.md](BREAKING.md).
 
 ## [0.1.0] - 2026-12-10
 
