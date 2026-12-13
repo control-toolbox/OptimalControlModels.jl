@@ -1389,6 +1389,17 @@ end
     update_hamiltonian_term!(pre, l; coefficient=(t, u, v) -> u[2])
     @test isnothing(hamiltonian_term(pre, l).text)
     @test hamiltonian_terms(qu) == hamiltonian_terms(PreModel(qu))
+    # a coefficient given to a setter has no text, and still knows its dimensions
+    pre = PreModel(qu)
+    h = only(filter(x -> !isnothing(x.text) && x.text.product === Symbol("u[3](t)"), terms))
+    for x in hamiltonian_terms(pre)
+        remove_hamiltonian_term!(pre, x.label)
+    end
+    hamiltonian_term!(pre, h.sites, h.matrix, h.coefficient; uses=h.uses)
+    @test isempty(reasons(pre))
+    control!(pre, 2; replace=true)
+    @test only(reasons(pre)) ==
+        "a coefficient of the Hamiltonian was written for a control of dimension 4, which now has dimension 2"
     # the message names the component, also in a denominator
     pre = PreModel(qu)
     control!(pre, 2; replace=true)

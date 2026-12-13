@@ -67,14 +67,14 @@ Entry(what::Symbol, i::Int, n::Int) = Entry{what,n == 1}(n == 1 ? 0 : i, n)
 @inline (e::Entry{:variable,false})(t, u, v) = v[e.index]
 
 Basics.reads_time(::Entry{W}) where {W} = W === :time
-# why a factor, written `name`, no longer fits arguments of these dimensions, or `nothing`
+# why a factor, called `name` in the message, no longer fits arguments of these dimensions, or `nothing`
 _obsolete_factor(@nospecialize(f), name, dims) = obsolete_reason(f, dims)
 _obsolete_factor(::Entry{:time}, name, dims) = nothing
 function _obsolete_factor(e::Entry{W}, name, dims) where {W}
     now = dims[W]
     (e.dimension == 1 ? now == 1 : now > 1 && e.index ≤ now) && return nothing
     is = now == 0 ? "is removed" : "has dimension $now"
-    return "`$name` was written for a $W of dimension $(e.dimension), which now $is"
+    return "$name was written for a $W of dimension $(e.dimension), which now $is"
 end
 
 # a factor of the denominator
@@ -116,7 +116,14 @@ Basics.reads_time(@nospecialize(a::WrittenCoefficient)) = reads_time(a.coefficie
 function Basics.obsolete_reason(
     @nospecialize(a::WrittenCoefficient), dims; rows::Bool=false
 )
-    for (f, name) in zip(_factors(a.coefficient), a.text.factors)
+    return _obsolete(a.coefficient, [string("`", x, "`") for x in a.text.factors], dims)
+end
+# without its text, when the coefficient of a term is given to a setter
+function Basics.obsolete_reason(@nospecialize(a::Coefficient), dims; rows::Bool=false)
+    return _obsolete(a, fill("a coefficient of the Hamiltonian", length(a.factors)), dims)
+end
+function _obsolete(@nospecialize(a::Coefficient), names, dims)
+    for (f, name) in zip(_factors(a), names)
         reason = _obsolete_factor(f, name, dims)
         isnothing(reason) || return reason
     end
