@@ -96,7 +96,8 @@ end
     @test !has_parameter(build(pre_with(; parameter=false)))
     old = pre_with(; parameter=false)
     argument!(old, :parameter, ValueParameter("μ", ["μ"]))
-    @test_throws "is not a type" build(old)
+    @test occursin("is WithParameter(), not a type", only(reasons(old)))
+    @test_throws InconsistentModel build(old)
     @test OCM.argument(ocp, :parameter) == ParameterArgument("λ", ["λ"])
     @test OCM.argument(ocp, :state) === state(ocp) && OCM.argument(ocp, :nope) === nothing
     @test extension_arguments(ocp) == (parameter=ParameterArgument("λ", ["λ"]),)

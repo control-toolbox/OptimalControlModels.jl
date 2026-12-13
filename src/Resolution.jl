@@ -510,7 +510,7 @@ function call_reported(@nospecialize(f), e, args...)
         f(args...)
     catch err
         err isa InterruptException && rethrow()
-        fail_resolution("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
+        fail_resolution("`$(text(e))` cannot be evaluated: $(Basics.error_text(err))")
     end
 end
 

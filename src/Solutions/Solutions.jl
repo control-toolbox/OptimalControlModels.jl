@@ -346,7 +346,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         inside = try
             covers(X, t0) && covers(X, tf)
         catch e
-            issue("the domain of the $what cannot be read: $(sprint(showerror, e))")
+            issue("the domain of the $what cannot be read: $(Basics.error_text(e))")
             return nothing
         end
         inside || (
@@ -366,7 +366,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         issue(
             "the $what is not defined on [t0, tf] = [$t0, $tf]";
             suggestion=if !(e isa IncorrectArgument)
-                sprint(showerror, e)
+                Basics.error_text(e)
             elseif g === nothing
                 e.msg
             else
@@ -379,7 +379,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
     y = try
         Y(t0)
     catch e
-        issue("the $what cannot be evaluated at t0 = $t0: $(sprint(showerror, e))")
+        issue("the $what cannot be evaluated at t0 = $t0: $(Basics.error_text(e))")
         return nothing
     end
     ok = isempty(sz) ? y isa Number : (y isa AbstractArray{<:Number} && size(y) == sz)

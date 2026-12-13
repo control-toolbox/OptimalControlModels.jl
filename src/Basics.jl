@@ -116,6 +116,20 @@ function amend(e::NotImplemented; suggestion=e.suggestion, context=e.context)
     return NotImplemented(e.msg; e.required_method, suggestion, context)
 end
 
+# An error as a part of a message: the exceptions of CTBase are displayed in a frame of several
+# lines, which has no place there.
+error_text(e) = sprint(showerror, e)
+error_text(e::Union{InconsistentModel,InconsistentSolution}) = sprint(showerror, e)
+function error_text(e::CTException)
+    said = String[e.msg]
+    for f in (:reason, :got, :expected, :required_method, :suggestion, :context)
+        x = hasfield(typeof(e), f) ? getfield(e, f) : nothing
+        isnothing(x) || push!(said, "$(replace(string(f), '_' => ' ')): $x")
+    end
+    e isa ParsingError && append!(said, (i.msg for i in e.issues))
+    return string(nameof(typeof(e)), ": ", join(said, "; "))
+end
+
 function Base.showerror(io::IO, e::Union{InconsistentModel,InconsistentSolution})
     print(io, nameof(typeof(e)), ": ", e.msg)
     for (k, i) in enumerate(e.issues)

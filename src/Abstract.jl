@@ -260,7 +260,7 @@ function _attempt(f, failures, s::Statement)
             Union{ResolutionFailure,IncorrectArgument,PreconditionError,NotImplemented}
         )
             # a value that a setter does not take
-            e = ResolutionFailure("not accepted: $(sprint(showerror, e))", nothing)
+            e = ResolutionFailure("not accepted: $(Basics.error_text(e))", nothing)
         end
         push!(failures, Failure(s, e))
     end

@@ -41,7 +41,7 @@ is_autonomous(ocp)
 - **An extension argument that is a parameter returns the type**: `parameter_dependence(::MyParameter) = WithParameter()` becomes `parameter_dependence(::MyParameter) = WithParameter`. `build` refuses the old form.
 - **`NoVariable` and `WithVariable` are displayed as `Fixed` and `NonFixed`**, their names in CTBase, for example in the type of a model.
 - **An array of the wrong size given to a function of a quantum model throws a `DimensionMismatch`**, instead of an `IncorrectArgument`: the dynamics, the function of `hamiltonian_coefficients`, `gate_infidelity`, `transfer_infidelity`, `expectation` and the functionals. `e isa IncorrectArgument` becomes `e isa DimensionMismatch`.
-- **Domain interface** (for the maintainers of a fork with a domain submodule): the methods of `Models.time_dependence`, `Models.control_dependence`, `Models.variable_dependence` and `Models.parameter_dependence` for its model return the type (`= TD` instead of `= TD()`), and the field `declared_time_dependence` of its model has the type `Union{Nothing,Type{<:TimeDependence}}`. An error in a function that a GPU kernel may call is a `DimensionMismatch` with a `LazyString`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): the methods of `Models.time_dependence`, `Models.control_dependence`, `Models.variable_dependence` and `Models.parameter_dependence` for its model return the type (`= TD` instead of `= TD()`; the predicates refuse the old form), and the field `declared_time_dependence` of its model has the type `Union{Nothing,Type{<:TimeDependence}}`. An error in a function that a GPU kernel may call is a `DimensionMismatch` with a `LazyString`.
 
 ## Breaking changes (0.2.0)
 

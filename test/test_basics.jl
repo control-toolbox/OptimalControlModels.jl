@@ -40,6 +40,50 @@
     @test a isa PreconditionError && (a.reason, a.context) == ("why", "here")
 end
 
+# an error thrown by a function of the user, inside a message: on one line
+@testset "an error in the text of another" begin
+    text = Basics.error_text
+    e = IncorrectArgument("inner"; got="1", suggestion="s")
+    @test text(e) == "IncorrectArgument: inner; got: 1; suggestion: s"
+    @test text(PreconditionError("late"; reason="why")) ==
+        "PreconditionError: late; reason: why"
+    @test text(Basics.parsing_error([Issue("a"), Issue("b")])) ==
+        "ParsingError: 2 statements are not understood; a; b"
+    @test text(InconsistentModel([Issue("a")])) ==
+        sprint(showerror, InconsistentModel([Issue("a")]))
+    @test text(ErrorException("x")) == "x"
+    ocp = build(OCM.TestKit.problem(:double_integrator_energy).pre)
+    i = try
+        Solution(ocp; state=t -> throw(e), control=t -> 0.0, objective=0.0, successful=true)
+        nothing
+    catch err
+        err.issues
+    end
+    @test any(x -> endswith(x.msg, text(e)), i) && !any(x -> occursin('\n', x.msg), i)
+end
+
+# the traits of a model type written before v0.3, as values: an error, not a false answer
+struct ValueTraitsModel <: AbstractModel end
+OCM.Models.time_dependence(::ValueTraitsModel) = Autonomous()
+OCM.Models.control_dependence(::ValueTraitsModel) = WithControl()
+OCM.Models.variable_dependence(::ValueTraitsModel) = NoVariable()
+OCM.Models.parameter_dependence(::ValueTraitsModel) = NoParameter()
+@testset "traits given as values" begin
+    for f in (
+        is_autonomous,
+        is_nonautonomous,
+        has_control,
+        is_control_free,
+        has_variable,
+        has_parameter,
+    )
+        @test_throws "is not a type" f(ValueTraitsModel())
+        ocp = build(OCM.TestKit.problem(:double_integrator_energy).pre)
+        @test @inferred(f(ocp)) === f(typeof(ocp)) === @inferred(f(typeof(ocp)))
+        @test allocs(f, ocp) == 0
+    end
+end
+
 @testset "traits and predicates" begin
     @test is_autonomous(Autonomous())
     @test !is_autonomous(NonAutonomous())

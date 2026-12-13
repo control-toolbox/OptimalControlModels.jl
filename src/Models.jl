@@ -256,6 +256,18 @@ function validate(pre::PreModel)
         end
     end
     append!(issues, state_issues(st, pre, time_dependence(pre) === Autonomous))
+    # a value, `WithParameter()`, would count as no parameter
+    for (key, a) in pre.extensions
+        d = parameter_dependence(a)
+        d isa Type{<:ParameterDependence} || push!(
+            issues,
+            Issue(
+                "parameter_dependence of the argument :$key is $(repr(d)), not a type";
+                suggestion="return WithParameter or NoParameter, without parentheses",
+                context="build",
+            ),
+        )
+    end
     if !isnothing(tm)
         q = isnothing(va) ? 0 : dimension(va)
         p0, pf = initial_point(tm), final_point(tm)
@@ -331,21 +343,6 @@ function validate(pre::PreModel)
     return issues
 end
 
-# the trait is a type: a value, `WithParameter()`, would otherwise count as no parameter
-function _is_parameter(a)
-    d = parameter_dependence(a)
-    d isa Type{<:ParameterDependence} || throw(
-        IncorrectArgument(
-            "parameter_dependence of a $(nameof(typeof(a))) is not a type";
-            got=repr(d),
-            expected="WithParameter or NoParameter",
-            suggestion="return the type, without parentheses",
-            context="build",
-        ),
-    )
-    return d === WithParameter
-end
-
 """
 $(TYPEDSIGNATURES)
 
@@ -361,7 +358,11 @@ function build(pre::PreModel; warn::Bool=true)
     CD = isnothing(pre.control) ? ControlFree : WithControl
     VD = isnothing(pre.variable) ? NoVariable : WithVariable
     ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
-    PD = any(_is_parameter, values(ext)) ? WithParameter : NoParameter
+    PD = if any(a -> parameter_dependence(a) === WithParameter, values(ext))
+        WithParameter
+    else
+        NoParameter
+    end
     def = current_definition(pre.definition, pre)
     blocks = assemble_constraints(pre)
     warn && foreach(b -> _merge_warnings(b, pre), blocks)
@@ -532,12 +533,38 @@ Basics.control_dependence(::Type{<:Model{TD,CD}}) where {TD,CD} = CD
 Basics.variable_dependence(::Type{<:Model{TD,CD,VD}}) where {TD,CD,VD} = VD
 Arguments.parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD
 
-# every model has the traits of CTBase, whose predicates (`is_autonomous`, …) then apply
+# Every model has the traits of CTBase. The predicates check what the methods of another type of
+# model return: with a value, `Autonomous()`, they would all be false.
 const _ModelOrType = Union{AbstractModel,Type{<:AbstractModel}}
 Traits.has_time_dependence_trait(::_ModelOrType) = true
 Traits.has_control_dependence_trait(::_ModelOrType) = true
 Traits.has_variable_dependence_trait(::_ModelOrType) = true
-Basics.has_parameter(m::_ModelOrType) = parameter_dependence(m) === WithParameter
+@inline function _trait(accessor::A, m, ::Type{F}) where {A,F}
+    d = accessor(m)
+    d isa Type{<:F} || _not_a_trait(accessor, m, d)
+    return d
+end
+@noinline function _not_a_trait(accessor, m, d)
+    T = m isa Type ? m : typeof(m)
+    return throw(
+        IncorrectArgument(
+            "$(nameof(accessor)) of a $(nameof(T)) is not a type";
+            got=repr(d),
+            suggestion="return the type, without parentheses",
+            context="traits of a model",
+        ),
+    )
+end
+for (f, accessor, F, T) in (
+    (:is_autonomous, :time_dependence, :TimeDependence, :Autonomous),
+    (:is_nonautonomous, :time_dependence, :TimeDependence, :NonAutonomous),
+    (:has_control, :control_dependence, :ControlDependence, :WithControl),
+    (:is_control_free, :control_dependence, :ControlDependence, :ControlFree),
+    (:has_variable, :variable_dependence, :VariableDependence, :WithVariable),
+    (:has_parameter, :parameter_dependence, :ParameterDependence, :WithParameter),
+)
+    @eval Basics.$f(m::_ModelOrType) = _trait($accessor, m, $F) === $T
+end
 
 # ---------------------------------------------------------------------------------------
 # Arguments

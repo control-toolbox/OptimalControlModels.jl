@@ -11,6 +11,7 @@ module Syntax
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Unicode: Unicode
+using ..Basics: Basics
 
 export Site, Captured, Statement, Derivative
 export parse_block, statement_code
@@ -1114,7 +1115,7 @@ function _expand_macro(r::Reader, e)
     catch err
         err isa InterruptException && rethrow()
         err isa LoadError && (err = err.error)
-        fail_syntax("the macro `$shown` cannot be expanded: $(sprint(showerror, err))")
+        fail_syntax("the macro `$shown` cannot be expanded: $(Basics.error_text(err))")
     end
     # what a macro can tell the compiler has no place in a formula
     _has_head(x, (:inbounds, :loopinfo, :simdloop, :meta, :gc_preserve, :boundscheck)) &&
