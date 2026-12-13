@@ -88,11 +88,19 @@ _inverted(g::Inverse) = g.f
 Schrodinger.coefficient_text(a::Coefficient) = " `$(a.text)`"
 Base.show(io::IO, a::Coefficient) = print(io, "Coefficient(", a.text, ")")
 
-@inline (a::Coefficient)(t, u, v, ext...) = _times(a.scale, a.factors, t, u, v)
-@inline _times(c, ::Tuple{}, t, u, v) = c
-@inline function _times(c, fs::Tuple, t, u, v)
-    return _times(c * first(fs)(t, u, v), Base.tail(fs), t, u, v)
+@inline (a::Coefficient)(t, u, v, ext...) = _times(a.scale, nothing, a.factors, t, u, v)
+# The product of the numbers, `c`, and that of the arrays, `y`, are separate, since a number times
+# an array makes a new one: `2 * u(t)' * u(t)` is `2 * (u(t)' * u(t))`, without allocation.
+@inline _times(c, ::Nothing, ::Tuple{}, t, u, v) = c
+@inline _times(c, y, ::Tuple{}, t, u, v) = c * y
+@inline function _times(c, y, fs::Tuple, t, u, v)
+    d, z = _product(c, y, first(fs)(t, u, v))
+    return _times(d, z, Base.tail(fs), t, u, v)
 end
+@inline _product(c, y, x::Number) = (c * x, y)
+@inline _product(c, ::Nothing, x::Number) = (c * x, nothing)
+@inline _product(c, ::Nothing, x) = (c, x)
+@inline _product(c, y, x) = _product(c, nothing, y * x)
 
 _function(@nospecialize(f)) = f
 _function(@nospecialize(g::Inverse)) = g.f

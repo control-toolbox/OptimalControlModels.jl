@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`quantum_state!` accepts the shape `:states`**, which `state_shape` returns, with the number of states in the new keyword `count`.
 - **A grid outside `[t0, tf]`** given to `computed_violation` or `TestKit.check_solution` is an `IncorrectArgument` with the points, instead of a `DomainError`, and so is a tolerance that is not a positive number (`tol=NaN` accepted everything).
 - **Labels and kinds given as strings** are accepted by `multipliers`, `has_multipliers`, `multiplier` and `computed_violation`, and `multipliers` says when it is given a label, or a symbol that is not a kind.
+- **A coefficient of a Hamiltonian with an inner product**, as `2 * u(t)' * u(t) * X₁`, is evaluated without allocation.
 - **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
 
 ### 🧪 Testing
