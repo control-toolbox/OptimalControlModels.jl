@@ -15,7 +15,11 @@ The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosys
 
 ## About control-toolbox
 
-The **control-toolbox** ecosystem brings together [Julia](https://julialang.org) packages for mathematical control and its applications. Its root package, [OptimalControl.jl](https://github.com/control-toolbox/OptimalControl.jl), models and solves optimal control problems defined by ordinary differential equations. [OptimalControlProblems.jl](https://github.com/control-toolbox/OptimalControlProblems.jl) is a collection of benchmark problems.
+The **control-toolbox** ecosystem brings together [Julia](https://julialang.org) packages for mathematical control and its applications. Three packages cover optimal control together: a collection of problems, a modeller and a solver. They complement each other, and each of them can also be used on its own.
+
+- [OptimalControlProblems.jl](https://github.com/control-toolbox/OptimalControlProblems.jl) is a collection of optimal control problems, for testing and benchmarking. Each problem is available in one or more modelings (**OptimalControl**, **JuMP**, **ModelingToolkit**), ready to be solved with the solver of your choice.
+- [OptimalControlModels.jl](https://github.com/control-toolbox/OptimalControlModels.jl) is a modeller: it describes optimal control problems, quantum control included, with a functional API or an abstract syntax close to the mathematics, for any solver or tool.
+- [OptimalControl.jl](https://github.com/control-toolbox/OptimalControl.jl) is a solver: it solves optimal control problems defined by ordinary differential equations, by direct and indirect methods, on CPU and GPU.
 
 ## Installation
 

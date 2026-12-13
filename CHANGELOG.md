@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📚 Documentation
+
+- **Place in control-toolbox**: the README presents OptimalControlModels.jl next to OptimalControlProblems.jl and
+  OptimalControl.jl, at the same level.
+
 ## [0.2.0] - 2026-12-13
 
 ### 💥 Breaking Changes
