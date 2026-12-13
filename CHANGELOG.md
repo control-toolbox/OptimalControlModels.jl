@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `TestKit.check_solution` says what it does not see: the objective reported is not compared with the cost, and a jump of the costate between two points of the grid is missed.
 - The getters of a solution return what it stores, which is not to be changed (`variable`, the multipliers of endpoint shape, `infos`, `time_grid`).
+- **A logo**, on the site and in the README. It is derived from the Julia logo (© Stefan Karpinski) and is under the same licence, CC BY-NC-SA 4.0; the package stays under MIT.
 
 ### ⚠️ Breaking Changes
 
