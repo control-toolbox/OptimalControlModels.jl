@@ -35,9 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Labels and kinds given as strings** are accepted by `multipliers`, `has_multipliers`, `multiplier` and `computed_violation`, and `multipliers` says when it is given a label, or a symbol that is not a kind.
 - **A coefficient of a Hamiltonian with an inner product**, as `2 * u(t)' * u(t) * X₁`, is evaluated without allocation.
 - **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
+- **Errors of wrong length in the functions made by `@def`**: the message is a `LazyString`, with the same text and the same exception (`DimensionMismatch`). Building a string kept the functions in place (dynamics, constraints) from being compiled for a GPU. A formula that makes an array, as `A * x(t)`, still allocates it, and cannot be called in a GPU kernel; a literal `[x₂(t), u(t)]` can.
 
 ### 🧪 Testing
 
+- The functions made by `@def` are tested to be plain data (`isbits`), and analysed by JET.
 - The minimal domain (`test/domains/MatrixDomain.jl`) has `dynamics_parts`, and is checked by `TestKit.check_conventions`. The guard of the domain interface refuses an internal module under another name (an assignment, `getfield`).
 
 ### 📚 Documentation
@@ -50,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### ⚠️ Breaking Changes
 
 - The refusals above. See [BREAKING.md](BREAKING.md).
+- **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
 
 ## [0.1.0] - 2026-12-10
 

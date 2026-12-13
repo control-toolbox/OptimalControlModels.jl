@@ -15,7 +15,7 @@ using ..Objective
 using ..Objective: cost_term, is_cost
 
 export current_definition
-export PreModel, AbstractDefinition, EmptyDefinition, ExpressionDefinition
+export PreModel, AbstractDefinition, EmptyDefinition
 export time!,
     state!, control!, variable!, dynamics!, objective!, time_dependence!, definition!
 export is_declared, declared_names, argument, time_point!
@@ -28,9 +28,11 @@ export argument!, remove_argument!, remove_control!, remove_variable!, remove_ti
 """
 $(TYPEDEF)
 
-Abstract type of an abstract definition of a problem (for instance an expression
-produced by a parser that targets the functional API). OCM stores it and never
-interprets it.
+Abstract type of an abstract definition of a problem (for instance what a parser that targets
+the functional API keeps of its input), stored with `definition!`. OCM stores it and
+never interprets it. A subtype that holds a mutable object implements `copy`, `==` and `hash`;
+one that has an expression or a text of its own adds a method to `expression` or to
+`definition_text`, and one that can become obsolete adds a method to `current_definition`.
 """
 abstract type AbstractDefinition end
 
@@ -69,25 +71,9 @@ Throws when the form of dynamics `d` (`nothing` for a function) cannot be that o
 """
 check_dynamics(@nospecialize(state), @nospecialize(d), setter::String) = nothing
 
-"""
-$(TYPEDEF)
-
-An abstract definition given as a Julia expression.
-
-$(TYPEDFIELDS)
-"""
-struct ExpressionDefinition <: AbstractDefinition
-    "the expression (a private copy of the one given)"
-    expr::Expr
-    ExpressionDefinition(ex::Expr) = new(deepcopy(ex))
-end
-
 # Copies of a definition handed out by the getters: an immutable definition is itself; a
 # definition holding a mutable object adds a method.
 Base.copy(d::AbstractDefinition) = d
-Base.copy(d::ExpressionDefinition) = ExpressionDefinition(d.expr)   # the constructor copies
-Base.:(==)(a::ExpressionDefinition, b::ExpressionDefinition) = a.expr == b.expr
-Base.hash(d::ExpressionDefinition, h::UInt) = hash(d.expr, hash(:ExpressionDefinition, h))
 
 # ---------------------------------------------------------------------------------------
 # PreModel
@@ -98,7 +84,7 @@ $(TYPEDEF)
 
 Mutable description of an optimal control problem, written with the setters (`time!`,
 `state!`, `control!`, `variable!`, `dynamics!`, `objective!`, `constraint!`,
-`time_dependence!`, `definition!`, `argument!`) and frozen into a `Model` by `build`.
+`time_dependence!`, `argument!`) and frozen into a `Model` by `build`.
 
 Its fields are internal: read it with the getters, which have the names of the getters of
 a model (`times`, `state`, `objective`, `constraint`, …) and return `nothing` for what is
@@ -1058,17 +1044,14 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Store an abstract definition of the problem. An `Expr` is copied and wrapped in an
-`ExpressionDefinition`.
+Store the abstract definition `d` of the problem, as it is given. This is a function for the
+developer of a parser, public and not exported: `@def` stores the definition of its problems
+itself.
 """
 function definition!(pre::PreModel, d::AbstractDefinition; replace::Bool=false)
     check_once(pre, :definition, replace, "definition!")
     pre.definition = d
     return nothing
-end
-function definition!(pre::PreModel, ex::Expr; replace::Bool=false)
-    # ExpressionDefinition copies: the caller's expression may change, the model must not
-    return definition!(pre, ExpressionDefinition(ex); replace=replace)
 end
 
 end # module

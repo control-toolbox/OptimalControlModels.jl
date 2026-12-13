@@ -27,10 +27,13 @@
     @test_throws IncorrectArgument final_time(ocp, 3.0)
     # a second definition, without replace=true
     pre = ct_pre()
-    definition!(pre, :(a = 1))
-    @test_throws PreconditionError definition!(pre, :(a = 2))
-    definition!(pre, :(a = 2); replace=true)
+    OCM.definition!(pre, BlockDefinition(:(a = 1)))
+    @test_throws PreconditionError OCM.definition!(pre, BlockDefinition(:(a = 2)))
+    OCM.definition!(pre, BlockDefinition(:(a = 2)); replace=true)
     @test definition(pre).expr == :(a = 2)
+    # an expression as a definition: OCM keeps the statements of `@def`, and a parser of its
+    # own brings its type of definition
+    @test_throws MethodError OCM.definition!(ct_pre(), :(a = 1))
 end
 
 @testset "another result" begin

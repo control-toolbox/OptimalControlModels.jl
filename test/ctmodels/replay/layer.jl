@@ -66,9 +66,15 @@ module Components
     function (::Type{BolzaObjectiveModel})(f::Function, g::Function, c::Symbol)
         return O.ObjectiveFunction(c, (O.MayerTerm(f), O.LagrangeTerm(g)))
     end
-    const AbstractDefinition, EmptyDefinition, Definition = O.AbstractDefinition,
-    O.EmptyDefinition,
-    O.ExpressionDefinition
+    const AbstractDefinition, EmptyDefinition = O.AbstractDefinition, O.EmptyDefinition
+    struct Definition <: AbstractDefinition     # an expression, as CTModels keeps it
+        expr::Expr
+    end
+    Base.copy(d::Definition) = Definition(deepcopy(d.expr))
+    Base.:(==)(a::Definition, b::Definition) = a.expr == b.expr
+    Base.hash(d::Definition, h::UInt) = hash(d.expr, hash(:Definition, h))
+    O.expression(d::Definition) = deepcopy(d.expr)
+    O.Display.definition_text(d::Definition) = string(d.expr)
     const Autonomous, NonAutonomous = O.Autonomous, O.NonAutonomous
     name(x) = O.name(x)
     name(::Nothing) = ""
@@ -329,16 +335,13 @@ module Building
     Base.show(io::IO, m::MIME"text/plain", p::PreModel) = show(io, m, raw(p))
     Base.deepcopy(p::PreModel) = PreModel(copy(raw(p)))
     for f in (
-        :state!,
-        :control!,
-        :time!,
-        :dynamics!,
-        :objective!,
-        :constraint!,
-        :definition!,
-        :time_dependence!,
+        :state!, :control!, :time!, :dynamics!, :objective!, :constraint!, :time_dependence!
     )
         @eval $f(p::PreModel, a...; kw...) = O.$f(raw(p), a...; kw...)
+    end
+    definition!(p::PreModel, d; kw...) = O.definition!(raw(p), d; kw...)
+    function definition!(p::PreModel, ex::Expr; kw...)
+        return definition!(p, Main.CTModels.Components.Definition(ex); kw...)
     end
     variable!(p::PreModel, q::Int, a...) = q == 0 ? nothing : O.variable!(raw(p), q, a...)
     build(p::PreModel; kw...) = O.build(raw(p); kw...)

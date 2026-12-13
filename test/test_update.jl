@@ -8,8 +8,13 @@ using OptimalControlModels:
     has_complete_definition,
     StatementDefinition,
     EmptyDefinition,
+    AbstractDefinition,
+    definition!,
     is_declared,
     map_functions
+
+# a definition given by another package
+struct OtherDefinition <: AbstractDefinition end
 
 plain(x) = sprint(show, MIME"text/plain"(), x)
 items(x) = map(r -> r.item, statements(x))
@@ -70,7 +75,7 @@ end
     @update! pre x ∈ R², state
     state!(pre, 3, "y"; replace=true)
     @test !is_declared(pre, :definition)
-    @test isnothing(definition!(pre, :(a; b)))
+    @test isnothing(definition!(pre, OtherDefinition()))
     # reopened and built again: the same model
     @test build(PreModel(ocp)) == ocp
     @test hash(build(PreModel(ocp))) == hash(ocp)
@@ -409,7 +414,7 @@ end
     end
     pre = PreModel()
     @test !has_complete_definition(pre)
-    definition!(pre, :(a; b))
+    definition!(pre, OtherDefinition())
     @test !has_complete_definition(pre)
 end
 
@@ -451,12 +456,12 @@ end
     s = plain(ocp)
     @test occursin("dy/ds = [b(s), 0]", s) && occursin("maximise a(1)", s)
     @test occursin("b(y(t0), y(tf)) = 0.0", s)
-    # an expression given by hand no longer holds after an update
+    # a definition given by another package no longer holds after an update
     pre = PreModel(ocp)
-    definition!(pre, :(a; b); replace=true)
+    definition!(pre, OtherDefinition(); replace=true)
     @update! pre a(s) ≤ 1
     @test items(pre) == [(:constraint, :state_1)]
-    definition!(pre, :(a; b); replace=true)
+    definition!(pre, OtherDefinition(); replace=true)
     @update! pre state_1, remove
     @test definition(pre) isa EmptyDefinition
 end

@@ -1147,6 +1147,54 @@ end
     @test any(here, frames)
 end
 
+alloc_endpoint(g, r, x0, xf, v) = @allocated g(r, x0, xf, v)
+alloc_value(f, args::Vararg{Any,N}) where {N} = @allocated f(args...)
+
+@testset "the functions made by @def: plain data, inferred, no allocation" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ẋ(t) == [x₂(t), u(t)]
+        x(0) == [1, 2]
+        x₁(1)^2 + x₂(1) ≤ 4, ends
+        x₁(t) + u(t) ≤ 9, mixed
+        x₁(1) + ∫(u(t)^2) → min
+    end
+    c!, b! = path_constraints_nl(ocp).f!, boundary_constraints_nl(ocp).f!
+    f!, f0, g = dynamics(ocp), lagrange(ocp), mayer(ocp)
+    # the text of the statement is in the type: a field would prevent their use on a GPU
+    for f in (f!, c!, b!, f0, g)
+        @test isbits(f)
+    end
+    @test occursin("ẋ(t) == [x₂(t), u(t)]", sprint(show, f!))
+    # the message of an error is not built when it is thrown, for the same reason
+    e = try
+        f!(zeros(3), 0.0, x̂, 5.0, nothing)
+    catch err
+        err
+    end
+    @test e isa DimensionMismatch && e.msg isa LazyString
+    @test e.msg == "`ẋ(t) == [x₂(t), u(t)]`: the expression has 2 values, 3 are expected"
+    # inferred, without allocation
+    r, r2 = zeros(1), zeros(2)
+    @test (@inferred f!(r2, 0.0, x̂, 5.0, nothing)) === nothing && r2 == [2, 5]
+    @test (@inferred f0(0.0, x̂, 5.0, nothing)) == 25 && (@inferred g(x̂, ŷ, nothing)) == 3
+    @inferred c!(r, 0.0, x̂, 5.0, nothing)
+    @test r == [6]
+    for f in (f!, c!)
+        out = f === f! ? r2 : r
+        alloc_path(f, out, 0.0, x̂, 5.0, nothing)
+        @test alloc_path(f, out, 0.0, x̂, 5.0, nothing) == 0
+    end
+    e = zeros(dimension(boundary_constraints_nl(ocp)))
+    @inferred b!(e, x̂, ŷ, nothing)
+    alloc_endpoint(b!, e, x̂, ŷ, nothing)
+    @test alloc_endpoint(b!, e, x̂, ŷ, nothing) == 0
+    alloc_value(f0, 0.0, x̂, 5.0, nothing), alloc_value(g, x̂, ŷ, nothing)
+    @test alloc_value(f0, 0.0, x̂, 5.0, nothing) == 0 == alloc_value(g, x̂, ŷ, nothing)
+end
+
 @testset "wrong length at run time" begin
     z = zeros(3)
     ocp = @def begin
@@ -1265,8 +1313,7 @@ end
 @testset "TestKit problem $k" for (k, ocp) in pairs(abstract_problems())
     tp = TestKit.problem(k)
     ref = build(tp.pre)
-    expected = Base.structdiff(tp.expected, NamedTuple{(:has_abstract_definition,)})
-    @test isempty(TestKit.check_getters(ocp, expected))
+    @test isempty(TestKit.check_getters(ocp, tp.expected))
     @test isempty(TestKit.check_conventions(ocp))
     @test is_autonomous(ocp) == is_autonomous(ref)
     @test constraint_labels(ocp) == constraint_labels(ref)

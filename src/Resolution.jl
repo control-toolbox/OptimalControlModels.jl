@@ -761,8 +761,14 @@ from the type of `y`, so that nothing of the check is left in the function of a 
     throw(DimensionMismatch("`$W`: the cost is $size, not a number"))
 end
 
+# The messages of `length_error` and `_matrix_error` are lazy: building a string in a function
+# called at run time would keep it from being compiled for a GPU.
 @noinline function length_error(n, m, ::Val{W}) where {W}
-    throw(DimensionMismatch("`$W`: the expression has $m values, $n are expected"))
+    throw(
+        DimensionMismatch(
+            LazyString("`", W, "`: the expression has ", m, " values, ", n, " are expected")
+        ),
+    )
 end
 
 @inline function write_values!(r, y::Tuple, w)
@@ -775,9 +781,18 @@ end
     r[firstindex(r)] = y
     return nothing
 end
+# a size, written `2×3` in a lazy message
+struct ArraySize{N}
+    size::NTuple{N,Int}
+end
+Base.show(io::IO, s::ArraySize) = join(io, s.size, "×")
 @noinline function _matrix_error(y, ::Val{W}) where {W}
-    size = join(Base.size(y), "×")
-    throw(DimensionMismatch("`$W`: the expression is a $size array, not a vector"))
+    size = ArraySize(Base.size(y))
+    throw(
+        DimensionMismatch(
+            LazyString("`", W, "`: the expression is a ", size, " array, not a vector")
+        ),
+    )
 end
 @inline function write_values!(r, y, w)
     length(r) == length(y) || length_error(length(r), length(y), w)

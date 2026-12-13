@@ -76,7 +76,7 @@ end
     @test isconcretetype(PreModel)
     for m in (0, 1), q in (0, 2), autonomous in (true, false), def in (true, false)
         pre = ct_pre(; m=m, q=q, autonomous=autonomous)
-        def && definition!(pre, :(ẋ = A * x + B * u))
+        def && OCM.definition!(pre, BlockDefinition(:(ẋ = A * x + B * u)))
         @test isnothing(control(pre)) == (m == 0)
         @test isnothing(variable(pre)) == (q == 0)
         ocp = build(pre)
@@ -424,7 +424,7 @@ end
     end
     for q in (0, 2), autonomous in (true, false), def in (true, false)
         pre = ct_pre(; n=1, m=1, q=q, autonomous=autonomous)
-        def && definition!(pre, ex)
+        def && OCM.definition!(pre, BlockDefinition(ex))
         for p in (pre, build(pre))
             text = sprint(show, MIME"text/plain"(), p)
             @test occursin("ptimal control problem", text)
