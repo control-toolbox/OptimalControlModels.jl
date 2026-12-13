@@ -114,6 +114,7 @@ makedocs(;
         "Tutorial on quantum models" => "quantum-tutorial.md",
         "Developer guide" => "developer.md",
         "API reference" => "api.md",
+        "About" => ["Logo" => "logo.md"],
     ],
 )
 

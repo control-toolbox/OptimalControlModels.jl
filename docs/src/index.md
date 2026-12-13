@@ -26,12 +26,22 @@ hero:
 features:
   - title: Mathematics only
     details: A model stores functions, dimensions, bounds, times, names and labels, and nothing about how the problem is solved.
+    link: /reading
   - title: Editable
     details: A mutable pre-model is built into an immutable, type-stable model, which can be reopened and edited.
+    link: /editing
   - title: As on paper
     details: The macro @def reads the statements of a problem, and @update adds, replaces or removes some of them.
+    link: /abstract
+  - title: Quantum control
+    details: Gates and state transfers on spins and other multi-level systems. The Hamiltonian is written as a sum of local terms, with the same @def.
+    link: /quantum-tutorial
+  - title: Solutions
+    details: What a solver returns is checked against the model and read with getters, the costate and the multipliers included.
+    link: /solutions
   - title: Extensible
     details: New arguments, constraint kinds, cost terms and dynamics forms are new types and methods.
+    link: /developer
 ---
 ```
 
@@ -42,17 +52,9 @@ using Pkg
 Pkg.add("OptimalControlModels")
 ```
 
-## Status
+## Where to go next
 
-Version 0.1. Start with
-[Getting started](getting-started.md), then the [tutorial](tutorial.md); the
+Start with [Getting started](getting-started.md), then the [tutorial](tutorial.md); the
 [specification](spec.md) describes every convention and rule of the functional API, and
-[Abstract syntax](abstract.md) those of `@def` and `@update`.
-
-## Logo
-
-The logo of OptimalControlModels.jl is derived from the
-[Julia logo](https://github.com/JuliaLang/julia-logo-graphics), © Stefan Karpinski, with
-changes, and is under the same licence,
-[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The package itself is
-under the MIT license.
+[Abstract syntax](abstract.md) those of `@def` and `@update`. For quantum control, see the
+[tutorial on quantum models](quantum-tutorial.md) and their [specification](quantum.md).
