@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A coefficient of a Hamiltonian with an inner product**, as `2 * u(t)' * u(t) * X₁`, is evaluated without allocation.
 - **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
 - **Errors of wrong length in the functions made by `@def`**: the message is a `LazyString`, with the same text and the same exception (`DimensionMismatch`). Building a string kept the functions in place (dynamics, constraints) from being compiled for a GPU. A formula that makes an array, as `A * x(t)`, still allocates it, and cannot be called in a GPU kernel; a literal `[x₂(t), u(t)]` can.
+- **The coefficients that `@def` makes for the terms of a Hamiltonian are plain data** (`isbits`) when what they capture is, and can be called in a GPU kernel: the text shown by the display is now in the term (`HamiltonianTerm`), no longer in the coefficient. When the value of a coefficient is not real, the message quotes its factors that are formulas.
 
 ### 🧪 Testing
 

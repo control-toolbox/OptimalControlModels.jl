@@ -627,7 +627,9 @@ end
         ψ̇(t) == -im * (u₁(t) * exp(im * t) * (a₁ + a₁')) * ψ(t), replace
     end
     e = thrown(() -> hamiltonian_matrix(complex_one, 0.1, [0.3, 0.4], nothing))
-    @test e isa IncorrectArgument && occursin("exp(im", e.reason)
+    @test e isa IncorrectArgument &&
+        e.reason ==
+          "the coefficient, with `exp(im * t)`, of a term is a ComplexF64, not a real number"
     Hfull = diagm(ones(4))
     @test says(() -> @terms([2, 2], Hfull + X₁), "as in `W[1, 2]`")
     @test says(
@@ -1159,7 +1161,8 @@ struct OtherFunctional <: OCM.Quantum.AbstractFunctional end
     e = [1, 0, 0, 0]
     q = @pair((∫(u(t)^2) → min))
     @test sprint(show, OCM.statements(q)[1]) == "StatementRecord(v ∈ R, variable)"
-    @test sprint(show, hamiltonian_terms(q)[2].coefficient) == "Coefficient(u(t))"
+    @test sprint(show, hamiltonian_terms(q)[2].coefficient) == "Coefficient(1 factor)"
+    @test hamiltonian_terms(q)[2].text.product === Symbol("u(t)")
     @test sprint(show, OCM.objective(q)) == "ObjectiveFunction(minimise InputCostTerm)"
     pre = PreModel(q)
     control!(pre, 2; replace=true)
@@ -1340,4 +1343,69 @@ end # module
     end
     @test isbits(constraint_block(qu, :input).f!)
     @test isbits(lagrange(qu)) && isbits(mayer(qu))
+end
+
+@testset "the coefficients of the Hamiltonian are plain data" begin
+    g = 0.5
+    qu = @def begin
+        v ∈ R, variable
+        t ∈ [0, 1], time
+        ψ ∈ C² ⊗ C², state
+        u ∈ R⁴, control
+        (X, Y, Z) = spin_matrices, operators
+        ψ(0) == [1, 0, 0, 0]
+        ψ̇(t) ==
+        -im *
+        (
+            Z₁ * Z₂ +
+            ∑(u[2a - 1](t) * X[a] + sin(u[2a](t)) * Y[a] for a in 1:2) +
+            g * u₁(t) / v * Z₁ +
+            t * v * Z₂
+        ) *
+        ψ(t)
+        abs2(ψ₂(1)) → min
+    end
+    terms = hamiltonian_terms(qu)
+    written = filter(h -> !(h.coefficient isa Real), terms)
+    @test length(written) == 6
+    u₀ = [0.1, 0.2, 0.3, 0.4]
+    for h in written
+        # the text is in the term: in the coefficient, it would prevent its use on a GPU
+        @test isbits(h.coefficient) && h.text.product isa Symbol
+        @test (@inferred h.coefficient(0.5, u₀, 2.0)) isa Float64
+    end
+    @test isnothing(only(setdiff(terms, written)).text)
+    products = [string(h.text.product) for h in written]
+    @test "u[3](t)" in products && "sin(u[2 * 2](t))" in products
+    text = sprint(show, MIME("text/plain"), qu)
+    @test all(p -> occursin(p, text), products)
+
+    # the text follows the coefficient through the edits
+    l = written[1].label
+    pre = PreModel(qu)
+    update_hamiltonian_term!(pre, l; matrix=[1 0; 0 -1])
+    @test hamiltonian_term(pre, l).text == written[1].text
+    @test hamiltonian_term(build(pre), l).text == written[1].text
+    update_hamiltonian_term!(pre, l; coefficient=(t, u, v) -> u[2])
+    @test isnothing(hamiltonian_term(pre, l).text)
+    @test hamiltonian_terms(qu) == hamiltonian_terms(PreModel(qu))
+    # a coefficient given to a setter has no text, and still knows its dimensions
+    pre = PreModel(qu)
+    h = only(filter(x -> !isnothing(x.text) && x.text.product === Symbol("u[3](t)"), terms))
+    for x in hamiltonian_terms(pre)
+        remove_hamiltonian_term!(pre, x.label)
+    end
+    hamiltonian_term!(pre, h.sites, h.matrix, h.coefficient; uses=h.uses)
+    @test isempty(reasons(pre))
+    control!(pre, 2; replace=true)
+    @test only(reasons(pre)) ==
+        "a coefficient of the Hamiltonian was written for a control of dimension 4, which now has dimension 2"
+    # the message names the component, also in a denominator
+    pre = PreModel(qu)
+    control!(pre, 2; replace=true)
+    variable!(pre, 2; replace=true)
+    rs = reasons(pre)
+    @test "`u[3](t)` was written for a control of dimension 4, which now has dimension 2" in
+        rs
+    @test "`v` was written for a variable of dimension 1, which now has dimension 2" in rs
 end

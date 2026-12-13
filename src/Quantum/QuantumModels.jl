@@ -13,7 +13,7 @@ using ..Arguments
 using ..Times
 using ..Objective
 using ..Schrodinger
-using ..Schrodinger: SchrodingerFunction, constant_type, resolved_terms
+using ..Schrodinger: SchrodingerFunction, WrittenCoefficient, constant_type, resolved_terms
 using ..Functionals
 using ..PreModels
 using ..Constraints
@@ -128,9 +128,10 @@ Models.parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} 
 # ---------------------------------------------------------------------------------------
 
 function Models.collect_callbacks(d::SchrodingerDynamics)
-    fs = (t.coefficient for t in d.terms if !(t.coefficient isa Number))
+    fs = (_written(t) for t in d.terms if !(t.coefficient isa Number))
     return Callback[Callback(f, true, false) for f in fs]
 end
+_written(t) = isnothing(t.text) ? t.coefficient : WrittenCoefficient(t.coefficient, t.text)
 function Models.collect_callbacks(@nospecialize(t::InputCostTerm))
     return Callback[Callback(t.l, true, false)]
 end

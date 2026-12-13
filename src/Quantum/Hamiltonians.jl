@@ -15,7 +15,7 @@ using ..PreModels
 using ..QuantumSetters: OperatorTable, merged_parts, operator_sources
 using ..Functionals: Expectation, expectation, operator_reason
 using ..Schrodinger: QuantumState, _sites_text, hermitian
-using ..Schrodinger: Schrodinger, coefficient_text
+using ..Schrodinger: Schrodinger, CoefficientText, WrittenCoefficient
 using ..Syntax: Captured
 using ..Syntax: free_names, substitute, text
 using ..QuantumSyntax
@@ -41,6 +41,9 @@ The coefficient of a term, `a(t, u, v)`: a number times the factors of the summa
 something of the problem. The terms of a sum over the sites have coefficients of one type, and
 so have those that are one component of the control.
 
+It is plain data when what the factors capture is, so that it can be called on a GPU: what is
+written in the statement is in the term (`CoefficientText`).
+
 $(TYPEDFIELDS)
 """
 struct Coefficient{T<:Real,F<:Tuple}
@@ -48,8 +51,6 @@ struct Coefficient{T<:Real,F<:Tuple}
     scale::T
     "factors, as functions `l(t, u, v)`"
     factors::F
-    "the product as written, with the values of the indices of the sums"
-    text::Symbol
 end
 
 # One component of the control or of the variable, or the time: a factor without a function of its own. The
@@ -57,11 +58,8 @@ end
 struct Entry{W,Scalar}
     index::Int
     dimension::Int
-    name::Symbol
 end
-function Entry(what::Symbol, i::Int, n::Int, text)
-    return Entry{what,n == 1}(n == 1 ? 0 : i, n, Symbol(text))
-end
+Entry(what::Symbol, i::Int, n::Int) = Entry{what,n == 1}(n == 1 ? 0 : i, n)
 @inline (e::Entry{:time,true})(t, u, v) = t
 @inline (e::Entry{:control,true})(t, u, v) = u
 @inline (e::Entry{:control,false})(t, u, v) = u[e.index]
@@ -69,12 +67,14 @@ end
 @inline (e::Entry{:variable,false})(t, u, v) = v[e.index]
 
 Basics.reads_time(::Entry{W}) where {W} = W === :time
-Basics.obsolete_reason(::Entry{:time}, dims; rows::Bool=false) = nothing
-function Basics.obsolete_reason(e::Entry{W}, dims; rows::Bool=false) where {W}
+# why a factor, called `name` in the message, no longer fits arguments of these dimensions, or `nothing`
+_obsolete_factor(@nospecialize(f), name, dims) = obsolete_reason(f, dims)
+_obsolete_factor(::Entry{:time}, name, dims) = nothing
+function _obsolete_factor(e::Entry{W}, name, dims) where {W}
     now = dims[W]
     (e.dimension == 1 ? now == 1 : now > 1 && e.index ≤ now) && return nothing
     is = now == 0 ? "is removed" : "has dimension $now"
-    return "`$(e.name)` was written for a $W of dimension $(e.dimension), which now $is"
+    return "$name was written for a $W of dimension $(e.dimension), which now $is"
 end
 
 # a factor of the denominator
@@ -84,9 +84,6 @@ end
 @inline (g::Inverse)(t, u, v) = inv(g.f(t, u, v))
 _inverted(g) = Inverse(g)
 _inverted(g::Inverse) = g.f
-
-Schrodinger.coefficient_text(a::Coefficient) = " `$(a.text)`"
-Base.show(io::IO, a::Coefficient) = print(io, "Coefficient(", a.text, ")")
 
 @inline (a::Coefficient)(t, u, v, ext...) = _times(a.scale, nothing, a.factors, t, u, v)
 # The product of the numbers, `c`, and that of the arrays, `y`, are separate, since a number times
@@ -107,10 +104,27 @@ _function(@nospecialize(g::Inverse)) = g.f
 # in a vector, so that nothing is compiled for each tuple
 _factors(@nospecialize(a::Coefficient)) = _list(a.factors)
 _list(@nospecialize(fs::Tuple)) = Any[_function(getfield(fs, k)) for k in 1:nfields(fs)]
+_formula(::FactorValue{W}) where {W} = W
+# for the message of a value that is not real: the factors that are formulas have their text in
+# their type, and the others are components, which are real
+function Schrodinger.coefficient_text(@nospecialize(a::Coefficient))
+    fs = [_formula(f) for f in _factors(a) if f isa FactorValue]
+    return isempty(fs) ? "" : ", with `$(join(fs, "` and `"))`,"
+end
 Basics.reads_time(@nospecialize(a::Coefficient)) = any(reads_time, _factors(a))
+Basics.reads_time(@nospecialize(a::WrittenCoefficient)) = reads_time(a.coefficient)
+function Basics.obsolete_reason(
+    @nospecialize(a::WrittenCoefficient), dims; rows::Bool=false
+)
+    return _obsolete(a.coefficient, [string("`", x, "`") for x in a.text.factors], dims)
+end
+# without its text, when the coefficient of a term is given to a setter
 function Basics.obsolete_reason(@nospecialize(a::Coefficient), dims; rows::Bool=false)
-    for f in _factors(a)
-        reason = obsolete_reason(f, dims)
+    return _obsolete(a, fill("a coefficient of the Hamiltonian", length(a.factors)), dims)
+end
+function _obsolete(@nospecialize(a::Coefficient), names, dims)
+    for (f, name) in zip(_factors(a), names)
+        reason = _obsolete_factor(f, name, dims)
         isnothing(reason) || return reason
     end
     return nothing
@@ -326,7 +340,7 @@ function _component(c::Context, f::Factor, r::Resolved, locals)
     else
         return nothing
     end
-    return Entry(what, Int(i), n, text(e))
+    return Entry(what, Int(i), n)
 end
 
 function _check_component(e, i, n)
@@ -341,7 +355,7 @@ function _factor(c::Context, n::Placed, locals)
     is_of_problem(r) || return _factor(c, n.factor, locals)
     what, i = meaning_of(c.tab, n.name)
     if what === :time && isempty(n.indices)
-        return Monomial(Entry(:time, 1, 1, text(e)), e, r.uses)
+        return Monomial(Entry(:time, 1, 1), e, r.uses)
     end
     (what === :variable && n.is_static) || return _factor(c, n.factor, locals)
     d = c.tab.dims[what]
@@ -353,7 +367,7 @@ function _factor(c::Context, n::Placed, locals)
         _check_component(e, i, d)
     end
     i == 0 && d > 1 && fail_resolution("`$(text(e))` is the whole $what, not a number")
-    x = Entry(what, Int(i), d, text(e))
+    x = Entry(what, Int(i), d)
     return Monomial(x, _entry_expression(n.factor, x), r.uses)
 end
 
@@ -695,8 +709,13 @@ function _coefficient(m::Monomial)
     es = Any[last(p) for p in m.factors]
     isone(a) || pushfirst!(es, a)
     e = length(es) == 1 ? only(es) : Expr(:call, :*, es...)
-    return Coefficient(a, Tuple(Any[first(p) for p in m.factors]), Symbol(text(e)))
+    c = Coefficient(a, Tuple(Any[first(p) for p in m.factors]))
+    names = Symbol[Symbol(text(_written(f, x))) for (f, x) in m.factors]
+    return WrittenCoefficient(c, CoefficientText(Symbol(text(e)), names))
 end
+# a factor of the denominator is written `1 / x`
+_written(@nospecialize(f), x) = x
+_written(@nospecialize(::Inverse), x) = x.args[3]
 
 function _sum(c::Context, ps::Vector{Part})
     scales = [p.monomial.scale for p in ps]
