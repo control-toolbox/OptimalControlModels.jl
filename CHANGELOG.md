@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### 💥 Breaking Changes
+
+- **Inputs that 0.1.0 accepted with another meaning than intended, or with an error when the functions were called, are refused** by `@def`, `@update` and `build`. They are in the bug fixes below, and in [BREAKING.md](BREAKING.md) with the code to change.
+- **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
+
 ### ✨ New Features
 
 - **Solutions of quantum models**: the state and the costate of a `Solution` of a `quModel` are complex arrays of the size of the state, a vector or a matrix, given as functions, trajectories or pairs `(grid, values)` with the nodes along the last dimension. The conventions hold with the real inner product, `H = p⁰ f⁰ + Re tr(p* f) + …` (spec, "Complex state"). Real values given for the state or the costate are converted to complex. `computed_violation` computes the kinds `:input`, `:static` and `:point`; `TestKit.check_solution` checks quantum models; `QuantumTestKit` has the problem `spin_flip` and its exact solution (`exact_solutions`, `exact_solution`).
@@ -35,8 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Labels and kinds given as strings** are accepted by `multipliers`, `has_multipliers`, `multiplier` and `computed_violation`, and `multipliers` says when it is given a label, or a symbol that is not a kind.
 - **A coefficient of a Hamiltonian with an inner product**, as `2 * u(t)' * u(t) * X₁`, is evaluated without allocation.
 - **The display of a quantum pre-model** shows the name of the state in the `:point` constraints. The display hook `declaration_text` has an optional method with the names, `declaration_text(d, names)`.
-- **Errors of wrong length in the functions made by `@def`**: the message is a `LazyString`, with the same text and the same exception (`DimensionMismatch`). Building a string kept the functions in place (dynamics, constraints) from being compiled for a GPU. A formula that makes an array, as `A * x(t)`, still allocates it, and cannot be called in a GPU kernel; a literal `[x₂(t), u(t)]` can.
-- **The coefficients that `@def` makes for the terms of a Hamiltonian are plain data** (`isbits`) when what they capture is, and can be called in a GPU kernel: the text shown by the display is now in the term (`HamiltonianTerm`), no longer in the coefficient. When the value of a coefficient is not real, the message quotes its factors that are formulas.
+- **Errors of wrong length in the functions made by `@def`**: the message is a `LazyString`, with the same text and the same exception (`DimensionMismatch`). The functions in place (dynamics, constraints) build no string.
+- **The coefficients that `@def` makes for the terms of a Hamiltonian are plain data** (`isbits`) when what they capture is: the text shown by the display is now in the term (`HamiltonianTerm`), no longer in the coefficient. When the value of a coefficient is not real, the message quotes its factors that are formulas.
 
 ### 🧪 Testing
 
@@ -50,10 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A logo**, on the site and in the README. It is derived from the Julia logo (© Stefan Karpinski) and is under the same licence, CC BY-NC-SA 4.0; the package stays under MIT.
 - **Home page**: a card for quantum control and one for solutions, and every card leads to its page. The credit and the licence of the logo are on a page of their own, "Logo", under "About" in the menu.
 
-### ⚠️ Breaking Changes
+### ✅ Compatibility
 
-- The refusals above. See [BREAKING.md](BREAKING.md).
-- **`definition!` is developer API**: public and no longer exported, it takes an `AbstractDefinition` only. `definition!(pre, ::Expr)` and `ExpressionDefinition` are removed: `@def` keeps the statements of a problem, and another parser brings its own type of definition (developer guide, "Definitions"). The test problem `nonautonomous` of `TestKit` has no definition any more. See [BREAKING.md](BREAKING.md).
+- Julia 1.10 or later, and no change in the dependencies.
+- A package that has `OptimalControlModels = "0.1"` in its `[compat]` adds `0.2`, after the changes of [BREAKING.md](BREAKING.md) that concern it.
 
 ## [0.1.0] - 2026-12-10
 
