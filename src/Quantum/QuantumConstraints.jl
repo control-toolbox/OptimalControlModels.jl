@@ -104,7 +104,31 @@ function Constraints.kind_issues(
     decls::AbstractVector{<:Pair},
     pre::PreModel,
 )
-    return _state_issues(kind, decls, pre)
+    issues = _state_issues(kind, decls, pre)
+    isempty(decls) || append!(issues, _argument_issues(kind, decls, pre))
+    return issues
+end
+
+# a constraint on nothing: its function would be called with `nothing`. The extension arguments
+# are also arguments of the function
+function _argument_issues(kind, decls, pre)
+    is_on(a) = !isnothing(argument(pre, a))
+    isempty(pre.extensions) || return Issue[]
+    reason, suggestion = if kind isa StaticConstraint
+        is_on(:variable) && return Issue[]
+        "need a variable, and there is none", "variable!"
+    else
+        (is_on(:control) || is_on(:variable)) && return Issue[]
+        "need a control or a variable, and there is none", "control! or variable!"
+    end
+    ls = join((":$l" for (l, _) in decls), ", ")
+    return [
+        Issue(
+            "constraints $ls of kind :$(kind_symbol(kind)) $reason";
+            suggestion="call $suggestion, or remove them",
+            context="constraints",
+        ),
+    ]
 end
 
 # ---------------------------------------------------------------------------------------

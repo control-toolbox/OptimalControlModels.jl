@@ -16,7 +16,7 @@ using ..Models
 using ..Definitions
 using ..Definitions: formulas
 using ..Solutions
-using ..Trajectories: Trajectories, SampledTrajectory, time_grid
+using ..Trajectories: Trajectories, time_grid
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
 @compat public DisplayNames,
@@ -419,11 +419,14 @@ callback_text(f, x) = nothing
 
 """
     declaration_text(d)
+    declaration_text(d, names)
 
 Short text of a constraint declaration in the display of a pre-model (what it constrains
 and its bounds). A new declaration type adds a method; the fallback is the name of the
-type.
+type. With `names`, the `DisplayNames` of the pre-model, the text can contain them; by default,
+it is the text without names.
 """
+declaration_text(d, nm::DisplayNames) = declaration_text(d)
 declaration_text(d) = string(nameof(typeof(d)))
 function declaration_text(d::BoxDeclaration)
     what = isnothing(d.rg) ? "all components" : "components $(d.rg)"
@@ -431,8 +434,8 @@ function declaration_text(d::BoxDeclaration)
 end
 declaration_text(d::NonlinearDeclaration) = "nonlinear, " * bounds_text(d.lb, d.ub, "·")
 
-_declaration_text(d, formula) = declaration_text(d)
-_declaration_text(d::NonlinearDeclaration, f::String) = bounds_text(d.lb, d.ub, f)
+_declaration_text(d, formula, nm) = declaration_text(d, nm)
+_declaration_text(d::NonlinearDeclaration, f::String, nm) = bounds_text(d.lb, d.ub, f)
 
 _criterion_text(o) = criterion(o) === :min ? "minimise" : "maximise"
 
@@ -606,7 +609,7 @@ function Base.show(io::IO, ::MIME"text/plain", pre::PreModel)
                 "  ",
                 kind_symbol(declaration_kind(d)),
                 ", ",
-                _declaration_text(d, get(nm.formulas, (:constraint, l), nothing)),
+                _declaration_text(d, get(nm.formulas, (:constraint, l), nothing), nm),
             )
         end
     end
@@ -737,10 +740,9 @@ end
 # ---------------------------------------------------------------------------------------
 
 function _trajectory_text(X)
-    X isa SampledTrajectory || return "a function of the time"
-    g = time_grid(X)
-    return "sampled on $(length(g)) points, " *
-           lowercase(string(nameof(typeof(Trajectories.interpolation(X)))))
+    g, I = time_grid(X), Trajectories.interpolation(X)
+    (isnothing(g) || isnothing(I)) && return "a function of the time"
+    return "sampled on $(length(g)) points, " * lowercase(string(nameof(typeof(I))))
 end
 
 function Base.show(io::IO, ::MIME"text/plain", sol::AbstractSolution)

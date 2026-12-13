@@ -13,7 +13,12 @@ using ..Syntax: EndPoints, PathPoint, Site
 using ..QuantumSyntax: OnePoint
 using ..Resolution: Resolution, NameTable
 using ..Resolution:
-    @statement_function, fail_resolution, length_error, meaning_of, time_variable_name
+    @statement_function,
+    fail_resolution,
+    length_error,
+    meaning_of,
+    scalar_value,
+    time_variable_name
 using ..Resolution:
     Resolution,
     write_values!,
@@ -29,7 +34,7 @@ using ..Resolution:
     part_meaning
 
 export joined_operators
-export InputFunction, InputValue, StaticFunction, PointFunction
+export InputFunction, InputValue, FactorValue, StaticFunction, PointFunction
 
 # ---------------------------------------------------------------------------------------
 # Names
@@ -122,13 +127,18 @@ end
 
 @statement_function InputFunction "Function without the state, in place: `c!(r, t, u, v)`."
 @statement_function InputValue "Function without the state, with a scalar value: `l(t, u, v)`."
+@statement_function FactorValue "Factor of a coefficient of the Hamiltonian: `a(t, u, v)`, which can be an array."
 @statement_function StaticFunction "Function of the variable, in place: `h!(r, v)`."
 @statement_function PointFunction "Function of the state at one instant, in place: `d!(r, q, v)`."
 
 @inline function (p::InputFunction{W})(r, t, u, v, ext...) where {W}
     return write_values!(r, p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
 end
-@inline (p::InputValue)(t, u, v, ext...) = p.f(p.s, PathPoint(t, nothing, u, v))
+@inline function (p::InputValue{W})(t, u, v, ext...) where {W}
+    return scalar_value(p.f(p.s, PathPoint(t, nothing, u, v)), Val(W))
+end
+# not a cost: in `u(t)' * u(t) * X₁`, each factor is an array, and the product a number
+@inline (p::FactorValue)(t, u, v, ext...) = p.f(p.s, PathPoint(t, nothing, u, v))
 @inline function (p::StaticFunction{W})(r, v, ext...) where {W}
     return write_values!(r, p.f(p.s, EndPoints(nothing, nothing, v)), Val(W))
 end

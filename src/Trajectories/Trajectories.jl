@@ -314,7 +314,8 @@ end
 $(TYPEDEF)
 
 The components `rows` of a trajectory with vector values: a number when there is one
-row. It shares the domain of its parent.
+row. It shares the domain of its parent, and its grid and interpolation when the parent is
+sampled.
 
 $(TYPEDFIELDS)
 """
@@ -438,19 +439,22 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The grid of a sampled trajectory, as stored; `nothing` for another trajectory.
+The grid of a sampled trajectory, as stored, not to be changed; `nothing` for another
+trajectory. Components of a trajectory (`SelectedTrajectory`) have the grid of their parent.
 """
 time_grid(X::SampledTrajectory) = X.grid
 time_grid(::AbstractTrajectory) = nothing
-time_grid(X::ComplexTrajectory) = time_grid(X.parent)
+time_grid(X::Union{SelectedTrajectory,ComplexTrajectory}) = time_grid(X.parent)
 
 """
 $(TYPEDSIGNATURES)
 
-The interpolation of a sampled trajectory; `nothing` for another trajectory.
+The interpolation of a sampled trajectory; `nothing` for another trajectory. Components of a
+trajectory (`SelectedTrajectory`) have the interpolation of their parent.
 """
 interpolation(X::SampledTrajectory) = X.interpolation
 interpolation(::AbstractTrajectory) = nothing
+interpolation(X::Union{SelectedTrajectory,ComplexTrajectory}) = interpolation(X.parent)
 
 """
 $(TYPEDSIGNATURES)
@@ -489,10 +493,31 @@ function _value_type(X::SampledTrajectory, ::Type{T}) where {T}
 end
 # two floating-point types: the precision of the values and of the time. Another type of
 # number (a dual number) in the grid goes through the interpolation
+function _value_type(X::SelectedTrajectory{N,<:SampledTrajectory}, ::Type{T}) where {N,T}
+    return _value_type(X.parent, T)
+end
 _value_type(V, G, T) = G <: AbstractFloat ? promote_type(V, T) : promote_type(V, G, T)
 
-value_at(X::SelectedTrajectory{()}, t) = value_at(X.parent, t)[X.rows[1]]
+value_at(X::SelectedTrajectory{()}, t) = _component(X.parent, X.rows[1], t)
 value_at(X::SelectedTrajectory, t) = value_at(X.parent, t)[X.rows]
+function value_at(X::SelectedTrajectory{N,<:SampledTrajectory}, t) where {N}
+    out = Vector{_value_type(X.parent, typeof(t))}(undef, length(X.rows))
+    value_at!(out, X, t)
+    return out
+end
+# more specific than the two methods above, which are ambiguous for one row
+function value_at(X::SelectedTrajectory{(),<:SampledTrajectory}, t)
+    return _component(X.parent, X.rows[1], t)
+end
+
+# one component of a trajectory with vector values, without the vector when it is stored
+_component(X::AbstractTrajectory, r, t) = value_at(X, t)[r]
+_component(X::ConstantTrajectory, r, t) = X.value[r]
+function _component(X::SampledTrajectory, r, t)
+    L = length(X.values) ÷ length(X.grid)
+    y = _interp_scalar(X.interpolation, X.grid, X.values, t, r, L)
+    return convert(_value_type(X, typeof(t)), y)
+end
 
 """
     value_at!(out, X, t)
@@ -504,7 +529,20 @@ not allocate.
 value_at!(out, X::AbstractTrajectory, t) = (out.=value_at(X, t); out)
 value_at!(out, X::ConstantTrajectory, t) = (out.=X.value; out)
 function value_at!(out, X::SampledTrajectory, t)
-    return _interp_value!(out, X.interpolation, X.grid, X.values, t)
+    L = length(X.values) ÷ length(X.grid)
+    return _interp_value!(out, X.interpolation, X.grid, X.values, t, Base.OneTo(L), L)
+end
+value_at!(out, X::SelectedTrajectory, t) = _components!(out, X.parent, X.rows, t)
+
+# some components of a trajectory with vector values, without a copy when they are stored
+function _components!(out, X::AbstractTrajectory, rows, t)
+    out .= view(value_at(X, t), rows)
+    return out
+end
+_components!(out, X::ConstantTrajectory, rows, t) = (out.=view(X.value, rows); out)
+function _components!(out, X::SampledTrajectory, rows, t)
+    L = length(X.values) ÷ length(X.grid)
+    return _interp_value!(out, X.interpolation, X.grid, X.values, t, rows, L)
 end
 
 # index of the interval [g[i], g[i+1]) that holds t, clamped to 1:K
@@ -513,38 +551,40 @@ function _bracket(g, t)
     return clamp(i, 1, length(g))
 end
 
-function _interp_scalar(::PiecewiseConstant, g, v, t)
-    return v[_bracket(g, t)]
+# the component r of a value of length L, stored at the node i
+_node(v, i, r, L) = v[(i - 1) * L + r]
+
+function _interp_scalar(::PiecewiseConstant, g, v, t, r=1, L=1)
+    return _node(v, _bracket(g, t), r, L)
 end
-function _interp_scalar(::Linear, g, v, t)
+function _interp_scalar(::Linear, g, v, t, r=1, L=1)
     K = length(g)
-    t ≤ g[1] && return v[1] + zero(t) * zero(v[1])
-    t ≥ g[K] && return v[K] + zero(t) * zero(v[K])
+    t ≤ g[1] && return _node(v, 1, r, L) + zero(t) * zero(v[1])
+    t ≥ g[K] && return _node(v, K, r, L) + zero(t) * zero(v[K])
     i = _bracket(g, t)
     w = (t - g[i]) / (g[i + 1] - g[i])
-    return v[i] + w * (v[i + 1] - v[i])
+    return _node(v, i, r, L) + w * (_node(v, i + 1, r, L) - _node(v, i, r, L))
 end
-# the value at the node i is the part (i - 1) L + 1, …, i L of the values
-function _node!(out, v, i, L)
+# the components rows of the value at the node i, the part (i - 1) L + 1, …, i L of the values
+function _node!(out, v, i, rows, L)
     o = (i - 1) * L
-    @inbounds for r in 1:L
-        out[r] = v[o + r]
+    @inbounds for (k, r) in enumerate(rows)
+        out[k] = v[o + r]
     end
     return out
 end
-function _interp_value!(out, ::PiecewiseConstant, g, v, t)
-    return _node!(out, v, _bracket(g, t), length(v) ÷ length(g))
+function _interp_value!(out, ::PiecewiseConstant, g, v, t, rows, L)
+    return _node!(out, v, _bracket(g, t), rows, L)
 end
-function _interp_value!(out, ::Linear, g, v, t)
+function _interp_value!(out, ::Linear, g, v, t, rows, L)
     K = length(g)
-    L = length(v) ÷ K
-    t ≤ g[1] && return _node!(out, v, 1, L)
-    t ≥ g[K] && return _node!(out, v, K, L)
+    t ≤ g[1] && return _node!(out, v, 1, rows, L)
+    t ≥ g[K] && return _node!(out, v, K, rows, L)
     i = _bracket(g, t)
     w = (t - g[i]) / (g[i + 1] - g[i])
     o = (i - 1) * L
-    @inbounds for r in 1:L
-        out[r] = v[o + r] + w * (v[o + L + r] - v[o + r])
+    @inbounds for (k, r) in enumerate(rows)
+        out[k] = v[o + r] + w * (v[o + L + r] - v[o + r])
     end
     return out
 end
@@ -586,7 +626,14 @@ covers(X::AbstractTrajectory, t) = _inside(t, domain(X)...)
 _batched(X::AbstractTrajectory, ts) = _gather([X(t) for t in ts], value_size(X))
 # the type of the values of a sampled trajectory is known: they are written in place
 _batched(X::SampledTrajectory{()}, ts) = _gather([X(t) for t in ts], ())
-function _batched(X::SampledTrajectory, ts)
+function _batched(X::SelectedTrajectory{(),<:SampledTrajectory}, ts)
+    return _gather([X(t) for t in ts], ())
+end
+_batched(X::SampledTrajectory, ts) = _batched_in_place(X, ts)
+function _batched(X::SelectedTrajectory{N,<:SampledTrajectory}, ts) where {N}
+    return _batched_in_place(X, ts)
+end
+function _batched_in_place(X, ts)
     T = eltype(ts)
     isconcretetype(T) || return _gather([X(t) for t in ts], value_size(X))
     return X(Array{_value_type(X, T)}(undef, value_size(X)..., length(ts)), ts)

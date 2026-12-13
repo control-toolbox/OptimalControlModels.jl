@@ -248,6 +248,42 @@ end
     end
 end
 
+@testset "components of a sampled trajectory: grid, values, allocations" begin
+    S = OCM.SelectedTrajectory
+    g = [0.0, 1.0, 2.0]
+    V = [1.0 2.0 4.0; 0.0 -1.0 3.0; 5.0 5.0 6.0]
+    ts = [0.0, 0.3, 1.0, 1.7, 2.0]
+    for I in (Linear(), PiecewiseConstant()), T in (Float64, ComplexF64)
+        X = SampledTrajectory(g, T.(V); interpolation=I)
+        two, one = S(X, [3, 1]), S(X, [2])
+        @test time_grid(two) === time_grid(X) && time_grid(one) === time_grid(X)
+        @test interpolation(two) === I && interpolation(one) === I
+        @test values(two) === nothing
+        for t in ts
+            @test two(t) == X(t)[[3, 1]] && one(t) === X(t)[2]
+        end
+        @test (@inferred two(ts)) == X(ts)[[3, 1], :] && (@inferred one(ts)) == X(ts)[2, :]
+        # in place, and one component, without allocation
+        out, outs, out1 = zeros(T, 2), zeros(T, 2, 5), zeros(T, 5)
+        @test allocs(two, out, 0.3) == 0 && out == two(0.3)
+        @test allocs(two, outs, ts) == 0 && outs == two(ts)
+        @test allocs(one, out1, ts) == 0 && out1 == one(ts)
+        @test allocs(OCM.value_at!, out, two, 1.7) == 0 && out == two(1.7)
+        # two allocations at most for a new vector
+        @test allocs(two, 0.3) ≤ allocs(X, 0.3)
+    end
+    # the types are those of the parent
+    X = SampledTrajectory(
+        Float32[0, 1], Float32[0 1; 1 2]; interpolation=PiecewiseConstant()
+    )
+    @test S(X, [2])(0.5) === X(0.5)[2] && S(X, [2])(0.5f0) === 1.0f0
+    C = ConstantTrajectory([1.0, 2.0, 3.0])
+    two, out = S(C, [3, 1]), zeros(2)
+    @test allocs(two, out, 0.3) == 0 && out == [3.0, 1.0] && S(C, [2])(0.0) === 2.0
+    F = S(FunctionTrajectory(t -> [t, 2t, 3t], 3), [3, 1])
+    @test F(out, 2.0) == [6.0, 2.0]
+end
+
 @testset "a trajectory type with a missing method, or another parameter" begin
     X = NoMethods()
     @test_throws NotImplemented domain(X)

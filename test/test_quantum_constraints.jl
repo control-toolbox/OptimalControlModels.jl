@@ -209,7 +209,7 @@ end
     end
     @test_throws IncorrectArgument constraint!(pre, :input; f=c!)
     @test_throws IncorrectArgument constraint!(pre, :static; f=h!, ub=1, rg=1)
-    # without control nor variable
+    # a function of the time only, without control nor variable, is refused by `build`
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     quantum_state!(pre, [2], :propagator)
@@ -217,7 +217,9 @@ end
     objective!(pre; mayer=GateInfidelity([0 1; 1 0]))
     time_dependence!(pre; autonomous=false)
     constraint!(pre, :input; f=(c, t, u, v) -> (c[1]=t; nothing), ub=1)
-    @test constraint_function(build(pre), :input_1)(0.5, nothing, nothing) == 0.5
+    @test_throws InconsistentModel build(pre)
+    control!(pre, 1)
+    @test constraint_function(build(pre), :input_1)(0.5, 0.0, nothing) == 0.5
 end
 
 @testset ":point" begin
@@ -461,7 +463,8 @@ end
         @test occursin(text, s)
     end
     s = sprint(show, MIME"text/plain"(), pre)
-    @test occursin("point, transfer infidelity of state(s) ≤ 1.0", s)
+    @test occursin("point, transfer infidelity of ψ(s) ≤ 1.0", s)
+    @test !occursin("state(s)", s)
     @test occursin(
         "gate infidelity",
         sprint(
@@ -564,4 +567,108 @@ end
     )
     time_point!(pre, "start"; t=0.5, replace=true)
     @test isempty(validate(pre))
+end
+
+@testset "a constraint on nothing is refused by build" begin
+    function problem(; control=false, variable=false, extension=false)
+        pre = PreModel()
+        time!(pre; t0=0, tf=1.0)
+        quantum_state!(pre, [2], :propagator, "U")
+        control && control!(pre, 1)
+        variable && variable!(pre, 1)
+        extension && argument!(pre, :parameter, LambdaArgument("λ", ["λ"]))
+        hamiltonian_term!(pre, 1, SX, 1.0)
+        objective!(pre, :min; mayer=GateInfidelity([0 1; 1 0]))
+        time_dependence!(pre; autonomous=true)
+        return pre
+    end
+    static!(pre) =
+        constraint!(pre, :static; f=(r, v, _...) -> (r[1]=v^2; nothing), ub=1, label=:s)
+    input!(pre) =
+        constraint!(pre, :input; f=(r, t, u, v, _...) -> (r[1]=1; nothing), ub=1, label=:i)
+    for (declare!, label, args, others) in (
+        (static!, ":s", (; variable=true), (; control=true)),
+        (input!, ":i", (; variable=true), (;)),
+        (input!, ":i", (; control=true), (;)),
+    )
+        pre = problem(; others...)
+        declare!(pre)
+        @test any(r -> contains(r, label) && contains(r, "there is none"), reasons(pre))
+        @test_throws InconsistentModel build(pre)
+        pre = problem(; others..., args...)
+        declare!(pre)
+        @test isempty(reasons(pre)) && build(pre) isa quModel
+        # the extension arguments are arguments of the function too
+        pre = problem(; others..., extension=true)
+        declare!(pre)
+        @test isempty(reasons(pre))
+    end
+    # an argument removed after the constraint
+    pre = problem(; control=true, variable=true)
+    static!(pre)
+    remove_variable!(pre)
+    @test length(reasons(pre)) == 1
+end
+
+@testset "a pre-model shows the name of its state" begin
+    pre = transfer()
+    constraint!(pre, :point; equals=basis_states([3, 2], [(1, 0)])[:, 1], label=:target)
+    constraint!(pre, :point; f=(r, q, v) -> (r[1]=abs2(q[1]); nothing), ub=0.5, label=:half)
+    constraint!(pre, :point; f=TransferInfidelity([1, 0, 0, 0, 0, 0]), ub=0.5, label=:F)
+    txt = sprint(show, MIME("text/plain"), pre)
+    @test contains(txt, "ψ(tf) fixed") && contains(txt, "d(ψ(tf))")
+    @test contains(txt, "transfer infidelity of ψ(tf)") && !contains(txt, "state(tf)")
+    # out of its pre-model, a declaration does not know the name
+    d = pre.constraints[:target]
+    @test contains(sprint(show, MIME("text/plain"), d), "state(tf) fixed")
+end
+
+@testset "a cost of a quantum problem is a number" begin
+    block(cost) = quote
+        @def begin
+            t ∈ [0, 1], time
+            ψ ∈ C², state
+            u ∈ R², control
+            ψ(0) == [1, 0]
+            X = [0 1; 1 0], operator
+            H = u₁(t) * X₁
+            ψ̇(t) == -im * H * ψ(t)
+            $cost
+        end
+    end
+    run(cost) = Core.eval(@__MODULE__, block(cost))
+    for cost in (:(ψ(1) → min), :(∫(ψ(t)) → min), :(∫(u(t)) → min))
+        e = try
+            run(cost)
+        catch e
+            e
+        end
+        @test e isa ParsingError
+        @test any(i -> contains(i.reason, "is not a scalar"), e.issues)
+    end
+    qu = run(:(abs2.(ψ(1)) + ∫(2u(t)) → min))
+    @test_throws DimensionMismatch mayer(qu)(nothing, ComplexF64[1, 0], nothing)
+    @test_throws DimensionMismatch input_cost(qu)(0.0, [1.0, 2.0], nothing)
+    qu = run(:(∫(u₁(t)^2) → min))
+    l = input_cost(qu)
+    @test (@inferred l(0.0, [2.0, 0.0], nothing)) === 4.0
+    @test allocs(l, 0.0, [2.0, 0.0], nothing) == 0
+end
+
+@testset "a factor of a coefficient can be an array" begin
+    qu = @def begin
+        v ∈ R², variable
+        t ∈ [0, 1], time
+        ψ ∈ C², state
+        u ∈ R², control
+        X = [0 1; 1 0], operator
+        ψ(0) == [1, 0]
+        ψ̇(t) == -im * (u(t)' * u(t) * X₁ + v' * v * X₁) * ψ(t)
+        ∫(u(t)' * u(t)) → min
+    end
+    a = zeros(length(hamiltonian_terms(qu)))
+    hamiltonian_coefficients(qu)(a, 0.0, [1.0, 2.0], [0.0, 3.0])
+    @test sum(a) == 14.0
+    @test allocs(hamiltonian_coefficients(qu), a, 0.0, [1.0, 2.0], [0.0, 3.0]) == 0
+    @test input_cost(qu)(0.0, [1.0, 2.0], [0.0, 3.0]) == 5.0
 end
