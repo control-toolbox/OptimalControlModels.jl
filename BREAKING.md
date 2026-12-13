@@ -2,6 +2,47 @@
 
 This file lists the breaking changes of OptimalControlModels, with the code to change. The other changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## Breaking changes (0.3.0)
+
+The exceptions and the traits are those of [CTBase.jl](https://github.com/control-toolbox/CTBase.jl). A problem written with `@def` or with the setters is unchanged; what changes is the code that reads an error or a trait.
+
+- **The field `reason` of the exceptions and of `Issue` is now `msg`.** `e.reason` becomes `e.msg`, for `IncorrectArgument`, `NotImplemented`, `ParsingError`, `InconsistentModel`, `InconsistentSolution`, `PreconditionError` and for the issues of `validate(pre)` and of `e.issues`. Take care with `PreconditionError`, which has in CTBase a field `reason` with another meaning (why the call is refused, optional): `e.reason` then gives `nothing`, without an error.
+- **An optional field that is not given is `nothing`, not `""`** (`suggestion`, `context`, `got`, `expected`, `required_method`).
+
+```julia
+# before
+isempty(e.suggestion) || println(e.suggestion)
+[i.reason for i in validate(pre)]
+
+# after
+isnothing(e.suggestion) || println(e.suggestion)
+[i.msg for i in validate(pre)]
+```
+
+- **`OCMException` is removed**: `e isa OCMException` becomes `e isa CTException`, which is exported. `CTException` is also the supertype of the errors of the other packages that use CTBase.
+- **The constructors take `String`s**, and no positional form with all the fields: `IncorrectArgument(SubString("…"))` becomes `IncorrectArgument(string(…))`, and `context=:name` becomes `context="name"`. `ParsingError(issues)` becomes `ParsingError("…"; issues)`.
+- **The text displayed for an error changes**: code that compares it reads the fields instead.
+- **`time_dependence`, `control_dependence`, `variable_dependence` and `parameter_dependence` return a type**, for a model, a model type or a pre-model. The predicates on a model (`is_autonomous(ocp)`, `has_control(ocp)`, …) are unchanged; they do not apply to what these functions return.
+
+```julia
+# before
+time_dependence(ocp) === Autonomous()
+f(ocp) = f(ocp, time_dependence(ocp))
+f(ocp, ::Autonomous) = …
+is_autonomous(time_dependence(ocp))
+
+# after
+time_dependence(ocp) === Autonomous
+f(ocp) = f(ocp, time_dependence(ocp))
+f(ocp, ::Type{Autonomous}) = …
+is_autonomous(ocp)
+```
+
+- **An extension argument that is a parameter returns the type**: `parameter_dependence(::MyParameter) = WithParameter()` becomes `parameter_dependence(::MyParameter) = WithParameter`. `build` refuses the old form.
+- **`NoVariable` and `WithVariable` are displayed as `Fixed` and `NonFixed`**, their names in CTBase, for example in the type of a model.
+- **An array of the wrong size given to a function of a quantum model throws a `DimensionMismatch`**, instead of an `IncorrectArgument`: the dynamics, the function of `hamiltonian_coefficients`, `gate_infidelity`, `transfer_infidelity`, `expectation` and the functionals. `e isa IncorrectArgument` becomes `e isa DimensionMismatch`.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): the methods of `Models.time_dependence`, `Models.control_dependence`, `Models.variable_dependence` and `Models.parameter_dependence` for its model return the type (`= TD` instead of `= TD()`), and the field `declared_time_dependence` of its model has the type `Union{Nothing,Type{<:TimeDependence}}`. An error in a function that a GPU kernel may call is a `DimensionMismatch` with a `LazyString`.
+
 ## Breaking changes (0.2.0)
 
 Inputs that 0.1.0 accepted, with another meaning than the one intended or with an error when the functions are called, are now refused, and an expression is no longer a definition.

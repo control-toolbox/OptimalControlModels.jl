@@ -159,8 +159,8 @@ function Solution(
     infos=Dict{Symbol,Any}(),
 )
     issues = Issue[]
-    issue(reason; suggestion="") =
-        push!(issues, Issue(reason; suggestion, context="Solution"))
+    issue(msg; suggestion=nothing) =
+        push!(issues, Issue(msg; suggestion, context="Solution"))
     n = value_size(ocp.state)        # also the size of the costate
     m = Models.control_dimension(ocp)
     q = Models.variable_dimension(ocp)
@@ -307,7 +307,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         _make_trajectory(x, sz, interp)
     catch e
         e isa IncorrectArgument || rethrow()
-        issue("the $what is not a valid trajectory: $(e.reason)"; suggestion=_said(e))
+        issue("the $what is not a valid trajectory: $(e.msg)"; suggestion=_said(e))
         return nothing
     end
     X === nothing && (
@@ -321,7 +321,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         value_size(X)
     catch e
         e isa IncorrectArgument || rethrow()
-        issue("the $what is not a valid trajectory: $(e.reason)"; suggestion=_said(e))
+        issue("the $what is not a valid trajectory: $(e.msg)"; suggestion=_said(e))
         return nothing
     end
     given == sz || (
@@ -368,7 +368,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
             suggestion=if !(e isa IncorrectArgument)
                 sprint(showerror, e)
             elseif g === nothing
-                e.reason
+                e.msg
             else
                 "its grid goes from $(first(g)) to $(last(g))"
             end,
@@ -414,9 +414,10 @@ _is_real(y::AbstractArray) = eltype(y) <: Real || all(z -> z isa Real, y)
 
 # what an exception says besides its reason, for the suggestion of an issue
 function _said(e::IncorrectArgument)
-    got = isempty(e.got) ? "" : "got $(e.got)"
-    expected = isempty(e.expected) ? "" : "expected $(e.expected)"
-    return join(filter(!isempty, [got, expected, e.suggestion]), "; ")
+    got = isnothing(e.got) ? nothing : "got $(e.got)"
+    expected = isnothing(e.expected) ? nothing : "expected $(e.expected)"
+    said = filter(!isnothing, [got, expected, e.suggestion])
+    return isempty(said) ? nothing : join(said, "; ")
 end
 
 _make_trajectory(x::AbstractTrajectory, sz, interp) = x

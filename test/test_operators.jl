@@ -179,7 +179,7 @@ end
     catch err
         err
     end
-    @test e.reason ==
+    @test e.msg ==
         "the matrix is 4 × 4, and the sites (1, 2) have dimensions (3, 2), hence 6 × 6"
 end
 

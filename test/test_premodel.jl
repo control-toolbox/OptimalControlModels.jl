@@ -16,7 +16,14 @@ end
 function Base.hash(a::ParameterArgument, h::UInt)
     return hash(a.components, hash(a.name, hash(:ParameterArgument, h)))
 end
-Arguments.parameter_dependence(::ParameterArgument) = WithParameter()
+Arguments.parameter_dependence(::ParameterArgument) = WithParameter
+
+# the trait given as a value, as before v0.3: refused, and not taken for no parameter
+struct ValueParameter <: OptimalControlModels.AbstractArgument
+    name::String
+    components::Vector{String}
+end
+Arguments.parameter_dependence(::ValueParameter) = WithParameter()
 
 # A time-dependent extension argument (a disturbance w(t)), not a parameter.
 struct Disturbance <: OptimalControlModels.AbstractArgument
@@ -52,7 +59,7 @@ end
 # finding 25 of the independent review of v0.1.0
 @testset "check_supported with a parameter" begin
     ocp = build(pre_with())
-    @test occursin("extension argument :parameter", only(unsupported_members(ocp)).reason)
+    @test occursin("extension argument :parameter", only(unsupported_members(ocp)).msg)
     @test_throws IncorrectArgument check_supported(ocp)
     @test check_supported(ocp; arguments=(:parameter,)) === nothing
 end
@@ -68,7 +75,7 @@ end
     pre = pre_with()
     objective!(pre; mayer=(x0, xf, v) -> xf, replace=true)
     issues = TK.check_conventions(build(pre))
-    @test length(issues) == 1 && occursin("Mayer cost threw MethodError", issues[1].reason)
+    @test length(issues) == 1 && occursin("Mayer cost threw MethodError", issues[1].msg)
 end
 
 # finding 3 of the independent review of v0.1.0
@@ -85,8 +92,11 @@ end
     @test_throws PreconditionError remove_argument!(pre, :w)
     @test_throws IncorrectArgument remove_argument!(pre, :control)
     ocp = build(pre)
-    @test has_parameter(ocp) && parameter_dependence(ocp) === WithParameter()
+    @test has_parameter(ocp) && parameter_dependence(ocp) === WithParameter
     @test !has_parameter(build(pre_with(; parameter=false)))
+    old = pre_with(; parameter=false)
+    argument!(old, :parameter, ValueParameter("μ", ["μ"]))
+    @test_throws "is not a type" build(old)
     @test OCM.argument(ocp, :parameter) == ParameterArgument("λ", ["λ"])
     @test OCM.argument(ocp, :state) === state(ocp) && OCM.argument(ocp, :nope) === nothing
     @test extension_arguments(ocp) == (parameter=ParameterArgument("λ", ["λ"]),)
@@ -157,7 +167,7 @@ end
     @test [name(p) for p in time_points(pre)] == ["t0", "tf", "τ"]
     @test time_point(pre, "τ") == OCM.FixedTime("τ", 0.5) && time_point(pre, :σ) === nothing
     @test criterion(objective(pre)) === :min
-    @test time_dependence(pre) === Autonomous()
+    @test time_dependence(pre) === Autonomous
     @test dynamics_declaration(pre) isa OCM.FullDynamics
     # constraint(pre, label) is a copy
     constraint(pre, :c).lb[1] = -3.0
@@ -200,7 +210,7 @@ end
     @test_throws PreconditionError remove_variable!(pre)
     remove_control!(pre)
     @test !OCM.is_declared(pre, :control)
-    @test any(occursin("need the control", i.reason) for i in validate(pre))
+    @test any(occursin("need the control", i.msg) for i in validate(pre))
     @test_throws PreconditionError remove_control!(pre)
     # copy shares no mutable state
     pre = pre_with()

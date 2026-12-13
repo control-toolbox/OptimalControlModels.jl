@@ -450,7 +450,7 @@ function _target_issues(d, a, what)
         end
     catch e
         e isa IncorrectArgument || rethrow()
-        e.reason
+        e.msg
     end
     suggestion = "update or remove the constraint"
     return [Issue("$what: $reason"; suggestion, context="constraints")]

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 💥 Breaking Changes
+
+- **The exceptions and the traits are those of [CTBase.jl](https://github.com/control-toolbox/CTBase.jl)**, the only control-toolbox package that OptimalControlModels depends on. The field `reason` of the exceptions and of `Issue` is now `msg`, an optional field that is not given is `nothing` instead of `""`, and `OCMException` is replaced by `CTException`. `time_dependence(ocp)`, `control_dependence(ocp)`, `variable_dependence(ocp)` and `parameter_dependence(ocp)` return a type, `Autonomous`, instead of a value, `Autonomous()`. See [BREAKING.md](BREAKING.md) with the code to change.
+- **An array of the wrong size given to a function of a quantum model** (the dynamics, the vector of the coefficients, a functional) is reported by a `DimensionMismatch` instead of an `IncorrectArgument`, as in the functions made by `@def`: the message is built only when it is displayed. See [BREAKING.md](BREAKING.md).
+
+### 🔄 Refactoring
+
+- **One owner for each name**: `IncorrectArgument`, `PreconditionError`, `NotImplemented`, `ParsingError`, `Issue`, `TimeDependence`, `Autonomous`, `is_autonomous`, `has_control` and the others are the objects of `CTBase.Exceptions` and `CTBase.Traits`, exported again, so that they do not clash with those of another package that uses CTBase. `InconsistentModel`, `InconsistentSolution` and the parameter dependence stay in OptimalControlModels.
+- **Display of the errors**: those of CTBase, except for `InconsistentModel` and `InconsistentSolution`, whose display is unchanged.
+
 ## [0.2.0] - 2026-12-13
 
 ### 💥 Breaking Changes

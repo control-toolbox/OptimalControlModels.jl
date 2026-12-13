@@ -15,8 +15,8 @@ module Traits
     using Main: O
     const WithControl, ControlFree = O.WithControl, O.ControlFree
     const Autonomous, NonAutonomous = O.Autonomous, O.NonAutonomous
-    control_dependence(x) = typeof(O.control_dependence(x))
-    time_dependence(x) = typeof(O.time_dependence(x))
+    control_dependence(x) = O.control_dependence(x)
+    time_dependence(x) = O.time_dependence(x)
 end
 ctindices(i) = O.Arguments.subscript(i)
 end
@@ -220,7 +220,7 @@ module Building
         s === :autonomous && return if isnothing(q.time_dependence)
             nothing
         else
-            O.is_autonomous(q.time_dependence)
+            q.time_dependence === O.Autonomous
         end
         if s === :dynamics
             d = q.dynamics

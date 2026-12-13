@@ -70,11 +70,11 @@ end
 """
     parameter_dependence(a::AbstractArgument)
 
-Whether the argument is a parameter of the problem (`WithParameter()`) or not
-(`NoParameter()`, the default). A model has the trait `WithParameter` when one of its
+Whether the argument is a parameter of the problem (`WithParameter`) or not
+(`NoParameter`, the default). A model has the trait `WithParameter` when one of its
 extension arguments is a parameter.
 """
-parameter_dependence(::AbstractArgument) = NoParameter()
+parameter_dependence(::AbstractArgument) = NoParameter
 
 """
     is_time_dependent(a::AbstractArgument)

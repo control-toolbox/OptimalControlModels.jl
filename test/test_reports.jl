@@ -52,7 +52,7 @@ end
         (f === :pre ? PreModel() : getfield(tp, f) for f in fieldnames(typeof(tp)))...
     )
     issues = OCM.TestKit.check_problem(broken)
-    @test length(issues) == 1 && occursin("build threw", issues[1].reason)
+    @test length(issues) == 1 && occursin("build threw", issues[1].msg)
 end
 
 @testset "display of one block, of one declaration" begin
@@ -83,6 +83,6 @@ end
 
 @testset "traits of a model type" begin
     T = typeof(build(complete(; t0=0, tf=1)))
-    @test parameter_dependence(T) === NoParameter()
-    @test time_dependence(T) === Autonomous()
+    @test parameter_dependence(T) === NoParameter
+    @test time_dependence(T) === Autonomous
 end

@@ -11,7 +11,7 @@ function Base.:(==)(a::LambdaArgument, b::LambdaArgument)
     return a.name == b.name && a.components == b.components
 end
 Base.hash(a::LambdaArgument, h::UInt) = hash(a.components, hash(a.name, h))
-OCM.Arguments.parameter_dependence(::LambdaArgument) = WithParameter()
+OCM.Arguments.parameter_dependence(::LambdaArgument) = WithParameter
 
 const CNOT = [1 0 0 0; 0 1 0 0; 0 0 0 1; 0 0 1 0]
 const SX, SY, SZ = spin_matrices(2)
@@ -106,7 +106,7 @@ end
 @testset "consumers" begin
     qu = build(two_spins())
     e = quantum_error(() -> check_supported(qu))
-    @test e isa IncorrectArgument && occursin("SchrodingerDynamics", e.reason)
+    @test e isa IncorrectArgument && occursin("SchrodingerDynamics", e.msg)
     @test isnothing(
         check_supported(
             qu;
@@ -167,7 +167,7 @@ end
     @test isempty(check(build(pre)))
     update_hamiltonian_term!(pre, :drive_x; coefficient=(t, u, v) -> im * u[1])
     update_hamiltonian_term!(pre, :drive_y; coefficient=(t, u, v) -> u[3])
-    issues = [i.reason for i in check(build(pre))]
+    issues = [i.msg for i in check(build(pre))]
     @test issues[1] == "coefficient of the term :drive_x does not return a real number"
     @test length(issues) == 2 && occursin("the term :drive_y threw", issues[2])
     # an argument used and not given; u[1] - u[2] is zero at the sample point
@@ -189,7 +189,7 @@ end
         if isnothing(k)
             @test isempty(issues)
         else
-            @test only(issues).reason ==
+            @test only(issues).msg ==
                 "coefficient of the term :drive_x depends on :$k, which is not in its uses"
         end
     end
@@ -252,7 +252,7 @@ end
     @test allocs(f!, dq, t, q, u, v) == 0
     @test locality(qu) == min(p, 3)
     @test all(issorted(term.sites) for term in hamiltonian_terms(qu))
-    @test_throws IncorrectArgument f!(dq, t, q[1:(end - 1), :], u, v)
+    @test is_lazy_size_error(() -> f!(dq, t, q[1:(end - 1), :], u, v))
 end
 
 @testset "explicit time, and what a function uses" begin
@@ -463,7 +463,7 @@ end
     @test_throws IncorrectArgument hamiltonian_term!(pre, 2, "X", 1)
     @test_throws IncorrectArgument hamiltonian_term!(pre, 2, [NaN 0; 0 1], 1)
     e = quantum_error(() -> hamiltonian_term!(pre, 2, ladder_matrix(2), 1))
-    @test e isa IncorrectArgument && occursin("site 2 is not Hermitian", e.reason)
+    @test e isa IncorrectArgument && occursin("site 2 is not Hermitian", e.msg)
     for a in (NaN, Inf, 1im, "a", :a, nothing, [1])
         @test_throws IncorrectArgument hamiltonian_term!(pre, 2, SX, a)
     end
@@ -686,9 +686,8 @@ end
     @test_throws "the key :initial_state" quantum_state!(pre, [2], :state; replace=true)
     # the vector of the coefficients, and the label of a term
     qu = build(two_spins())
-    @test_throws IncorrectArgument hamiltonian_coefficients(qu)(
-        [0.0], 0.0, [0.0, 0.0], nothing
-    )
+    coefs = hamiltonian_coefficients(qu)
+    @test is_lazy_size_error(() -> coefs([0.0], 0.0, [0.0, 0.0], nothing))
     @test_throws IncorrectArgument hamiltonian_term(qu, 1)
 end
 

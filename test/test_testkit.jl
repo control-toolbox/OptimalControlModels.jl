@@ -13,7 +13,7 @@ using OptimalControlModels.TestKit:
     for p in problems()
         issues = check_problem(problem(p))
         @test isempty(issues)
-        isempty(issues) || foreach(i -> @info(p, i.reason), issues)
+        isempty(issues) || foreach(i -> @info(p, i.msg), issues)
     end
     @test_throws IncorrectArgument problem(:nope)
 end
@@ -22,7 +22,7 @@ end
     ocp = with_logger(() -> build(problem(:goddard).pre), NullLogger())
     issues = check_getters(ocp, (state_dimension=4, criterion=:max, nope_getter=1))
     @test length(issues) == 2
-    @test occursin("state_dimension returned 3, expected 4", issues[1].reason)
+    @test occursin("state_dimension returned 3, expected 4", issues[1].msg)
     # a dynamics that writes outside its buffer, a cost with a vector value
     pre = PreModel()
     time!(pre; t0=0, tf=1)
@@ -32,7 +32,7 @@ end
     time_dependence!(pre; autonomous=true)
     issues = check_conventions(build(pre))
     @test length(issues) == 2   # dynamics, Mayer
-    @test any(occursin("Mayer cost does not return", i.reason) for i in issues)
+    @test any(occursin("Mayer cost does not return", i.msg) for i in issues)
     @test check_round_trip(build(pre))
     # rows left unwritten; a buffer typed as Vector
     pre = PreModel()
@@ -42,7 +42,7 @@ end
     objective!(pre; mayer=(x0, xf, v) -> xf[1])
     time_dependence!(pre; autonomous=true)
     issues = check_conventions(build(pre))
-    @test length(issues) == 1 && occursin("unwritten", issues[1].reason)
+    @test length(issues) == 1 && occursin("unwritten", issues[1].msg)
     pre = PreModel()
     time!(pre; t0=0, tf=1)
     state!(pre, 2)

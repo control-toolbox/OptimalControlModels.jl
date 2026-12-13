@@ -9,7 +9,7 @@ const OCM = OptimalControlModels
 
 const X1 = first(spin_matrices(2))
 const G = collect(range(0, 1; length=21))
-reasons(sol; grid=G) = [i.reason for i in check_solution(sol; grid)]
+reasons(sol; grid=G) = [i.msg for i in check_solution(sol; grid)]
 
 # the same rotation for the propagator, with a constraint of each kind of the quantum models
 function gate_model(; criterion=:min)

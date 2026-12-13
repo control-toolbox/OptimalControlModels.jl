@@ -37,8 +37,8 @@ end
     @test isempty(check_names(["t" => "time", "x" => "state", "u" => "control"]))
     issues = check_names(["t" => "time", "x" => "state", "x" => "control"])
     @test length(issues) == 1
-    @test occursin("\"x\"", issues[1].reason)
-    @test occursin("state", issues[1].reason) && occursin("control", issues[1].reason)
+    @test occursin("\"x\"", issues[1].msg)
+    @test occursin("state", issues[1].msg) && occursin("control", issues[1].msg)
     @test isempty(check_names([]))
     @test length(check_names([split("x y")[1] => "state", "x" => :control])) == 1
 end

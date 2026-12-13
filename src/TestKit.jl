@@ -1087,8 +1087,8 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     )
     check_grid(sol, grid, "check_solution")
     issues = Issue[]
-    report(reason; suggestion="") =
-        push!(issues, Issue(reason; suggestion=suggestion, context="check_solution"))
+    report(msg; suggestion=nothing) =
+        push!(issues, Issue(msg; suggestion, context="check_solution"))
     ocp = model(sol)::AbstractModel
     isempty(extension_arguments(ocp)) ||
         (report("not checked: the model has extension arguments"); return issues)

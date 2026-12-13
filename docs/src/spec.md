@@ -272,8 +272,8 @@ Callbacks are not called: their signatures and the size of what they write are n
 checked by `build` (see `TestKit.check_conventions`).
 
 `validate(pre)` runs the same checks without building and returns the vector of issues
-found (empty when the pre-model is consistent). Each issue has a `reason`, a `suggestion`
-and a `context`.
+found (empty when the pre-model is consistent). Each issue has a message
+`msg`, a `suggestion` and a `context`.
 
 A built model is type-stable: the trait values are type parameters of `Model`, so the
 predicates are resolved at compile time, and the constraints are stored as a
@@ -443,10 +443,15 @@ it:
 | `is_autonomous`, `is_nonautonomous` | time dependence |
 | `has_control`, `is_control_free` | control dependence |
 | `has_variable` | variable dependence |
-| `has_parameter` | parameter dependence: whether an extension argument is a parameter (`parameter_dependence(a) == WithParameter()`); none in v0.1 |
+| `has_parameter` | parameter dependence: whether an extension argument is a parameter (`parameter_dependence(a) === WithParameter`); none in v0.1 |
 
-The trait types themselves (`Autonomous`, `WithControl`, …) are public; the predicates
-also accept a model type, and are then compile-time constants.
+The traits of the time, the control and the variable, and their predicates, are those of
+[CTBase.jl](https://github.com/control-toolbox/CTBase.jl) (`CTBase.Traits`), which OCM exports
+again. `time_dependence(ocp)`, `control_dependence(ocp)`, `variable_dependence(ocp)` and
+`parameter_dependence(ocp)` return a type: `time_dependence(ocp) === Autonomous`. `NoVariable`
+and `WithVariable` are other names of `CTBase.Traits.Fixed` and `CTBase.Traits.NonFixed`, which
+Julia displays. The accessors and the predicates also accept a model type, and are then
+compile-time constants.
 
 ### Definition
 
@@ -733,11 +738,13 @@ there is one. The functions made from statements are shown by their formulas. A 
 
 ## Errors
 
-OCM defines its own exceptions, all subtypes of the abstract type `OCMException`, each
-with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `context`
-(where it was detected). `IncorrectArgument` also has `got` and `expected` (what was
-received and what was expected, empty when not given), and `NotImplemented` has
-`required_method` (the method to define).
+The exceptions are subtypes of the abstract type `CTException` of
+[CTBase.jl](https://github.com/control-toolbox/CTBase.jl), each with the fields `msg` (what is
+wrong), `suggestion` (how to fix it) and `context` (where it was detected).
+`IncorrectArgument` also has `got` and `expected` (what was received and what was expected),
+and `NotImplemented` has `required_method` (the method to define). A field that is not given is
+`nothing`. `InconsistentModel` and `InconsistentSolution` are defined by OCM, the others by
+CTBase (`CTBase.Exceptions`); OCM exports them all.
 
 | Exception | Thrown when |
 | :--- | :--- |
@@ -747,7 +754,7 @@ received and what was expected, empty when not given), and `NotImplemented` has
 | `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
 | `InconsistentSolution` | `Solution` finds its arguments inconsistent with the model; it holds the vector `issues` of every problem found |
-| `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called |
+| `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called; the dynamics, the coefficients or a functional of a [quantum model](quantum.md) receive an array of the wrong size. These functions may be called in a GPU kernel, where the exceptions above, which hold strings, cannot be made |
 
 ## Public API
 
@@ -760,8 +767,8 @@ name is also exported by another package loaded at the same time, qualify it
 (`OptimalControlModels.Model`).
 
 The type parameters of `Model` are not part of the API: their number and order may
-change in any release. Dispatch on the trait values (`time_dependence(ocp)`,
-`control_dependence(ocp)`, …) or use the predicates, which are compile-time constants.
+change in any release. Dispatch on the traits (`time_dependence(ocp)`,
+`control_dependence(ocp)`, …, which are types: `f(::Type{Autonomous})`) or use the predicates, which are compile-time constants.
 
 The extension interfaces are public but not exported: the developer API, declared with
 `Compat.@compat public` (a real `public` declaration from Julia 1.11 on, nothing on 1.10).

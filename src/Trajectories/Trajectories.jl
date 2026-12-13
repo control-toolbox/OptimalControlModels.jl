@@ -78,7 +78,7 @@ end
             suggestion=if N isa Integer
                 "declare it as a subtype of AbstractTrajectory{$(N == 1 ? () : (Int(N),))}"
             else
-                ""
+                nothing
             end,
             context="value_size",
         ),
