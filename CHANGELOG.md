@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A relation as a side of a constraint is refused** by `@def` and `@update` (`(0 ≤ x₁(t)) ≤ 1`). The display puts parentheses around a formula that binds less than `≤`.
 - **`update_hamiltonian_term!` takes `sites`**, the order in which the new matrix is given, required for a term on several sites.
 
+### 📚 Documentation
+
+- **A logo**, on the site and in the README. It is derived from the Julia logo (© Stefan Karpinski) and is under the same licence, CC BY-NC-SA 4.0; the package stays under MIT.
+
 ### ⚠️ Breaking Changes
 
 - These three refusals. See [BREAKING.md](BREAKING.md).

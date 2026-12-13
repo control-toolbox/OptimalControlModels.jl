@@ -6,6 +6,9 @@ hero:
   name: OptimalControlModels.jl
   text: Describing optimal control problems in Julia
   tagline: A functional API and an abstract syntax to write, edit and read the mathematics of an optimal control problem, for any solver or tool.
+  image:
+    src: /logo.svg
+    alt: Logo of OptimalControlModels.jl
   actions:
     - theme: brand
       text: Get started
@@ -45,3 +48,11 @@ Version 0.1. Start with
 [Getting started](getting-started.md), then the [tutorial](tutorial.md); the
 [specification](spec.md) describes every convention and rule of the functional API, and
 [Abstract syntax](abstract.md) those of `@def` and `@update`.
+
+## Logo
+
+The logo of OptimalControlModels.jl is derived from the
+[Julia logo](https://github.com/JuliaLang/julia-logo-graphics), © Stefan Karpinski, with
+changes, and is under the same licence,
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The package itself is
+under the MIT license.
