@@ -199,8 +199,9 @@ function Solution(
         "infos is not a dictionary keyed by symbols"; suggestion="got $(typeof(infos))"
     )
 
-    # Variable, then the times. The dimensions are in the types of the model: given as `Val`
-    # below, they make the types of the trajectories known to the compiler.
+    # Variable, then the times. The dimensions are in the types of the model (but for the
+    # state of a quantum model): given as `Val` below, they make the types of the
+    # trajectories known to the compiler.
     v = _variable(variable, Val(q), issue)
     times = _times(ocp, v, issue)
 

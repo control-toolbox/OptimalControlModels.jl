@@ -133,14 +133,30 @@ end
 # The same when the type of the exception is not known to the compiler, for the paths that a
 # compiled program (`juliac --trim=safe`) takes: there, `showerror` of any exception is
 # refused. The text of an exception that is not of CTBase nor of the package is the name of its
-# type, with its message when it has one.
+# type and what is wrong, for the usual ones; the name alone for the others.
 function static_error_text(@nospecialize(e))
     text = _known_error_text(e)
     text === nothing || return text
-    m = isdefined(e, :msg) ? _message(getfield(e, :msg)) : ""
-    e isa ErrorException && return m
+    m = _what_is_wrong(e)
+    e isa ErrorException && !isempty(m) && return m
     name = String(nameof(typeof(e)::DataType)::Symbol)
     return isempty(m) ? name : name * ": " * m
+end
+
+function _what_is_wrong(@nospecialize(e))
+    if e isa UndefVarError
+        return "`" * String(e.var) * "` not defined"
+    elseif e isa MethodError
+        f = String(nameof(typeof(e.f)::DataType)::Symbol)
+        return "no method matching " * String(lstrip(f, '#')) * " for these arguments"
+    elseif e isa BoundsError
+        return isdefined(e, :i) ? "no element at index " * _piece(e.i) : ""
+    elseif e isa KeyError
+        return "key " * _piece(e.key) * " not found"
+    elseif e isa InexactError
+        return "in " * String(e.func)
+    end
+    return isdefined(e, :msg) ? _message(getfield(e, :msg)) : ""
 end
 
 # the text of an exception of CTBase or of the package, nothing for another one: the type is
@@ -173,29 +189,39 @@ end
 _and(text::String, field::String, ::Nothing) = text
 _and(text::String, field::String, x::String) = text * "; " * field * ": " * x
 
-# The text of a message. Base writes some of them (`sqrt(-1.0)`) only when they are read, from
-# pieces whose types are not known: those of the usual types are written.
+# The text of a message. Base writes some of them (`sqrt(-1.0)`, the sizes of a product) only
+# when they are read, from pieces whose types are not known.
 function _message(@nospecialize(m))
     m isa String && return m
+    m isa SubString{String} && return String(m)
     m isa LazyString || return ""
     parts, out = m.parts, ""
     for i in 1:nfields(parts)
-        p = getfield(parts, i)
-        out *= if p isa String
-            p
-        elseif p isa Symbol
-            String(p)
-        elseif p isa Int
-            string(p)
-        elseif p isa Float64
-            string(p)
-        elseif p isa DataType
-            String(nameof(p)::Symbol)
-        else
-            "…"
-        end
+        out *= _piece(getfield(parts, i))
     end
     return out
+end
+
+# a piece of a message, of one of the usual types, "…" for another one
+function _piece(@nospecialize(p))
+    p isa String && return p
+    p isa SubString{String} && return String(p)
+    p isa Symbol && return String(p)
+    p isa Int && return string(p)
+    p isa Float64 && return string(p)
+    p isa Float32 && return string(p)
+    p isa DataType && return String(nameof(p)::Symbol)
+    p isa UnitRange{Int} && return string(first(p), ":", last(p))
+    p isa Base.OneTo{Int} && return string("1:", last(p))
+    if p isa Tuple
+        nfields(p) == 1 && return "(" * _piece(getfield(p, 1)) * ",)"
+        out = ""
+        for i in 1:nfields(p)
+            out *= (i == 1 ? "" : ", ") * _piece(getfield(p, i))
+        end
+        return "(" * out * ")"
+    end
+    return "…"
 end
 
 function Base.showerror(io::IO, e::Union{InconsistentModel,InconsistentSolution})

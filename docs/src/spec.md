@@ -515,7 +515,9 @@ from the data, so that the compiler does not know the type of their result. It c
 instead, `()` for numbers and `(n,)` for vectors of length ``n``: `SampledTrajectory{(2,)}(grid,
 values)`, `ConstantTrajectory{(2,)}(value)`, `SelectedTrajectory{()}(X, rows)`. The trajectory is
 the same, its type is known to the compiler, and data of another size are an error.
-`Solution(ocp; …)` takes the sizes from the model, and needs none of this.
+`Solution(ocp; …)` takes the sizes from the model, and needs none of this; for a quantum
+model, whose type does not hold the size of the state, the type of the solution is not known
+to the compiler.
 
 **Size of the values.** The parameter of `AbstractTrajectory{N}` is the size of the values,
 always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices.
