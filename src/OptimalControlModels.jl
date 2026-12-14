@@ -96,6 +96,7 @@ export time!,
     time_point!,
     argument!
 export remove_argument!, remove_control!, remove_variable!, remove_time_point!
+export with_bounds, with_times
 export remove_constraint!,
     update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
 export time_name, state, control, variable
@@ -305,6 +306,8 @@ const DOMAIN_INTERFACE = (
         "Display.shown_dynamics",
         "Display.state_lines",
         "Display.title",
+        "Editing.has_plain_bounds",
+        "Editing.has_plain_fields",
         "Models.collect_callbacks",
         "Models.compared_parts",
         "Models.dynamics_setter",

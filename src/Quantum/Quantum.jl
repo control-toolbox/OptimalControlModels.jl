@@ -25,6 +25,7 @@ using ..OptimalControlModels:
     Definitions,
     Display,
     Dynamics,
+    Editing,
     Models,
     Objective,
     PreModels,

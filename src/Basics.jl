@@ -334,6 +334,15 @@ Why the function `f` of a statement holds a value that does not fit the state an
 """
 unfit_reason(@nospecialize(f), @nospecialize(state)) = nothing
 
+# The same two questions for a function whose type is known to the compiler, which then knows
+# the type of the answer (`map_functions` on a model). The functions of the statements add
+# methods.
+typed_reads_time(f::F) where {F} = reads_time(f)
+function typed_misfit(f::F, dims, state, rows::Bool) where {F}
+    reason = obsolete_reason(f, dims; rows)
+    return reason === nothing ? unfit_reason(f, state) : reason
+end
+
 """
     map_callback(w, f)
 

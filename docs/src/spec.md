@@ -310,6 +310,19 @@ A model keeps the declarations it was built from, so that reopening it loses not
    end
    ```
 
+   When only numbers change, `with_bounds(ocp, label; lb, ub)` gives the model with other
+   bounds for a constraint, and `with_times(ocp; t0, tf)` the model with other fixed times:
+   the same problem as `update_constraint`, or `time!` through `rebuild`, without reopening
+   the model. Its type does not change, the numbers are converted to the types of the
+   model, and the compiler knows the type of the result. A bound or a time left out is
+   kept. Neither changes the number of rows, the components or the function of a
+   constraint, the interior times, or the initial state stored in a quantum model. A free
+   time is a component of the variable: giving it is a `PreconditionError`. The bounds of
+   the kinds of constraints of an extension, and of the point constraints of a quantum
+   model, are changed with `update_constraint` (a `NotImplemented` says so). A model with
+   the definition of another parser, or with one of these kinds for `with_times`, is
+   reopened and built again, with the same result.
+
    A transformation of all the callbacks is written with `map_functions(w, ocp)`
    (`map_functions!(w, pre)` on a pre-model), which replaces each callback `f` of the
    dynamics, of the cost terms and of the constraint declarations by `w(f)`, without

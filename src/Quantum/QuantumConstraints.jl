@@ -15,6 +15,7 @@ using ..Schrodinger
 using ..Schrodinger: _size_text, check_reachable, identity_target
 using ..Functionals
 using ..PreModels
+using ..Editing: Editing
 using ..Constraints
 using ..Constraints: bounds_eltype, function_bounds, checked_range
 using ..Constraints:
@@ -65,6 +66,8 @@ Constraints.multiplier_shape(::PointConstraint) = EndpointShape()
 function Constraints.accepted_keywords(::PointConstraint)
     return (:time, :f, :lb, :ub, :codim_f, :rg, :equals)
 end
+
+Editing.has_plain_bounds(::Union{InputConstraint,StaticConstraint}) = true
 
 const _QuantumKind = Union{InputConstraint,StaticConstraint,PointConstraint}
 const _USE_INSTEAD = "with a real state, use :path or :boundary"

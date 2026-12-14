@@ -1194,7 +1194,8 @@ end
 "The abstract definition."
 definition(ocp::AbstractModel) = copy(ocp.definition)
 "Whether the model has an abstract definition."
-has_abstract_definition(ocp::AbstractModel) = !(ocp.definition isa EmptyDefinition)
+has_abstract_definition(ocp::AbstractModel) = !is_empty_definition(ocp.definition)
+is_empty_definition(d::AbstractDefinition) = d isa EmptyDefinition
 
 """
     expression(ocp)
