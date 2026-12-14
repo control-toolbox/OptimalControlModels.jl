@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dynamics and constraints of `@def` take any type of scalar**, as the costs do: a value that is not a number, an array nor a tuple is a collection if it has a length, and a scalar if not. A type of number that is not a subtype of `Number` can then be given to the functions of a problem.
 - **Four places that `juliac --trim=safe` refused now compile**, with the same results and the same messages: `constraint_rows(ocp, label)` and `constraint_bounds(ocp, label)`, whose results have a type known to the compiler; `gate_infidelity`, which no compiled program could call; the error of a part of a problem declared twice; the error of `SelectedTrajectory` for rows that are not components of the trajectory (an empty selection is now written `[]` in it, instead of `Int64[]`).
 
+### 📚 Documentation
+
+- **A page on compiled programs**: what can be used in a program compiled with `juliac --trim=safe`, what is dynamic, and the static way to do the same thing. The program `test/trim/consumer.jl` is compiled and run by the job "Trim" of the continuous integration.
+
+### ✅ Compatibility
+
+- CTBase 0.30.22 or later in the series 0.30: its errors can be displayed in a compiled program, with Julia 1.13.
+
 ### 🔄 Refactoring
 
 - **Domain interface**: two hooks, `Editing.has_plain_bounds(kind)` and `Editing.has_plain_fields(ocp)`, by which a domain says that `with_bounds` and `with_times` may change its constraints and its models without building them again. A third one, `Solutions.has_plain_arguments(shape)`, says that the constraints of a kind can be evaluated together. Their default is `false`, and a domain has nothing to change.

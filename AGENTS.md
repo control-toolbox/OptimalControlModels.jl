@@ -8,7 +8,7 @@ Quick-reference for any agent working on this repository.
 
 ```text
 src/              # the package: one submodule per file (src/<Name>.jl); domain submodules in their own folder (src/Quantum/)
-test/             # test suite: test_<name>.jl files run by runtests.jl; extensions/ (extensions written outside the package), ctmodels/ and ctparser/ (the tests of the legacy packages, rewritten), snapshots/ (display)
+test/             # test suite: test_<name>.jl files run by runtests.jl; extensions/ (extensions written outside the package), trim/ (the program compiled by CI), ctmodels/ and ctparser/ (the tests of the legacy packages, rewritten), snapshots/ (display)
 docs/             # documentation site (DocumenterVitepress); docs/src-templates/ for pages assembled by make.jl
 .ct-conventions/  # ct-conventions, cloned at the pinned tag (git-ignored)
 .ct-agents/       # ct-agents, cloned at the pinned tag (git-ignored)
@@ -74,6 +74,7 @@ How agents behave on these repositories is described in
 - **Structured errors** — the typed exceptions of CTBase, and `InconsistentModel` and `InconsistentSolution` (subtypes of its `CTException`), picked by the choice rule (`EXC1`); `build` and `@def` report every problem at once. An optional field left out is `nothing`, never `""`.
 - **No string on the path of a kernel** — the exceptions of CTBase hold a `String`: a function that a GPU kernel may call throws a `DimensionMismatch` with a `LazyString` instead.
 - **Type stability enforced** — the functions assembled from a model are `@inferred`-clean and allocation-free, verified with JET (`TYP8`, `PERF1`–`PERF5`).
+- **Static reading** — what a consumer reads from a built model, a solution or a trajectory compiles with `juliac --trim=safe` on the current release of Julia, error paths included, or is listed in the documentation as dynamic, with the static way to do the same thing. `test/trim/consumer.jl` says what is covered: a new getter is added to it in the same pull request. The design of OCM is never changed for the compiler.
 - **1-D is a scalar** — a one-dimensional state/control/variable is a `Number` (`DIM1`).
 - **Plan before code** — a local agent proposes a plan ([`plan-template.md`](.ct-conventions/plan-template.md)) and waits for confirmation before working on code. The process for remote agents is still to be defined.
 - **Docstrings last** — written once the implementation is stable (`DOC1`–`DOC8`).
