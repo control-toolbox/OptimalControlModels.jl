@@ -195,6 +195,14 @@ end
     return :(M($(args...)))
 end
 
+# `map` of Julia on a tuple of 32 elements or more gives values of an unknown type: these are
+# unrolled whatever the length
+@generated function _map(f::F, a::Tuple) where {F}
+    return :(($((:(f(a[$i])) for i in 1:fieldcount(a))...),))
+end
+@generated function _zip(a::Tuple, b::Tuple)
+    return :(($((:((a[$i], b[$i])) for i in 1:fieldcount(a))...),))
+end
 # calls `f(a[i], b[i])` for each i, unrolled whatever the length
 @generated function _each(f::F, a::Tuple, b::Tuple) where {F}
     return :($((:(f(a[$i], b[$i])) for i in 1:fieldcount(a))...); nothing)
@@ -262,11 +270,7 @@ function with_bounds(ocp::AbstractModel, label::Symbol; lb=nothing, ub=nothing)
             ),
         )
     end
-    if !follows_edits(ocp.definition)
-        kw = (; lb, ub)
-        kept = filter(k -> kw[k] !== nothing, keys(kw))
-        return isempty(kept) ? ocp : update_constraint(ocp, label; NamedTuple{kept}(kw)...)
-    end
+    _is_edited_here(ocp) || return _with_bounds_rebuilt(ocp, label, lb, ub, ctx)
     new = copy(old)
     blocks = map(b -> _with_bounds(b, label, lb, ub, old, new, ocp, ctx), ocp.constraints)
     new[label] === old[label] && return ocp         # the bounds it has
@@ -275,6 +279,30 @@ function with_bounds(ocp::AbstractModel, label::Symbol; lb=nothing, ub=nothing)
         ocp, (; constraints=blocks, constraint_declarations=new, definition)
     )
 end
+
+# the same through a pre-model, with the bounds in the type of those of the model
+function _with_bounds_rebuilt(ocp, label, lb, ub, ctx)
+    kind = first(Models.constraint_rows(ocp, label))
+    T = eltype(Constraints.lower_bounds(Models.constraint_block(ocp, kind)))
+    kw = Pair{Symbol,Any}[]
+    lb === nothing || push!(kw, :lb => _converted(T, lb, "lb", ctx))
+    ub === nothing || push!(kw, :ub => _converted(T, ub, "ub", ctx))
+    return isempty(kw) ? ocp : update_constraint(ocp, label; kw...)
+end
+
+# whether the fields of the model can be replaced one by one; otherwise it is built again
+_is_edited_here(ocp) = has_plain_fields(ocp) && follows_edits(ocp.definition)
+
+"""
+    has_plain_fields(ocp)
+
+Whether no field of a model of this type, other than the bounds and the times themselves,
+depends on the bounds or on the times, and no check of its state does. Otherwise `with_bounds`
+and `with_times` reopen the model and build it again: the default, for the model type of a
+domain, which may compute some fields in `freeze`.
+"""
+has_plain_fields(::AbstractModel) = false
+has_plain_fields(::Model) = true
 
 """
     has_plain_bounds(kind)
@@ -369,7 +397,11 @@ function _with_bounds(b::BoxBlock{K,T,R}, label, lb, ub, old, new, ocp, ctx) whe
     isempty(issues) || throw(InconsistentModel(issues))
     return BoxBlock{K,T,R}(b.kind, b.indices, lo, hi, b.labels, b.rows)
 end
-_component(ocp, ::Val{what}, i) where {what} = String(components(getfield(ocp, what))[i])
+function _component(ocp, ::Val{what}, i) where {what}
+    # an extension argument is not a field of the model
+    a = what in (:state, :control, :variable) ? getfield(ocp, what) : argument(ocp, what)
+    return String(components(a)[i])
+end
 
 function _with_bounds(
     b::NonlinearBlock{K,F,T,R}, label, lb, ub, old, new, ocp, ctx
@@ -446,7 +478,7 @@ function with_times(ocp::AbstractModel; t0=nothing, tf=nothing)
     (p0 == reg.initial && pf == reg.final) && return ocp
     times = TimeRegistry(p0, pf, reg.interior)
     # a kind of constraint other than those of the package may depend on the times
-    if !follows_edits(ocp.definition) ||
+    if !_is_edited_here(ocp) ||
         !all(b -> has_plain_bounds(Constraints.block_kind(b)), values(ocp.constraints))
         return rebuild(pre -> (pre.times = times), ocp)
     end
@@ -528,7 +560,7 @@ function _map_functions(
         _path_functions(obj.terms)...,
         _path_functions(values(blocks))...,
     )
-    reads = map(Basics.typed_reads_time, path)
+    reads = _map(Basics.typed_reads_time, path)
     # the rule of `time_dependence(pre)`: a function that reads the time decides, then the
     # declaration, then the functions if they all say whether they read it. When it does not
     # give the time dependence of the model, this one is declared.
@@ -613,9 +645,9 @@ function _mapped_dynamics(w::W, d::FullDynamics, f::F, changed) where {W,F}
     return FullDynamics(g), g
 end
 function _mapped_dynamics(w::W, d::PartialDynamics, s::Stacked, changed) where {W}
-    fs = map(w, s.fs)
+    fs = _map(w, s.fs)
     decl = copy(d)                           # the pieces in the order of their declaration
-    _each(s.ranges, map(tuple, s.fs, fs)) do rows, (f, g)
+    _each(s.ranges, _zip(s.fs, fs)) do rows, (f, g)
         g === f && return nothing
         for (i, p) in enumerate(decl.parts)
             first(p) == rows || continue
@@ -629,8 +661,8 @@ end
 
 _mapped_block(w::W, b::BoxBlock, new, changed) where {W} = b
 function _mapped_block(w::W, b::NonlinearBlock{K,F,T,R}, new, changed) where {W,K,F,T,R}
-    fs = map(w, b.f!.fs)
-    _each(b.f!.ranges, map(tuple, b.f!.fs, fs)) do rows, (f, g)
+    fs = _map(w, b.f!.fs)
+    _each(b.f!.ranges, _zip(b.f!.fs, fs)) do rows, (f, g)
         g === f && return nothing
         label = only(b.labels[first(rows)])
         new[label] = NonlinearDeclaration{K,typeof(g),T}(b.kind, g, b.lb[rows], b.ub[rows])
@@ -659,10 +691,11 @@ function _check_functions(ocp, dyn, decl, obj, blocks)
         push!(issues, Issue(reason; suggestion, context="statements"))
         return nothing
     end
-    map(f -> check(f, decl isa FullDynamics), _functions(dyn))
+    _map(f -> check(f, decl isa FullDynamics), _functions(dyn))
     map(t -> check(_function(t), false), obj.terms)
     map(
-        b -> b isa NonlinearBlock ? (map(f -> check(f, false), b.f!.fs); nothing) : nothing,
+        b ->
+            b isa NonlinearBlock ? (_map(f -> check(f, false), b.f!.fs); nothing) : nothing,
         values(blocks),
     )
     isempty(issues) || throw(InconsistentModel(issues))

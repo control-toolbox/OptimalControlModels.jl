@@ -16,6 +16,7 @@ using ..Schrodinger
 using ..Schrodinger: SchrodingerFunction, WrittenCoefficient, constant_type, resolved_terms
 using ..Functionals
 using ..PreModels
+using ..Editing: Editing
 using ..Constraints
 using ..Models
 using ..Models: Callback, number_type, term_or_throw, constraint_value
@@ -112,6 +113,9 @@ struct quModel{
     "abstract definition"
     definition::DEF
 end
+
+# the Hamiltonian and the initial state depend neither on the bounds nor on the times
+Editing.has_plain_fields(::quModel) = true
 
 Models.time_dependence(::quModel{TD}) where {TD} = TD
 Models.control_dependence(::quModel{TD,CD}) where {TD,CD} = CD

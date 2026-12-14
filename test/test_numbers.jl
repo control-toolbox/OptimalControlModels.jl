@@ -469,6 +469,39 @@ end
     end
 end
 
+@testset "more than 32 pieces, and the type of the numbers" begin
+    n = 40
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, n)
+    for i in 1:n
+        dynamics!(pre, i, (dx, t, x, u, v) -> (dx[1]=x[i]; nothing))
+        constraint!(
+            pre, :path; f=(c, t, x, u, v) -> (c[1]=x[i]; nothing), ub=i, label=Symbol(:c, i)
+        )
+    end
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
+    time_dependence!(pre; autonomous=true)
+    big = build(pre)
+    @test @inferred(OCM.map_functions(identity, big)) == big
+    @test @inferred(with_bounds(big, :c35; ub=2)) == update_constraint(big, :c35; ub=2)
+    # the bounds are converted, also when the model is built again
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf)
+    constraint!(pre, :state; lb=-1.0f0, ub=1.0f0, label=:u_box)
+    time_dependence!(pre; autonomous=true)
+    small = build(pre)
+    OCM.definition!(pre, TextDefinition("B"))
+    for ocp in (small, build(pre))
+        new = with_bounds(ocp, :u_box; ub=0.5)
+        @test upper_bounds(constraint_block(new, :state)) isa Vector{Float32}
+        @test upper_bounds(constraint_block(new, :state)) == [0.5]
+    end
+end
+
 @testset "the kinds that keep to update_constraint" begin
     qu = add_constraint(
         Q, :point; f=(c, q, v) -> (c[1]=real(q[1]); nothing), lb=0, ub=1, label=:end_point
@@ -487,7 +520,12 @@ end
     qu = rebuild(Q) do pre
         time_point!(pre, :t1; t=1.0)
         constraint!(
-            pre, :point; time="t1", f=(c, q, v) -> (c[1]=real(q[1]); nothing), ub=1, label=:mid
+            pre,
+            :point;
+            time="t1",
+            f=(c, q, v) -> (c[1]=real(q[1]); nothing),
+            ub=1,
+            label=:mid,
         )
     end
     @test with_times(qu; t0=0.5) ==
