@@ -114,7 +114,7 @@ mutable struct PreModel
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
     "time dependence"
-    time_dependence::Union{Nothing,TimeDependence}
+    time_dependence::Union{Nothing,Type{<:TimeDependence}}
     "abstract definition"
     definition::AbstractDefinition
     "parts of other types of problems, by key (see `AbstractPart`)"
@@ -210,16 +210,19 @@ end
 # ---------------------------------------------------------------------------------------
 
 function check_once(pre::PreModel, what::Symbol, replace::Bool, setter::String)
-    if is_declared(pre, what) && !replace
-        throw(
-            PreconditionError(
-                "$what is already declared";
-                suggestion="call $setter with replace=true to replace it",
-                context=setter,
-            ),
-        )
-    end
+    is_declared(pre, what) && !replace && _throw_declared(what, setter)
     return nothing
+end
+# Not inlined, so that `setter` is not a constant here: `juliac --trim=safe` refuses a
+# `string` of three pieces or more that are all constant strings.
+@noinline function _throw_declared(what::Symbol, setter::String)
+    return throw(
+        PreconditionError(
+            "$what is already declared";
+            suggestion="call $setter with replace=true to replace it",
+            context=setter,
+        ),
+    )
 end
 
 function _require(pre::PreModel, what::Symbol, setter::String, why::String)
@@ -240,7 +243,7 @@ function check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, sette
     issues = check_names([nm => string(what) for nm in new])
     isempty(issues) || throw(
         IncorrectArgument(
-            first(issues).reason;
+            first(issues).msg;
             suggestion="give distinct names to the components",
             context=setter,
         ),
@@ -1037,7 +1040,7 @@ non-autonomous, whatever is declared.
 """
 function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
     check_once(pre, :time_dependence, replace, "time_dependence!")
-    pre.time_dependence = autonomous ? Autonomous() : NonAutonomous()
+    pre.time_dependence = autonomous ? Autonomous : NonAutonomous
     return nothing
 end
 

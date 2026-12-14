@@ -110,16 +110,21 @@ function known_kinds()
     return sort!(ks)
 end
 
+"The kinds of the package, those of its domains last."
+const KINDS = (:state, :control, :variable, :path, :boundary, :input, :static, :point)
+# a constant text: the methods of `constraint_kind`, which give those of the extensions too
+# (`known_kinds`), cannot be read in a compiled program
+const KINDS_TEXT =
+    "use :state, :control, :variable, :path or :boundary; the models of some domains also " *
+    "have :input, :static or :point, and an extension can add others"
+
 # Unknown symbols: the fallback throws (more specific methods win). Its parameter is a
 # type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
 # symbol, where `hasmethod` cost a run-time call.
 function constraint_kind(::Val{s}) where {s}
     return throw(
         IncorrectArgument(
-            "unknown constraint kind :$s";
-            suggestion="use one of the known kinds: " *
-                       join(":" .* string.(known_kinds()), ", "),
-            context="constraint kind",
+            "unknown constraint kind :$s"; suggestion=KINDS_TEXT, context="constraint kind"
         ),
     )
 end
@@ -501,7 +506,7 @@ function check_bounds(lb, ub, context)
     bad = findall(l .> u)
     isempty(bad) || throw(
         IncorrectArgument(
-            "lb > ub at rows $bad";
+            "lb > ub at rows [$(join(bad, ", "))]";
             suggestion="give lb ≤ ub componentwise",
             context=context,
         ),
@@ -736,7 +741,7 @@ distinct; `labels[i]` are the labels that declare row `i` (aliases after merging
 
 $(TYPEDFIELDS)
 """
-struct BoxBlock{K<:AbstractBoxKind,T<:Real} <: AbstractConstraintBlock
+struct BoxBlock{K<:AbstractBoxKind,T<:Real,R} <: AbstractConstraintBlock
     "kind"
     kind::K
     "components bounded, sorted"
@@ -760,7 +765,7 @@ label.
 
 $(TYPEDFIELDS)
 """
-struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintBlock
+struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real,R} <: AbstractConstraintBlock
     "kind"
     kind::K
     "stacked in-place function"
@@ -773,6 +778,19 @@ struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintB
     labels::Vector{Vector{Symbol}}
     "rows of each label"
     rows::Dict{Symbol,Vector{Int}}
+end
+
+# The number of rows `R` is in the type of a block, so that the size of its multipliers is
+# known to the compiler. It is that of the bounds.
+function BoxBlock(
+    kind::K, indices, lb::Vector{T}, ub, labels, rows
+) where {K<:AbstractBoxKind,T<:Real}
+    return BoxBlock{K,T,length(lb)}(kind, indices, lb, ub, labels, rows)
+end
+function NonlinearBlock(
+    kind::K, f!::F, lb::Vector{T}, ub, labels, rows
+) where {K<:AbstractNonlinearKind,F,T<:Real}
+    return NonlinearBlock{K,F,T,length(lb)}(kind, f!, lb, ub, labels, rows)
 end
 
 # Reading a block: the fields are internal. The defaults read the fields `lb`, `ub`,
@@ -842,6 +860,8 @@ block_function(b::NonlinearBlock) = b.f!
 Number of rows of a block: the length of `lower_bounds(block)`.
 """
 Basics.dimension(b::AbstractConstraintBlock) = length(lower_bounds(b))
+Basics.dimension(::BoxBlock{K,T,R}) where {K,T,R} = R
+Basics.dimension(::NonlinearBlock{K,F,T,R}) where {K,F,T,R} = R
 
 """
     block_kind(block)
@@ -859,18 +879,14 @@ model without this kind.
 """
 empty_block(kind::AbstractConstraintKind) = _missing_method(:empty_block, kind)
 function empty_block(kind::AbstractBoxKind)
-    return BoxBlock(
+    return BoxBlock{typeof(kind),Float64,0}(
         kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
     )
 end
 function empty_block(kind::AbstractNonlinearKind)
-    return NonlinearBlock(
-        kind,
-        Stacked((), ()),
-        Float64[],
-        Float64[],
-        Vector{Symbol}[],
-        Dict{Symbol,Vector{Int}}(),
+    f! = Stacked((), ())
+    return NonlinearBlock{typeof(kind),typeof(f!),Float64,0}(
+        kind, f!, Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
     )
 end
 

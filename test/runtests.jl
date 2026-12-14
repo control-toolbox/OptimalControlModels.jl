@@ -4,6 +4,7 @@ using OptimalControlModels: Basics, Arguments, Times
 # public, not exported
 using OptimalControlModels:
     Issue, AbstractModel, Model, name, dimension, components, arguments
+using CTBase: CTBase
 using Test
 using Logging
 using Aqua
@@ -17,8 +18,22 @@ function allocs(f::F, args::Vararg{Any,N}) where {F,N}
     return @allocated f(args...)
 end
 
+# A wrong size in a function that a GPU kernel may call: no string is built, so not one of the
+# exceptions of CTBase. The message can be shown.
+function is_lazy_size_error(f)
+    e = try
+        f()
+        nothing
+    catch e
+        e
+    end
+    return e isa DimensionMismatch &&
+           e.msg isa LazyString &&
+           contains(sprint(showerror, e), "size") | contains(sprint(showerror, e), "length")
+end
+
 # the reasons of the inconsistencies of a pre-model
-reasons(pre) = [i.reason for i in validate(pre)]
+reasons(pre) = [i.msg for i in validate(pre)]
 
 # A definition of another package: a block of code, which it copies. It has an expression and a
 # text in the display.
@@ -45,6 +60,7 @@ OCM.Display.definition_text(d::BlockDefinition) = "block $(d.expr)"
     @testset "Quantum models" include("test_quantum.jl")
     @testset "Quantum costs and constraints" include("test_quantum_constraints.jl")
     @testset "Editing" include("test_editing.jl")
+    @testset "Editing numbers" include("test_numbers.jl")
     @testset "Display" include("test_display.jl")
     @testset "TestKit" include("test_testkit.jl")
     @testset "API" include("test_api.jl")

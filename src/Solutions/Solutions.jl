@@ -29,7 +29,9 @@ using ..Trajectories:
     time_grid,
     covers,
     to_complex,
-    vector_size
+    vector_size,
+    _sampled,
+    _sampled_parts
 using ..Objective: Objective, criterion
 using ..Constraints: Constraints
 using ..Constraints:
@@ -42,6 +44,14 @@ using ..Constraints:
     upper_bounds,
     signature,
     AbstractBoxKind,
+    BoxBlock,
+    NonlinearBlock,
+    StateBox,
+    ControlBox,
+    VariableBox,
+    AbstractNonlinearKind,
+    AbstractConstraintBlock,
+    component_indices,
     rows,
     declaration_kind
 using ..Constraints: AbstractShape
@@ -144,10 +154,10 @@ found is reported at once, in an `InconsistentSolution`.
 """
 function Solution(
     ocp::AbstractModel;
-    state=_NOT_GIVEN,
-    control=nothing,
+    state::ST=_NOT_GIVEN,       # the types as parameters: the call is specialised on them
+    control::CO=nothing,
     variable=nothing,
-    costate=nothing,
+    costate::PT=nothing,
     multipliers=NamedTuple(),
     objective=_NOT_GIVEN,
     successful=_NOT_GIVEN,
@@ -157,10 +167,10 @@ function Solution(
     constraints_violation=nothing,
     costate_normalisation=nothing,
     infos=Dict{Symbol,Any}(),
-)
+) where {ST,CO,PT}
     issues = Issue[]
-    issue(reason; suggestion="") =
-        push!(issues, Issue(reason; suggestion, context="Solution"))
+    issue(msg; suggestion=nothing) =
+        push!(issues, Issue(msg; suggestion, context="Solution"))
     n = value_size(ocp.state)        # also the size of the costate
     m = Models.control_dimension(ocp)
     q = Models.variable_dimension(ocp)
@@ -197,8 +207,10 @@ function Solution(
         "infos is not a dictionary keyed by symbols"; suggestion="got $(typeof(infos))"
     )
 
-    # variable, then the times
-    v = _variable(variable, q, issue)
+    # Variable, then the times. The dimensions are in the types of the model (but for the
+    # state of a quantum model): given as `Val` below, they make the types of the
+    # trajectories known to the compiler.
+    v = _variable(variable, Val(q), issue)
     times = _times(ocp, v, issue)
 
     # trajectories
@@ -206,7 +218,7 @@ function Solution(
     X = if state === _NOT_GIVEN
         nothing
     else
-        _trajectory(state, n, times, Linear(), "state", issue; complex=complex_state)
+        _trajectory(state, Val(n), times, Linear(), "state", issue, Val(complex_state))
     end
     U = if m == 0
         control === nothing ||
@@ -216,13 +228,21 @@ function Solution(
         if control === nothing
             (issue("the control is missing"; suggestion="give control = …"); nothing)
         else
-            _trajectory(control, vector_size(m), times, PiecewiseConstant(), "control", issue)
+            _trajectory(
+                control,
+                Val(vector_size(m)),
+                times,
+                PiecewiseConstant(),
+                "control",
+                issue,
+                Val(false),
+            )
         end
     end
     P = if costate === nothing
         nothing
     else
-        _trajectory(costate, n, times, Linear(), "costate", issue; complex=complex_state)
+        _trajectory(costate, Val(n), times, Linear(), "costate", issue, Val(complex_state))
     end
 
     # multipliers of the constraints, keyed by kind
@@ -239,13 +259,14 @@ function Solution(
     )
 
     isempty(issues) || throw(InconsistentSolution(issues))
+    # no issue: what is needed is there
     return Solution(
         ocp,
-        X,
-        U,
-        v,
-        P,
-        L,
+        _present(X),
+        m == 0 ? nothing : _present(U),
+        q == 0 ? nothing : _present(v),
+        costate === nothing ? nothing : _present(P),
+        _by_kind(multipliers, L),
         times,
         Int(p0),
         objective,
@@ -258,8 +279,12 @@ function Solution(
     )
 end
 
+# a value that an issue would have reported if it were missing
+_present(x) = x
+_present(::Nothing) = throw(InconsistentSolution(Issue[]))
+
 # the variable: nothing when the model has none, a number in dimension 1, a vector
-function _variable(variable, q, issue)
+function _variable(variable, ::Val{q}, issue) where {q}
     if q == 0
         variable === nothing ||
             issue("the model has no variable"; suggestion="do not give variable")
@@ -301,33 +326,30 @@ function _times(ocp::AbstractModel, v, issue)
 end
 
 # a trajectory with values of size sz on the domain times, from what the producer gives;
-# its values are real, or complex when `complex` is true (real ones are converted)
-function _trajectory(x, sz, times, interp, what, issue; complex=false)
-    X = try
-        _make_trajectory(x, sz, interp)
+# its values are real, or complex when C is true (real ones are converted)
+function _trajectory(
+    x::X0, vsz::Val{sz}, times, interp, what, issue, ::Val{C}
+) where {X0,sz,C}
+    made = try
+        _make_trajectory(x, vsz, interp, first(times))
     catch e
         e isa IncorrectArgument || rethrow()
-        issue("the $what is not a valid trajectory: $(e.reason)"; suggestion=_said(e))
+        issue("the $what is not a valid trajectory: $(e.msg)"; suggestion=_said(e))
         return nothing
     end
-    X === nothing && (
+    made === nothing && (
         issue(
             "the $what is not a trajectory, a function or a pair (grid, values)";
             suggestion="got $(typeof(x))",
         );
         return nothing
     )
-    given = try
-        value_size(X)
-    catch e
-        e isa IncorrectArgument || rethrow()
-        issue("the $what is not a valid trajectory: $(e.reason)"; suggestion=_said(e))
-        return nothing
-    end
+    # the size of the values given: that of the type of X when they are equal
+    X, given = made
     given == sz || (
         if length(sz) < 2 && length(given) < 2 && (1,) ∉ (sz, given)
             issue(
-                "the $what has dimension $(dimension(X))";
+                "the $what has dimension $(prod(given))";
                 suggestion="the model gives dimension $(prod(sz))",
             )
         else
@@ -338,15 +360,16 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         end;
         return nothing
     )
+    X === nothing && return nothing      # values of another rank: reported above
     t0, tf = times
-    t0 < tf || return X
+    t0 < tf || return C ? to_complex(X) : X      # reported: the type only matters
     # a domain given with the trajectory must contain [t0, tf]; a sampled trajectory is
     # checked through its grid
     if !(X isa SampledTrajectory)
         inside = try
             covers(X, t0) && covers(X, tf)
         catch e
-            issue("the domain of the $what cannot be read: $(sprint(showerror, e))")
+            issue("the domain of the $what cannot be read: $(Basics.static_error_text(e))")
             return nothing
         end
         inside || (
@@ -365,12 +388,10 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         g = time_grid(X)
         issue(
             "the $what is not defined on [t0, tf] = [$t0, $tf]";
-            suggestion=if !(e isa IncorrectArgument)
-                sprint(showerror, e)
-            elseif g === nothing
-                e.reason
+            suggestion=if e isa IncorrectArgument
+                g === nothing ? e.msg : "its grid goes from $(first(g)) to $(last(g))"
             else
-                "its grid goes from $(first(g)) to $(last(g))"
+                Basics.static_error_text(e)
             end,
         )
         return nothing
@@ -379,7 +400,7 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
     y = try
         Y(t0)
     catch e
-        issue("the $what cannot be evaluated at t0 = $t0: $(sprint(showerror, e))")
+        issue("the $what cannot be evaluated at t0 = $t0: $(Basics.static_error_text(e))")
         return nothing
     end
     ok = isempty(sz) ? y isa Number : (y isa AbstractArray{<:Number} && size(y) == sz)
@@ -394,9 +415,11 @@ function _trajectory(x, sz, times, interp, what, issue; complex=false)
         );
         return nothing
     )
-    if complex
-        _is_real(y) || Y isa FunctionTrajectory || return Y
-        return to_complex(Y)
+    if C
+        # the type of the result is that of `Y`, not that of `y`, for a compiled program
+        Y isa Union{FunctionTrajectory,SampledTrajectory,ConstantTrajectory} &&
+            return to_complex(Y)
+        return _is_real(y) ? to_complex(Y) : Y
     end
     _is_real(y) || (
         issue(
@@ -414,13 +437,18 @@ _is_real(y::AbstractArray) = eltype(y) <: Real || all(z -> z isa Real, y)
 
 # what an exception says besides its reason, for the suggestion of an issue
 function _said(e::IncorrectArgument)
-    got = isempty(e.got) ? "" : "got $(e.got)"
-    expected = isempty(e.expected) ? "" : "expected $(e.expected)"
-    return join(filter(!isempty, [got, expected, e.suggestion]), "; ")
+    said = String[]
+    g, x, t = e.got, e.expected, e.suggestion
+    isnothing(g) || push!(said, "got " * g)
+    isnothing(x) || push!(said, "expected " * x)
+    isnothing(t) || push!(said, t)
+    return isempty(said) ? nothing : join(said, "; ")
 end
 
-_make_trajectory(x::AbstractTrajectory, sz, interp) = x
-function _make_trajectory(p::Tuple, sz, interp)
+# What is given, as a trajectory with values of size sz (nothing when they have another number
+# of dimensions), and the size of the values given; nothing when it is not a trajectory.
+_make_trajectory(x::AbstractTrajectory, ::Val, interp, t0) = (x, value_size(x))
+function _make_trajectory(p::Tuple, vsz::Val{sz}, interp, t0) where {sz}
     length(p) == 2 || return nothing
     g, v = p
     g isa AbstractVector{<:Real} || throw(
@@ -440,14 +468,15 @@ function _make_trajectory(p::Tuple, sz, interp)
         ),
     )
     # for arrays, the size is that of the model: a 1 × K matrix may be given for (1,)
-    (length(sz) ≥ 2 || sz == (1,)) &&
-        return SampledTrajectory(g, v; interpolation=interp, size=sz)
-    return SampledTrajectory(g, v; interpolation=interp)
+    size = length(sz) ≥ 2 || sz == (1,) ? sz : nothing
+    given, grid, vals, dom = _sampled_parts(g, v, interp, nothing, size)
+    length(given) == length(sz) || return nothing, given
+    return _sampled(vsz, grid, vals, interp, dom), given
 end
 # any other callable is a function of the time; its values are checked at t0
-function _make_trajectory(f, sz, interp)
-    (f isa Function || !isempty(methods(f))) || return nothing
-    return FunctionTrajectory(f, sz)
+function _make_trajectory(f::F, ::Val{sz}, interp, t0) where {F,sz}
+    (f isa Function || applicable(f, t0)) || return nothing
+    return FunctionTrajectory{sz,F,Float64}(f, (-Inf, Inf)), sz
 end
 
 # what a value is, for a message
@@ -471,38 +500,51 @@ function _multipliers(ocp, multipliers, times, issue)
             "the multipliers are not a NamedTuple keyed by constraint kind";
             suggestion="got $(typeof(multipliers)); give (path = (lower = …, upper = …), …)",
         )
-        return NamedTuple()
+        return nothing
     end
-    out = Pair{Symbol,Any}[]
-    for (kind, given) in pairs(multipliers)
-        if !Models.has_constraints(ocp, kind)
-            issue(
-                "the model has no constraint of kind :$kind";
-                suggestion="its kinds are $(Tuple(Models.constraint_kinds(ocp)))",
-            )
-            continue
-        end
-        M = _kind_multipliers(ocp, kind, given, times, issue)
-        M === nothing || push!(out, kind => M)
-    end
-    return (; out...)
+    return _each_kind(ocp, multipliers, times, issue)
 end
 
-function _kind_multipliers(ocp, kind, given, times, issue)
+# The kinds one after the other, each with its type, in a tuple; `nothing` stands for what an
+# issue has reported: the constructor throws before it reads it.
+function _each_kind(ocp, given::NamedTuple{K}, times, issue) where {K}
+    return map((k, g) -> _one_kind(ocp, k, g, times, issue), map(Val, K), values(given))
+end
+_by_kind(::NamedTuple{K}, Ms::Tuple) where {K} = NamedTuple{K}(map(_present, Ms))
+_by_kind(given, ::Nothing) = _present(nothing)
+
+function _one_kind(ocp, kind::Val{k}, given::G, times, issue) where {k,G}
+    Models.has_constraints(ocp, k) &&
+        return _kind_multipliers(ocp, kind, given, times, issue)
+    issue(
+        "the model has no constraint of kind :$k";
+        suggestion="its kinds are $(_symbols_text(Tuple(Models.constraint_kinds(ocp))))",
+    )
+    return nothing
+end
+
+# a tuple of symbols, as Julia displays it
+function _symbols_text(ks::Tuple)
+    isempty(ks) && return "()"
+    return "(" * join(map(k -> ":" * String(k), ks), ", ") * (length(ks) == 1 ? ",)" : ")")
+end
+
+_given_text(x::NamedTuple) = _symbols_text(keys(x))
+_given_text(x) = string(typeof(x))
+
+function _kind_multipliers(ocp, ::Val{kind}, given::G, times, issue) where {kind,G}
     what = "multipliers of :$kind"
     if !(given isa NamedTuple) || !all(k -> k in _PARTS, keys(given))
         issue(
             "the $what are not a NamedTuple with the fields lower, upper, equality";
-            suggestion="got $(given isa NamedTuple ? keys(given) : typeof(given))",
+            suggestion="got $(_given_text(given))",
         )
         return nothing
     end
     b = Models.constraint_block(ocp, kind)
     lb, ub = lower_bounds(b), upper_bounds(b)
-    r = length(lb)
+    r = Val(dimension(b))       # the number of rows is in the type of the block
     eq = lb .== ub
-    # the rows where each part must be zero
-    zero_rows = (lower=eq .| isinf.(lb), upper=eq .| isinf.(ub), equality=.!eq)
     shape = try
         multiplier_shape(block_kind(b))
     catch e
@@ -520,33 +562,47 @@ function _kind_multipliers(ocp, kind, given, times, issue)
         )
         return nothing
     end
-    path = shape isa PathShape
-    ok = true
-    parts = map(_PARTS) do p
-        x = get(given, p, nothing)
-        P = if path
-            if x === nothing
-                _zero_trajectory(r, times)
-            else
-                _trajectory(x, vector_size(r), times, PiecewiseConstant(), "$p $what", issue)
-            end
+    # the rows where each part must be zero
+    lower = _part(Val(:lower), given, eq .| isinf.(lb), shape, r, times, what, issue)
+    upper = _part(Val(:upper), given, eq .| isinf.(ub), shape, r, times, what, issue)
+    equality = _part(Val(:equality), given, .!eq, shape, r, times, what, issue)
+    # (a NamedTuple of values that may be `nothing` has no type known to the compiler)
+    lower === nothing && return nothing
+    upper === nothing && return nothing
+    equality === nothing && return nothing
+    return NamedTuple{_PARTS}((lower, upper, equality))
+end
+
+# one part of the multipliers of a kind, zero when it is not given
+function _part(::Val{p}, given, zero_rows, shape, r::Val{R}, times, what, issue) where {p,R}
+    x = get(given, p, nothing)
+    P = if shape isa PathShape
+        if x === nothing
+            _zero_trajectory(r, times)
         else
-            if x === nothing
-                (r == 1 ? 0.0 : zeros(r))
-            else
-                _endpoint_value(x, r, "$p $what", issue)
-            end
+            _trajectory(
+                x,
+                Val(vector_size(R)),
+                times,
+                PiecewiseConstant(),
+                "$p $what",
+                issue,
+                Val(false),
+            )
         end
-        if P === nothing
-            ok = false
-        elseif !_zero_where(P, zero_rows[p], times)
-            ok = false
-            issue("the $p $what are not zero where they must be"; suggestion=_zero_hint(p))
+    else
+        if x === nothing
+            (R == 1 ? 0.0 : zeros(R))
+        else
+            _endpoint_value(x, r, "$p $what", issue)
         end
-        return P
     end
-    ok || return nothing
-    return NamedTuple{_PARTS}(parts)
+    P === nothing && return nothing
+    if !_zero_where(P, zero_rows, times)
+        issue("the $p $what are not zero where they must be"; suggestion=_zero_hint(p))
+        return nothing
+    end
+    return P
 end
 
 function _zero_hint(p)
@@ -557,23 +613,24 @@ function _zero_hint(p)
     end
 end
 
-function _zero_trajectory(r, (t0, tf))
-    z = r == 1 ? 0.0 : zeros(r)
-    t0 < tf || return ConstantTrajectory(z)   # the times are already reported
-    return ConstantTrajectory(z; domain=(t0, tf))
+function _zero_trajectory(::Val{R}, (t0, tf)) where {R}
+    z = R == 1 ? 0.0 : zeros(R)
+    # when t0 < tf does not hold, the times are already reported
+    dom = t0 < tf ? (t0, tf) : (oftype(t0, -Inf), oftype(tf, Inf))
+    return ConstantTrajectory{vector_size(R),typeof(z),typeof(t0)}(z, dom)
 end
 
-function _endpoint_value(x, r, what, issue)
-    r == 1 && x isa Real && return float(x)
-    if r ≥ 2 && x isa AbstractVector{<:Real} && length(x) == r
+function _endpoint_value(x, ::Val{R}, what, issue) where {R}
+    R == 1 && x isa Real && return float(x)
+    if R ≥ 2 && x isa AbstractVector{<:Real} && length(x) == R
         return float.(collect(x))
     end
     issue(
         "the $what have the wrong shape";
-        suggestion=if r == 1
+        suggestion=if R == 1
             "a real number is expected (one row), got $(_what(x))"
         else
-            "a real vector of length $r is expected, got $(_what(x))"
+            "a real vector of length $R is expected, got $(_what(x))"
         end,
     )
     return nothing
@@ -681,12 +738,15 @@ function multipliers(sol::AbstractSolution, kind::Symbol)
     return sol.multipliers[kind]
 end
 
-# throws for a symbol that is not a kind, and for a label, which is that of `multiplier`
+# Throws for a symbol that is not a kind, and for a label, which is that of `multiplier`. The
+# kinds are those of the package and of the model: the methods of `constraint_kind`, with those
+# of the extensions, cannot be asked in a compiled program.
 function _check_kind(sol, kind)
     ocp = model(sol)
-    kind in Constraints.known_kinds() && return nothing
+    kind in Constraints.KINDS && return nothing
+    any(b -> kind_symbol(block_kind(b)) === kind, values(ocp.constraints)) && return nothing
     if kind in Models.constraint_labels(ocp)
-        k = kind_symbol(declaration_kind(Models.constraint(ocp, kind)))
+        k = first(Models.constraint_rows(ocp, kind))
         throw(
             IncorrectArgument(
                 ":$kind is the label of a constraint, not a kind";
@@ -697,8 +757,13 @@ function _check_kind(sol, kind)
             ),
         )
     end
-    Constraints.constraint_kind(kind)       # unknown: throws, with the known kinds
-    return nothing
+    return throw(
+        IncorrectArgument(
+            "the model has no constraint of kind :$kind";
+            suggestion=Constraints.KINDS_TEXT,
+            context="multipliers",
+        ),
+    )
 end
 
 """
@@ -779,6 +844,8 @@ rounding that the trajectories accept, is an error.
 """
 function computed_violation(sol::AbstractSolution; grid=nothing)
     check_grid(sol, grid, "computed_violation")
+    viol = _violation_of_blocks(sol, grid === nothing ? time_grid(sol) : grid)
+    viol === nothing || return viol
     return mapreduce(max, Models.constraint_labels(model(sol)); init=0.0) do l
         return something(_computed_violation(sol, l, grid), 0.0)
     end
@@ -817,6 +884,62 @@ function check_grid(sol, grid, context)
         ),
     )
 end
+
+# The violation of all the constraints, block by block: the types of the blocks are known, so
+# that this compiles, when the labels say nothing to the compiler. `nothing` when it has to be
+# computed label by label: no grid, extension arguments, a block that is not read here.
+function _violation_of_blocks(sol, grid)
+    ocp = model(sol)
+    blocks = values(ocp.constraints)
+    grid === nothing && return nothing
+    isempty(Models.extension_arguments(ocp)) || return nothing
+    all(_is_read_whole, blocks) || return nothing
+    return max(0.0, map(b -> _block_violation(sol, b, grid), blocks)...)
+end
+# whether all the rows of a block are evaluated at once, from its type
+_is_read_whole(b::AbstractConstraintBlock) = false
+_is_read_whole(b::BoxBlock) = b.kind isa Union{StateBox,ControlBox,VariableBox}
+function _is_read_whole(b::NonlinearBlock)
+    shape = argument_shape(b.kind)
+    return shape !== nothing && has_plain_arguments(shape)
+end
+
+"""
+    has_plain_arguments(shape)
+
+Whether the arguments that `arguments_along` or `arguments_at_ends` gives for `shape` do not
+depend on the declaration of the constraint (as a time point of its own): the constraints of a
+kind are then evaluated together. The default is `false`: they are evaluated one by one.
+
+**Domain interface** (hook): see `arguments_along`.
+"""
+has_plain_arguments(::AbstractShape) = false
+has_plain_arguments(::Union{PathShape,EndpointShape}) = true
+
+function _block_violation(sol, b, grid)
+    shape = argument_shape(block_kind(b))
+    f = _values_of_rows(b, model(sol))
+    lb, ub = lower_bounds(b), upper_bounds(b)
+    x, u, v = Models.state(sol), Models.control(sol), Models.variable(sol)
+    t0, tf = Models.initial_time(sol), Models.final_time(sol)
+    ends = arguments_at_ends(shape, nothing, x(t0), x(tf), v, nothing)
+    ends === nothing || return _violation(f(ends...), lb, ub)
+    return mapreduce(max, grid; init=0.0) do t
+        args = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
+        return _violation(f(args...), lb, ub)
+    end
+end
+# the values of all the rows of a block
+function _values_of_rows(b::NonlinearBlock{K,F,T,R}, ocp) where {K,F,T,R}
+    return Models._Value{R,is_complex(ocp.state),F}(b.f!)
+end
+function _values_of_rows(b::BoxBlock{K,T,R}, ocp) where {K,T,R}
+    position = box_position(b.kind)
+    # a number for one row, which also reads an argument of dimension 1
+    return Models._Components(position, R == 1 ? b.indices[1] : b.indices)
+end
+# among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
+box_position(kind::AbstractBoxKind) = kind isa StateBox ? 2 : 3
 
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)
@@ -872,6 +995,8 @@ end
 function argument_shape(kind)
     try
         kind isa AbstractBoxKind && return multiplier_shape(kind)
+        # `applicable` is not for a compiled program
+        kind isa AbstractNonlinearKind && return signature(kind)
         applicable(signature, kind) && return signature(kind)
     catch e
         e isa NotImplemented || rethrow()

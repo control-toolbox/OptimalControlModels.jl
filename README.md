@@ -75,6 +75,8 @@ ocp = @def begin
 end
 ```
 
+Most of the package can also be used in a program compiled ahead of time with `juliac --trim=safe`: see [Compiled programs](https://control-toolbox.org/OptimalControlModels.jl/stable/compiled).
+
 For more details, see the [documentation](https://control-toolbox.org/OptimalControlModels.jl/stable/): getting started, tutorial, editing and reading models, specification, abstract syntax, developer guide.
 
 ## Testing

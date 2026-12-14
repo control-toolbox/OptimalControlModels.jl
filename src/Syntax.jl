@@ -11,6 +11,7 @@ module Syntax
 
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Unicode: Unicode
+using ..Basics: Basics
 
 export Site, Captured, Statement, Derivative
 export parse_block, statement_code
@@ -228,10 +229,10 @@ end
 # ---------------------------------------------------------------------------------------
 
 struct SyntaxFailure <: Exception
-    reason::String
-    suggestion::String
+    msg::String
+    suggestion::Union{String,Nothing}
 end
-fail_syntax(reason; suggestion="") = throw(SyntaxFailure(reason, suggestion))
+fail_syntax(msg; suggestion=nothing) = throw(SyntaxFailure(msg, suggestion))
 
 """
 $(TYPEDSIGNATURES)
@@ -906,7 +907,7 @@ function _own_function(e)
     return if f in (:integral, :derivative)
         "write `\$$f(…)` for a function of yours with this name"
     else
-        ""
+        nothing
     end
 end
 
@@ -1114,7 +1115,7 @@ function _expand_macro(r::Reader, e)
     catch err
         err isa InterruptException && rethrow()
         err isa LoadError && (err = err.error)
-        fail_syntax("the macro `$shown` cannot be expanded: $(sprint(showerror, err))")
+        fail_syntax("the macro `$shown` cannot be expanded: $(Basics.error_text(err))")
     end
     # what a macro can tell the compiler has no place in a formula
     _has_head(x, (:inbounds, :loopinfo, :simdloop, :meta, :gc_preserve, :boundscheck)) &&
@@ -1270,7 +1271,7 @@ end
 
 function _invalid(r::Reader, s, l, err)
     e = strip_expr(s)
-    parts = Any[show_interpolated(r, m) for m in (err.reason, err.suggestion)]
+    parts = Any[show_interpolated(r, m) for m in (err.msg, err.suggestion)]
     return Statement(:invalid, :_, Symbol[], parts, nothing, nothing, false, e, e, l)
 end
 
@@ -1663,7 +1664,7 @@ function _integrand!(factors, x)
         suggestion=if below
             "`1/2∫(…)` is `1/(2∫(…))` for Julia: write `0.5∫(…)` or `(1/2) * ∫(…)`"
         else
-            ""
+            nothing
         end,
     )
 end

@@ -7,10 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✨ New Features
+
+- **The type of a solution is known to the compiler**: `Solution(ocp; …)`, with the same arguments and the same checks, compiles with `juliac --trim=safe`, and code that uses its result is type-stable. This holds for the models and the quantum models. When a function given to it throws an exception that is not one of OptimalControlModels or CTBase, the issue says what is wrong in a shorter text than that of Julia.
+- **Trajectories with the size of their values in the type**: `SampledTrajectory{(2,)}(grid, values)`, `ConstantTrajectory{(2,)}(value)` and `SelectedTrajectory{()}(X, rows)`, for which the compiler knows the type of the result.
+- **The same problem with other numbers, without building it again**: `with_bounds(ocp, label; lb, ub)` and `with_times(ocp; t0, tf)` give a new model of the same type, known to the compiler, and compile with `juliac --trim=safe`.
+- **`map_functions(w, ocp)` no longer reopens the model** when its dynamics, costs and constraints are those of the package: same result, with a type known to the compiler, and it compiles with `juliac --trim=safe`.
+
+- **Display of a trajectory on one line**: `SampledTrajectory(2 values, 101 nodes on [0.0, 1.0])`.
+
+### ⚡ Performance
+
+- **Extension of a local operator to all the sites of a quantum model**: about ten times faster on eight sites of dimension 2, with the same result. `hamiltonian_matrix` uses it, as does `build` for a model with local terms.
+
+### 🐛 Bug Fixes
+
+- **Other places that `juliac --trim=safe` refused now compile**: `computed_violation(sol; grid)`, `hamiltonian_matrix`, the functions of the constraints of kind `:point` for a constant label, `multipliers` for a kind that the model does not have, and `string(ocp)`.
+- **Errors on the kinds of constraints**: that of an unknown kind names the kinds of OptimalControlModels, and says that an extension can add others, instead of listing the methods loaded. `multipliers(sol, kind)` says that the model has no constraint of this kind.
+- **Dynamics and constraints of `@def` take any type of scalar**, as the costs do: a value that is not a number, an array nor a tuple is a collection if it has a length, and a scalar if not. A type of number that is not a subtype of `Number` can then be given to the functions of a problem.
+- **Four places that `juliac --trim=safe` refused now compile**, with the same results and the same messages: `constraint_rows(ocp, label)` and `constraint_bounds(ocp, label)`, whose results have a type known to the compiler; `gate_infidelity`, which no compiled program could call; the error of a part of a problem declared twice; the error of `SelectedTrajectory` for rows that are not components of the trajectory (an empty selection is now written `[]` in it, instead of `Int64[]`).
+
 ### 📚 Documentation
 
-- **Place in control-toolbox**: the README presents OptimalControlModels.jl next to OptimalControl.jl and
-  OptimalControlProblems.jl, at the same level.
+- **Place in control-toolbox**: the README presents OptimalControlModels.jl next to OptimalControl.jl and OptimalControlProblems.jl, at the same level.
+- **A page on compiled programs**: what can be used in a program compiled with `juliac --trim=safe`, what is dynamic, and the static way to do the same thing. The program `test/trim/consumer.jl` is compiled and run by the job "Trim" of the continuous integration.
+
+### ✅ Compatibility
+
+- CTBase 0.30.22 or later in the series 0.30: its errors can be displayed in a compiled program, with Julia 1.13.
+
+### 🔄 Refactoring
+
+- **Domain interface**: two hooks, `Editing.has_plain_bounds(kind)` and `Editing.has_plain_fields(ocp)`, by which a domain says that `with_bounds` and `with_times` may change its constraints and its models without building them again. A third one, `Solutions.has_plain_arguments(shape)`, says that the constraints of a kind can be evaluated together. Their default is `false`, and a domain has nothing to change.
+- **The size of the state of a quantum model is the last type parameter of `QuantumState`** (developer API): `QuantumState{:propagator,(4, 4)}`. Signatures and tests as `QuantumState{:propagator}`, and the constructor `QuantumState{S}(name, dims, columns, entries)`, are unchanged.
+- **The functions of a `PointBlock` are in a `NamedTuple`**, instead of a `Dict`, and their types and the number of rows are in the type of the block (developer API). `block_function(block, label)` is unchanged.
+- **The number of rows is the last type parameter of `BoxBlock` and `NonlinearBlock`** (developer API). Signatures and tests with the former parameters, as `BoxBlock{K,T}`, and the constructors without parameters are unchanged; only a constructor call that writes all the parameters has to add it.
+
+## [0.3.0] - 2026-12-14
+
+### 💥 Breaking Changes
+
+- **The exceptions and the traits are those of [CTBase.jl](https://github.com/control-toolbox/CTBase.jl)**, the only control-toolbox package that OptimalControlModels depends on. The field `reason` of the exceptions and of `Issue` is now `msg`, an optional field that is not given is `nothing` instead of `""`, and `OCMException` is replaced by `CTException`. `time_dependence(ocp)`, `control_dependence(ocp)`, `variable_dependence(ocp)` and `parameter_dependence(ocp)` return a type, `Autonomous`, instead of a value, `Autonomous()`. See [BREAKING.md](BREAKING.md) with the code to change.
+- **An array of the wrong size given to a function of a quantum model** (the dynamics, the vector of the coefficients, a functional) is reported by a `DimensionMismatch` instead of an `IncorrectArgument`, as in the functions made by `@def`: the message is built only when it is displayed. See [BREAKING.md](BREAKING.md).
+
+### 🔄 Refactoring
+
+- **One owner for each name**: `IncorrectArgument`, `PreconditionError`, `NotImplemented`, `ParsingError`, `Issue`, `TimeDependence`, `Autonomous`, `is_autonomous`, `has_control` and the others are the objects of `CTBase.Exceptions` and `CTBase.Traits`, exported again, so that they do not clash with those of another package that uses CTBase. `InconsistentModel`, `InconsistentSolution` and the parameter dependence stay in OptimalControlModels.
+- **Display of the errors**: those of CTBase, except for `InconsistentModel` and `InconsistentSolution`, whose display is unchanged.
+
+### ✅ Compatibility
+
+- Julia 1.10 or later. A new dependency: CTBase 0.30.20 or later in the series 0.30.
+- A package that has `OptimalControlModels = "0.2"` in its `[compat]` adds `0.3`, after the changes of [BREAKING.md](BREAKING.md) that concern it.
 
 ## [0.2.0] - 2026-12-13
 

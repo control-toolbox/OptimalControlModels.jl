@@ -25,10 +25,10 @@ export PathFunction, PathValue, EndpointFunction, EndpointValue, StatementFuncti
 
 "What is wrong in a statement, found when its names are resolved."
 struct ResolutionFailure <: Exception
-    reason::String
-    suggestion::String
+    msg::String
+    suggestion::Union{String,Nothing}
 end
-fail_resolution(reason; suggestion="") = throw(ResolutionFailure(reason, suggestion))
+fail_resolution(msg; suggestion=nothing) = throw(ResolutionFailure(msg, suggestion))
 
 # ---------------------------------------------------------------------------------------
 # Names of the problem
@@ -510,7 +510,7 @@ function call_reported(@nospecialize(f), e, args...)
         f(args...)
     catch err
         err isa InterruptException && rethrow()
-        fail_resolution("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
+        fail_resolution("`$(text(e))` cannot be evaluated: $(Basics.error_text(err))")
     end
 end
 
@@ -704,17 +704,25 @@ Basics.reads_time(@nospecialize(f::StatementFunction)) = any(s -> s isa AtTime, 
 # component only needs it to exist.
 function Basics.obsolete_reason(@nospecialize(f::StatementFunction), dims; rows::Bool=false)
     was = NamedTuple{keys(dims)}(f.dims)
-    function reason(what)
-        now = dims[what] == 0 ? "is removed" : "has dimension $(dims[what])"
-        return "`$(statement_of(f))` was written for a $what of dimension $(was[what]), which now $now"
-    end
-    rows && was.state != dims.state && return reason(:state)
+    rows &&
+        was.state != dims.state &&
+        return _obsolete_text(statement_of(f), :state, was, dims)
     for s in f.s
-        what, i = _read(s)
-        isnothing(what) && continue
-        (i == 0 ? was[what] == dims[what] : i ≤ dims[what]) || return reason(what)
+        what = _obsolete_argument(s, was, dims)
+        isnothing(what) || return _obsolete_text(statement_of(f), what, was, dims)
     end
     return nothing
+end
+
+# the argument whose dimension no longer fits what the selector reads, or `nothing`
+function _obsolete_argument(s, was, dims)
+    what, i = _read(s)
+    isnothing(what) && return nothing
+    return (i == 0 ? was[what] == dims[what] : i ≤ dims[what]) ? nothing : what
+end
+function _obsolete_text(statement, what, was, dims)
+    now = dims[what] == 0 ? "is removed" : "has dimension $(dims[what])"
+    return "`$statement` was written for a $what of dimension $(was[what]), which now $now"
 end
 
 function Basics.unfit_reason(@nospecialize(f::StatementFunction), @nospecialize(state))
@@ -723,6 +731,28 @@ function Basics.unfit_reason(@nospecialize(f::StatementFunction), @nospecialize(
         isnothing(reason) || return "`$(statement_of(f))`: $reason"
     end
     return nothing
+end
+
+# the same, for a function whose type is known to the compiler: one selector after the other
+Basics.typed_reads_time(f::StatementFunction) = _any_time(f.s...)
+_any_time() = false
+_any_time(s, rest...) = s isa AtTime || _any_time(rest...)
+function Basics.typed_misfit(f::F, dims, state, rows::Bool) where {F<:StatementFunction}
+    was = NamedTuple{keys(dims)}(f.dims)
+    what = rows && was.state != dims.state ? :state : _first_obsolete(was, dims, f.s...)
+    what === nothing || return _obsolete_text(statement_of(f), what, was, dims)
+    reason = _first_unfit(state, f.s...)
+    return reason === nothing ? nothing : "`$(statement_of(f))`: $reason"
+end
+_first_obsolete(was, dims) = nothing
+function _first_obsolete(was, dims, s, rest...)
+    what = _obsolete_argument(s, was, dims)
+    return what === nothing ? _first_obsolete(was, dims, rest...) : what
+end
+_first_unfit(state) = nothing
+function _first_unfit(state, s, rest...)
+    reason = s isa Prepared ? prepared_reason(s.value, state) : nothing
+    return reason === nothing ? _first_unfit(state, rest...) : reason
 end
 
 # the argument that a selector reads, and the component (0 for the whole)
@@ -794,10 +824,22 @@ Base.show(io::IO, s::ArraySize) = join(io, s.size, "×")
         ),
     )
 end
-@inline function write_values!(r, y, w)
+@inline function write_values!(r, y::AbstractArray, w)
     length(r) == length(y) || length_error(length(r), length(y), w)
-    y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, w)
+    size(y, 1) != length(y) && _matrix_error(y, w)
     r .= y
+    return nothing
+end
+# Any other value: a scalar if it has no length (a type of number that is not a `Number`),
+# otherwise a collection, such as a generator.
+@inline function write_values!(r, y::Y, w) where {Y}
+    if hasmethod(length, Tuple{Y})
+        length(r) == length(y) || length_error(length(r), length(y), w)
+        r .= y
+    else
+        length(r) == 1 || length_error(length(r), 1, w)
+        r[firstindex(r)] = y
+    end
     return nothing
 end
 

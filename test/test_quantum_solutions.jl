@@ -9,7 +9,7 @@ const OCM = OptimalControlModels
 
 const X1 = first(spin_matrices(2))
 const G = collect(range(0, 1; length=21))
-reasons(sol; grid=G) = [i.reason for i in check_solution(sol; grid)]
+reasons(sol; grid=G) = [i.msg for i in check_solution(sol; grid)]
 
 # the same rotation for the propagator, with a constraint of each kind of the quantum models
 function gate_model(; criterion=:min)
@@ -82,6 +82,34 @@ end
     @test_throws InconsistentSolution mk(t -> 1.0 + 0im)
 end
 
+@testset "the type of a solution is known to the compiler" begin
+    OCMQ = OptimalControlModels.Quantum
+    for shape in (:state, 2, :propagator)
+        pre = PreModel()
+        time!(pre; t0=0.0, tf=1.0)
+        quantum_state!(pre, [2, 2], shape)
+        shape === :state && initial_state!(pre, [1, 0, 0, 0])
+        shape === 2 && initial_state!(pre, [1 0; 0 1; 0 0; 0 0])
+        control!(pre, 1)
+        hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; uses=:control)
+        objective!(pre, :min; mayer=(q0, qf, v) -> abs2(qf[1]))
+        time_dependence!(pre; autonomous=true)
+        qu = build(pre)
+        sz = OCMQ.state_size(state(qu))
+        @test typeof(state(qu)) === OCMQ.QuantumState{shape === 2 ? :states : shape,sz}
+        n = length(sz)
+        solve(qu, X) = Solution(qu; state=X, control=t -> t, objective=1.0, successful=true)
+        g = [0.0, 0.5, 1.0]
+        for X in (t -> fill(1.0 + t, sz), t -> fill(1.0im, sz))
+            @test (@inferred state(@inferred solve(qu, X))(0.5)) isa Array{ComplexF64,n}
+        end
+        for E in (Float64, ComplexF64)
+            X = (g, ones(E, sz..., 3))
+            @test (@inferred state(@inferred solve(qu, X))(0.5)) isa Array{ComplexF64,n}
+        end
+    end
+end
+
 @testset "wrong shapes are reported" begin
     for x in (t -> vec(Uq(t)), (G, stack(vec ∘ Uq, G)), t -> 1.0)
         e = try
@@ -99,7 +127,23 @@ end
     @test computed_violation(sol, :gate) < 1e-12
     @test computed_violation(sol, :bound; grid=G) == 1.0
     @test computed_violation(sol, :positive) == 0.5
-    @test computed_violation(sol; grid=G) == 1.0
+    @test computed_violation(sol; grid=G) == 1.0     # label by label: a kind :point
+    # block by block, with the arguments of the kinds :input and :static
+    s = Solution(
+        remove_constraint(model(sol), :gate);
+        state=Uq,
+        control=t -> 5.0,
+        variable=-0.5,
+        objective=1.0,
+        successful=true,
+    )
+    OS = OptimalControlModels.Solutions
+    @test OS._violation_of_blocks(s, G) == 1.0 == computed_violation(s; grid=G)
+    @test OS._violation_of_blocks(sol, G) === nothing
+    # the function of a constraint of kind :point has a known type for a constant label
+    b = constraint_block(model(sol), :point)
+    gate_function(b) = block_function(b, :gate)
+    @test @inferred(gate_function(b)) === block_function(b, "gate")
     @test_throws PreconditionError computed_violation(sol, :bound)      # no grid
     @test computed_violation(gate_solution(; state=t -> Uq(0)), :gate) ≈ 1
     # at an interior time point, with a free final time

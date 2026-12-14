@@ -271,7 +271,7 @@ function _factor(c::Context, n::Factor, locals)
                 p = size(v, 1) == prod(c.dims) ? length(c.dims) : 1
                 "declare the matrix, as in `W = $(text(e)), operator`, and write its sites, as in `W[$(join(1:min(p, 3), ", "))$(p > 3 ? ", …" : "")]`"
             else
-                ""
+                nothing
             end,
         )
     end
@@ -476,7 +476,7 @@ function _place(c::Context, name, i, sites, e)
             F[sites...]
         catch err
             err isa IncorrectArgument || rethrow()
-            fail_resolution("`$(text(e))`: $(err.reason)"; suggestion=err.suggestion)
+            fail_resolution("`$(text(e))`: $(err.msg)"; suggestion=err.suggestion)
         end
     end
 end
@@ -520,7 +520,7 @@ end
 # Julia reads `J/2Z₁*Z₂` as `J/(2Z₁)*Z₂`
 function _undivided(e)
     x = _opened(e)
-    return x == e ? "" : "Julia reads `a/2b` as `a/(2b)`: write `$(text(x))`"
+    return x == e ? nothing : "Julia reads `a/2b` as `a/(2b)`: write `$(text(x))`"
 end
 _opened(e) = e
 function _opened(e::Expr)

@@ -16,6 +16,7 @@ using ..Schrodinger
 using ..Schrodinger: SchrodingerFunction, WrittenCoefficient, constant_type, resolved_terms
 using ..Functionals
 using ..PreModels
+using ..Editing: Editing
 using ..Constraints
 using ..Models
 using ..Models: Callback, number_type, term_or_throw, constraint_value
@@ -108,20 +109,23 @@ struct quModel{
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
     "time dependence declared (`nothing` when it is inferred), kept for reopening"
-    declared_time_dependence::Union{Nothing,TimeDependence}
+    declared_time_dependence::Union{Nothing,Type{<:TimeDependence}}
     "abstract definition"
     definition::DEF
 end
 
-Models.time_dependence(::quModel{TD}) where {TD} = TD()
-Models.control_dependence(::quModel{TD,CD}) where {TD,CD} = CD()
-Models.variable_dependence(::quModel{TD,CD,VD}) where {TD,CD,VD} = VD()
-Models.parameter_dependence(::quModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
+# the Hamiltonian and the initial state depend neither on the bounds nor on the times
+Editing.has_plain_fields(::quModel) = true
 
-Models.time_dependence(::Type{<:quModel{TD}}) where {TD} = TD()
-Models.control_dependence(::Type{<:quModel{TD,CD}}) where {TD,CD} = CD()
-Models.variable_dependence(::Type{<:quModel{TD,CD,VD}}) where {TD,CD,VD} = VD()
-Models.parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
+Models.time_dependence(::quModel{TD}) where {TD} = TD
+Models.control_dependence(::quModel{TD,CD}) where {TD,CD} = CD
+Models.variable_dependence(::quModel{TD,CD,VD}) where {TD,CD,VD} = VD
+Models.parameter_dependence(::quModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD
+
+Models.time_dependence(::Type{<:quModel{TD}}) where {TD} = TD
+Models.control_dependence(::Type{<:quModel{TD,CD}}) where {TD,CD} = CD
+Models.variable_dependence(::Type{<:quModel{TD,CD,VD}}) where {TD,CD,VD} = VD
+Models.parameter_dependence(::Type{<:quModel{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD
 
 # ---------------------------------------------------------------------------------------
 # Build

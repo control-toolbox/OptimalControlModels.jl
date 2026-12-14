@@ -133,9 +133,9 @@ end
     pre = PreModel()
     @test isnothing(time_dependence(pre))
     time_dependence!(pre; autonomous=true)
-    @test time_dependence(pre) === Autonomous()
+    @test time_dependence(pre) === Autonomous
     @test_throws PreconditionError time_dependence!(pre; autonomous=false)
-    @test time_dependence(ct_pre(; autonomous=false)) === NonAutonomous()
+    @test time_dependence(ct_pre(; autonomous=false)) === NonAutonomous
 end
 
 @testset "test_dynamics" begin
@@ -504,11 +504,11 @@ end
     )
         e = caught(f)
         @test e isa PreconditionError
-        @test occursin("already declared", e.reason)
+        @test occursin("already declared", e.msg)
         @test !isempty(e.suggestion) && !isempty(e.context)
     end
     e = caught(() -> constraint!(pre, :state; lb=[0, 1], ub=[2]))
     @test e isa IncorrectArgument
-    @test occursin("lb has length 2 and ub length 1", e.reason)
+    @test occursin("lb has length 2 and ub length 1", e.msg)
     @test !isempty(e.context)
 end

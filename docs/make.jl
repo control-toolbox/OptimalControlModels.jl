@@ -108,6 +108,7 @@ makedocs(;
         "Editing models" => "editing.md",
         "Reading a model" => "reading.md",
         "Solutions" => "solutions.md",
+        "Compiled programs" => "compiled.md",
         "Specification" => "spec.md",
         "Abstract syntax" => "abstract.md",
         "Quantum models" => "quantum.md",

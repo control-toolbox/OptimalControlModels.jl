@@ -42,7 +42,7 @@ thrown(f) =
     catch e
         e
     end
-reasons(e) = map(i -> i.reason, e.issues)
+reasons(e) = map(i -> i.msg, e.issues)
 
 const x̂ = [1.0, 2.0]
 const ŷ = [3.0, 4.0]
@@ -555,7 +555,7 @@ end
         @test e isa ParsingError
         e isa ParsingError || continue
         @test length(e.issues) == 1
-        @test occursin(part, e.issues[1].reason)
+        @test occursin(part, e.issues[1].msg)
         @test occursin("test_abstract.jl", e.issues[1].context)
     end
 end
@@ -698,7 +698,7 @@ end
         end),
     )
         @test e isa ParsingError
-        @test occursin(name, only(e.issues).reason)
+        @test occursin(name, only(e.issues).msg)
         @test occursin("`==`", only(e.issues).suggestion)
     end
     # also the names of the model that is updated
@@ -713,7 +713,7 @@ end
         x₁(t) ≤ 1
     end
     @test e isa ParsingError &&
-        occursin("`x₁` is a component of the state", e.issues[1].reason)
+        occursin("`x₁` is a component of the state", e.issues[1].msg)
     # an alias is not a statement
     e = @thrown @def begin
         t ∈ [0, 1], time
@@ -723,7 +723,7 @@ end
         ẋ(t) == x(t)
         x(1) → min
     end
-    @test e isa ParsingError && occursin("`c` is an alias", only(e.issues).reason)
+    @test e isa ParsingError && occursin("`c` is an alias", only(e.issues).msg)
 end
 
 @testset "interpolations are values, not words" begin
@@ -749,7 +749,7 @@ end
         @thrown(@def $w = 2),
     )
         @test e isa ParsingError
-        @test occursin("cannot be the interpolation `\$w`", only(e.issues).reason)
+        @test occursin("cannot be the interpolation `\$w`", only(e.issues).msg)
         @test !occursin("##", sprint(showerror, e))
     end
 end
@@ -865,8 +865,7 @@ end
         a = 2
     end
     @test length(e.issues) == 2
-    @test occursin("Rⁿ", e.issues[1].reason) &&
-        occursin("already defined", e.issues[2].reason)
+    @test occursin("Rⁿ", e.issues[1].msg) && occursin("already defined", e.issues[2].msg)
     e = @thrown @def begin
         t ∈ [0, s], time
         x = (a, b, c) ∈ R², state
@@ -948,8 +947,8 @@ end
         @test e isa ParsingError
         e isa ParsingError || continue
         @test length(e.issues) == 1
-        @test occursin(reason, e.issues[1].reason)
-        @test occursin(suggestion, e.issues[1].suggestion)
+        @test occursin(reason, e.issues[1].msg)
+        @test occursin(suggestion, something(e.issues[1].suggestion, ""))
         @test occursin("test_abstract.jl", e.issues[1].context)
     end
     # a second declaration: the word of the syntax, not the keyword of the setter
@@ -1021,7 +1020,7 @@ end
     end
     @test length(e.issues) == 2
     for i in e.issues
-        @test occursin("`t` is a variable outside the block", i.reason)
+        @test occursin("`t` is a variable outside the block", i.msg)
         @test occursin(
             r"write `x₁\(s\)` for the current time, or `x₁\(\$t\)`", i.suggestion
         )
@@ -1057,7 +1056,7 @@ end
     e = @thrown @update ocp u(t) ≤ 1
     @test only(e.issues).suggestion == "write `u(s)`"
     e = @thrown @update ocp ẋ(t) == x(s), replace
-    @test occursin("at the current time", only(e.issues).reason)
+    @test occursin("at the current time", only(e.issues).msg)
     e = @thrown @update ocp (x₁(0) + x₂(0))(t) ≤ 1
     @test occursin("write `*`", only(e.issues).suggestion)
     # without `T` in the new declaration, `x₁(T)` could not be read again
@@ -1149,6 +1148,76 @@ end
 
 alloc_endpoint(g, r, x0, xf, v) = @allocated g(r, x0, xf, v)
 alloc_value(f, args::Vararg{Any,N}) where {N} = @allocated f(args...)
+
+# a scalar that is not a `Number`, with no more than the operations of the problem below
+struct Pair2
+    a::Float64
+    b::Float64
+end
+Base.:+(p::Pair2, q::Pair2) = Pair2(p.a + q.a, p.b + q.b)
+Base.:*(c::Real, p::Pair2) = Pair2(c * p.a, c * p.b)
+# a collection that is not an array, with a length
+struct Countdown
+    n::Int
+end
+Base.length(c::Countdown) = c.n
+Base.iterate(c::Countdown, k=c.n) = k == 0 ? nothing : (k, k - 1)
+Base.Broadcast.broadcastable(c::Countdown) = collect(c)
+
+@testset "values that are scalars without being numbers" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ∂(x₁)(t) == 2x₂(t)
+        ∂(x₂)(t) == x₁(t) + u(t)
+        x₁(t) + 3u(t) ≤ 1, one
+        [x₁(t) + u(t), x₂(t) + u(t)] ≤ [1, 1], two
+        x₁(0) + x₁(1) == 0, ends
+        x₂(1) → min
+    end
+    x, u = [Pair2(1, 2), Pair2(3, 4)], Pair2(5, 6)
+    r = Vector{Pair2}(undef, 2)
+    f! = dynamics(ocp)
+    f!(r, 0.0, x, u, nothing)
+    @test r == [Pair2(6, 8), Pair2(6, 8)]
+    @test alloc_path(f!, r, 0.0, x, u, nothing) == 0
+    q = Vector{Pair2}(undef, 1)
+    g! = constraint(ocp, :one).f
+    g!(q, 0.0, x, u, nothing)
+    @test q == [Pair2(16, 20)]
+    @test alloc_path(g!, q, 0.0, x, u, nothing) == 0
+    constraint(ocp, :two).f(r, 0.0, x, u, nothing)
+    @test r == [Pair2(6, 8), Pair2(8, 10)]
+    constraint(ocp, :ends).f(q, x, x, nothing)
+    @test q == [Pair2(2, 4)]
+    @test mayer(ocp)(x, x, nothing) == Pair2(3, 4)
+    # one value where two are expected
+    one_value(p) = p
+    bad = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == one_value(x₁(t))
+        x₁(1) → min
+    end
+    e = thrown(() -> dynamics(bad)(r, 0.0, x, nothing, nothing))
+    @test e isa DimensionMismatch
+    @test occursin("has 1 values, 2 are expected", sprint(showerror, e))
+end
+
+@testset "collections that are not arrays" begin
+    count_from(n) = Countdown(n)
+    problem(n) = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == count_from(n)
+        x₁(1) → min
+    end
+    @test dyn(problem(2), 0.0, x̂, nothing, nothing) == [2, 1]
+    e = thrown(() -> dyn(problem(3), 0.0, x̂, nothing, nothing))
+    @test e isa DimensionMismatch
+    @test occursin("has 3 values, 2 are expected", sprint(showerror, e))
+end
 
 @testset "the functions made by @def: plain data, inferred, no allocation" begin
     ocp = @def begin
@@ -1565,4 +1634,17 @@ end
     @test D.bounds_text([1], [1], "a || b") == "(a || b) = 1"
     @test D.bounds_text([0], [1], "x₁(t) + 2") == "0 ≤ x₁(t) + 2 ≤ 1"
     @test D.bounds_text([0], [1], "·") == "0 ≤ · ≤ 1"
+end
+
+# an error that a setter does not expect is reported with the statement
+@testset "a value that a setter does not take" begin
+    e = try
+        @def begin
+            x ∈ R^$(typemax(Int)), state
+        end
+        nothing
+    catch err
+        err
+    end
+    @test e isa ParsingError && startswith(only(e.issues).msg, "not accepted: ")
 end

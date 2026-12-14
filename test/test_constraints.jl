@@ -42,6 +42,11 @@ b!(val, x0, xf, v) = (val[1]=x0[1]; val[2]=xf[1]; nothing)
     @test constraint_kind(:boundary) === BoundaryConstraint()
     # the five kinds of v0.1 (kinds of the test extensions may be loaded too)
     @test [:boundary, :control, :path, :state, :variable] ⊆ known_kinds()
+    # the constant text names the kinds of the package, and they are all registered
+    @test OptimalControlModels.Constraints.KINDS ⊆ known_kinds()
+    @test all(OptimalControlModels.Constraints.KINDS) do k
+        return occursin(":$k", OptimalControlModels.Constraints.KINDS_TEXT)
+    end
     err = try
         constraint_kind(:mixed)
     catch e
@@ -96,7 +101,7 @@ end
         e
     end
     @test (e.got, e.expected) == ("4:4", "components in 1:3")
-    @test occursin("got: 4:4", sprint(showerror, e))
+    @test contains(sprint(showerror, e), r"Got +4:4")
     e = try
         constraint!(pre, :state; rg=1:2, lb=[0], ub=[1, 2])
     catch e
@@ -161,7 +166,7 @@ end
     constraint!(pre, :state; rg=3, ub=1, label=:d)
     issues = constraints_issues(pre)
     @test length(issues) == 1
-    @test occursin("empty intersection", issues[1].reason)
+    @test occursin("empty intersection", issues[1].msg)
     # equality inside a box: fine
     pre = base_pre(; n=1)
     constraint!(pre, :state; lb=0, ub=1)
@@ -178,14 +183,14 @@ end
     state!(pre, 2; replace=true)
     issues = constraints_issues(pre)
     @test length(issues) == 2
-    @test any(occursin(":x3", i.reason) for i in issues)
-    @test any(occursin(":all", i.reason) for i in issues)
+    @test any(occursin(":x3", i.msg) for i in issues)
+    @test any(occursin(":all", i.msg) for i in issues)
     # control removed: requirement issue
     pre = base_pre()
     constraint!(pre, :control; lb=0)
     remove_control!(pre)
     issues = constraints_issues(pre)
-    @test length(issues) == 1 && occursin("control", issues[1].reason)
+    @test length(issues) == 1 && occursin("control", issues[1].msg)
 end
 
 @testset "nonlinear: assembly" begin
@@ -252,7 +257,7 @@ end
     constraint!(pre, :state; rg=1, ub=big(1), label=:b)
     issues = constraints_issues(pre)
     @test length(issues) == 1
-    @test occursin(":a, :b", issues[1].reason) && occursin("component x₁", issues[1].reason)
+    @test occursin(":a, :b", issues[1].msg) && occursin("component x₁", issues[1].msg)
     @test_throws IncorrectArgument constraint!(pre, :state; lb=0, upper=1)
     @test_throws IncorrectArgument constraint!(pre, :path; f=c!, lb=0, upper=1)
     @test OptimalControlModels.Constraints.declaration_kind(d1) === StateBox()

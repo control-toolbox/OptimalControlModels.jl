@@ -44,38 +44,43 @@ Basics.reads_time(::AbstractFunctional) = false
 # Values
 # ---------------------------------------------------------------------------------------
 
-function _check_same_size(q, V, context)
-    size(q) == size(V) || throw(
-        IncorrectArgument(
-            "the state is $(_size_text(size(q))), and the target $(_size_text(size(V)))";
-            got=_size_text(size(V)),
-            expected=_size_text(size(q)),
-            suggestion="give a target of the size of the state",
-            context,
-        ),
-    )
+# Errors that a kernel may reach: lazy, as in `Schrodinger`
+@inline function _check_same_size(q, V, context)
+    size(q) == size(V) || _wrong_size(size(q), size(V), context)
     return nothing
 end
+@noinline _wrong_size(sq, sV, ::Val{C}) where {C} = throw(
+    DimensionMismatch(
+        LazyString(C, ": the state has size ", sq, ", and the target has size ", sV)
+    ),
+)
 
-function _check_phase(phase, context)
+# No `repr` of the symbol in the message: `juliac --trim=safe` refuses it, and with it every
+# call of `gate_infidelity`.
+function _check_phase(phase::Symbol, context)
     phase in (:free, :fixed) || throw(
-        IncorrectArgument(
-            "phase is $(repr(phase))"; suggestion="use :free or :fixed", context
-        ),
+        IncorrectArgument("phase is :$phase"; suggestion="use :free or :fixed", context)
     )
     return nothing
 end
 
-function _check_same_size(q, V::UniformScaling, context)
-    (isone(V.λ) && q isa AbstractMatrix && size(q, 1) == size(q, 2)) || throw(
-        IncorrectArgument(
-            "the target is $(isone(V.λ) ? "" : "$(V.λ) times ")the identity, and the state is $(_size_text(size(q)))";
-            suggestion="`I` is for a square matrix",
-            context,
-        ),
-    )
+@inline function _check_same_size(q, V::UniformScaling, context)
+    (isone(V.λ) && q isa AbstractMatrix && size(q, 1) == size(q, 2)) ||
+        _not_square(size(q), V.λ, context)
     return nothing
 end
+@noinline _not_square(sq, λ, ::Val{C}) where {C} = throw(
+    DimensionMismatch(
+        LazyString(
+            C,
+            ": the target is λI with λ = ",
+            λ,
+            ", and the state has size ",
+            sq,
+            "; only `I` is accepted, for a square matrix",
+        ),
+    ),
+)
 
 # the Hermitian product of the columns c
 _overlap(::UniformScaling, q, c) = q[c, c]
@@ -99,7 +104,7 @@ function gate_infidelity(
     q::AbstractVecOrMat, V::Union{AbstractVecOrMat,UniformScaling}; phase::Symbol=:free
 )
     _check_phase(phase, "gate_infidelity")
-    _check_same_size(q, V, "gate_infidelity")
+    _check_same_size(q, V, Val(:gate_infidelity))
     k = size(q, 2)
     z = sum(c -> _overlap(V, q, c), 1:k)
     return phase === :free ? 1 - abs2(z) / k^2 : 1 - real(z) / k
@@ -113,7 +118,7 @@ The infidelity of the transfer to the columns ``\\varphi_c`` of `Φ`:
 columns. The phase of each column does not matter. See `TransferInfidelity`.
 """
 function transfer_infidelity(q::AbstractVecOrMat, Φ::Union{AbstractVecOrMat,UniformScaling})
-    _check_same_size(q, Φ, "transfer_infidelity")
+    _check_same_size(q, Φ, Val(:transfer_infidelity))
     k = size(q, 2)
     return 1 - sum(c -> abs2(_overlap(Φ, q, c)), 1:k) / k
 end
@@ -127,7 +132,7 @@ once, and call `F(q)`, or `expectation(q, F)`. See `Expectation`.
 """
 function expectation(q::AbstractVecOrMat, P::AbstractMatrix)
     ctx, n = "expectation", size(q, 1)
-    size(P) == (n, n) || _wrong_dimension(_size_text(size(P)), n, ctx)
+    size(P) == (n, n) || _wrong_dimension(size(P), n, Val(:expectation))
     _is_hermitian(P) || _not_hermitian(ctx)
     x = zero(real(eltype(P))) * zero(real(eltype(q)))
     for c in axes(q, 2), j in 1:n
@@ -157,11 +162,9 @@ end
         context,
     ),
 )
-@noinline _wrong_dimension(what, n, context) = throw(
-    IncorrectArgument(
-        "the operator is $what, and the state has $n rows";
-        suggestion="give an operator of the dimension of the space",
-        context,
+@noinline _wrong_dimension(sP, n, ::Val{C}) where {C} = throw(
+    DimensionMismatch(
+        LazyString(C, ": the operator has size ", sP, ", and the state has ", n, " rows"),
     ),
 )
 
@@ -173,7 +176,7 @@ function _target(V, context)
     V isa AbstractVecOrMat{<:Number} || throw(
         IncorrectArgument(
             "the target must be a vector or a matrix of numbers, got a $(typeof(V))";
-            suggestion=V isa UniformScaling ? "write `Matrix(I, n, n)`" : "",
+            suggestion=V isa UniformScaling ? "write `Matrix(I, n, n)`" : nothing,
             context,
         ),
     )
@@ -289,7 +292,7 @@ _dimension(P::LocalOperator) = prod(P.dims)
 
 function (F::Expectation{O,T})(q) where {O,T}
     n = _dimension(F.operator)
-    size(q, 1) == n || _wrong_dimension("of size $n × $n", size(q, 1), "Expectation")
+    size(q, 1) == n || _wrong_dimension((n, n), size(q, 1), Val(:Expectation))
     x = zero(T) * zero(real(eltype(q)))
     for M in F.matrices, c in axes(q, 2), i in 1:n
         x += real(conj(q[i, c]) * row_product(M, q, i, c))

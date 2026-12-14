@@ -394,7 +394,7 @@ end
     for (reason, f) in cases
         e = thrown(f)
         @test e isa ParsingError
-        e isa ParsingError && @test any(i -> occursin(reason, i.reason), e.issues)
+        e isa ParsingError && @test any(i -> occursin(reason, i.msg), e.issues)
     end
     # the form to write, made from the statement (352)
     e = thrown(() -> problem(:(q(t) ≤ u(t))))

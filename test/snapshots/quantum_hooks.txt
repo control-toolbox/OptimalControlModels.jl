@@ -34,6 +34,8 @@ Display.missing_setters
 Display.shown_dynamics
 Display.state_lines
 Display.title
+Editing.has_plain_bounds
+Editing.has_plain_fields
 Models.collect_callbacks
 Models.compared_parts
 Models.dynamics_setter
@@ -64,6 +66,7 @@ Resolution.prepared_reason
 Resolution.write_values!
 Solutions.arguments_along
 Solutions.arguments_at_ends
+Solutions.has_plain_arguments
 Syntax.bind
 Syntax.is_role
 Syntax.read_argument

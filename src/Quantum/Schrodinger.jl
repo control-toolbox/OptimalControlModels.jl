@@ -31,11 +31,13 @@ $(TYPEDEF)
 The state of a quantum problem, on sites of dimensions `dims`: a complex array, with one row
 for each vector of the basis. The shape `S` is `:propagator` (a square matrix), `:state` (a
 vector) or `:states` (a matrix with `columns` columns). The entries of a vector have names,
-by default `q₁`, …, `qₙ`; these are not stored, since there can be many of them.
+by default `q₁`, …, `qₙ`; these are not stored, since there can be many of them. The size of
+the array, `N`, is in the type, computed by the constructor
+`QuantumState{S}(name, dims, columns, entries)`.
 
 $(TYPEDFIELDS)
 """
-struct QuantumState{S} <: AbstractArgument
+struct QuantumState{S,N} <: AbstractArgument
     "name of the state"
     name::String
     "dimensions of the sites"
@@ -44,9 +46,14 @@ struct QuantumState{S} <: AbstractArgument
     columns::Int
     "names of the entries of a vector, or `nothing` for the default ones"
     entries::Union{Nothing,Vector{String}}
+    function QuantumState{S}(name, dims, columns, entries) where {S}
+        n = prod(dims)
+        N = S === :state ? (n,) : (n, Int(columns))
+        return new{S,N}(name, dims, columns, entries)
+    end
 end
 
-Basics.dimension(a::QuantumState) = prod(a.dims)
+Basics.dimension(::QuantumState{S,N}) where {S,N} = N[1]
 Arguments.is_time_dependent(::QuantumState) = true
 Arguments.is_complex(::QuantumState) = true
 
@@ -87,8 +94,7 @@ $(TYPEDSIGNATURES)
 
 The size of the state, as an array: `(n,)` for a vector, `(n, k)` for a matrix.
 """
-state_size(a::QuantumState) = (dimension(a), a.columns)
-state_size(a::QuantumState{:state}) = (dimension(a),)
+state_size(::QuantumState{S,N}) where {S,N} = N
 # always an array, also in dimension 1
 Basics.value_size(a::QuantumState) = state_size(a)
 
@@ -609,14 +615,18 @@ end
     n = sum(g -> length(g.indices), c.groups; init=0)
     return length(a) ≥ n ? nothing : _too_short(length(a), n)
 end
+# The errors of the functions that a kernel may call are lazy, and not those of CTBase, which hold
+# strings: building a string would keep the function from being compiled for a GPU.
 @noinline function _too_short(m, n)
     return throw(
-        IncorrectArgument(
-            "the vector of the coefficients has length $m, and the Hamiltonian has $n terms";
-            got="length $m",
-            expected="length at least $n",
-            suggestion="give one coefficient per term of the Hamiltonian",
-            context="hamiltonian_coefficients",
+        DimensionMismatch(
+            LazyString(
+                "hamiltonian_coefficients: the vector of the coefficients has length ",
+                m,
+                ", and the Hamiltonian has ",
+                n,
+                " terms",
+            ),
         ),
     )
 end
@@ -724,17 +734,23 @@ function _apply!(dq, g::Group, matrices::Vector, t, q, args::Vararg{Any,K}) wher
     return nothing
 end
 
-function _check_sizes(dq, q, n)
-    (size(q, 1) == n && size(dq) == size(q)) || throw(
-        IncorrectArgument(
-            "the state has size $(size(q)) and its derivative $(size(dq)), for a space of dimension $n";
-            got="size $(size(q)), derivative $(size(dq))",
-            expected="$n rows, the same size for both",
-            suggestion="give a state and a derivative of the dimension of the space",
-            context="dynamics",
+@inline function _check_sizes(dq, q, n)
+    (size(q, 1) == n && size(dq) == size(q)) || _wrong_sizes(size(dq), size(q), n)
+    return nothing
+end
+@noinline function _wrong_sizes(sdq, sq, n)
+    return throw(
+        DimensionMismatch(
+            LazyString(
+                "dynamics: the state has size ",
+                sq,
+                " and its derivative ",
+                sdq,
+                ", for a space of dimension ",
+                n,
+            ),
         ),
     )
-    return nothing
 end
 
 end # module

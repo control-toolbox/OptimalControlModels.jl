@@ -58,14 +58,14 @@ end
     ocp = build(interior_pre())
     @test dim_constraints(ocp, :interior) == 3 && dim_boundary_constraints_nl(ocp) == 0
     issues = unsupported_members(ocp)
-    @test length(issues) == 1 && occursin("kind :interior", issues[1].reason)
+    @test length(issues) == 1 && occursin("kind :interior", issues[1].msg)
     err = try
         check_supported(ocp)
         nothing
     catch e
         e
     end
-    @test err isa IncorrectArgument && occursin(":interior", err.reason)
+    @test err isa IncorrectArgument && occursin(":interior", err.msg)
     @test check_supported(ocp; kinds=(:interior, :path)) === nothing
     @test isempty(unsupported_members(build(problem_pre(:goddard))))
     # a consumer that handles fewer members than the reference API
@@ -87,8 +87,8 @@ end
     @assert !isdefined(@__MODULE__, :InteriorPointTestKit)
     issues = TK.check_conventions(ocp)
     @test length(issues) == 1
-    @test occursin("constraints of kind :interior not checked", issues[1].reason)
-    @test occursin("block_callbacks", issues[1].reason)
+    @test occursin("constraints of kind :interior not checked", issues[1].msg)
+    @test occursin("block_callbacks", issues[1].msg)
     @test TK.block_callbacks(constraint_block(ocp, :interior)) === nothing
     @test TK.sample_arguments(InteriorPointConstraints.InteriorShape(), ocp) === nothing
     # with them: every label is called
@@ -104,8 +104,7 @@ end
         label=:bad,
     )
     issues = Base.invokelatest(TK.check_conventions, build(pre))
-    @test length(issues) == 1 &&
-        occursin("interior constraint :bad threw", issues[1].reason)
+    @test length(issues) == 1 && occursin("interior constraint :bad threw", issues[1].msg)
     # extension arguments reach the callbacks of the new shape
     pre = PreModel()
     time!(pre; t0=0, tf=1)
@@ -122,7 +121,7 @@ end
     # a hook that throws is reported, the names of blocks without the default layout
     issues = OptimalControlModels.Issue[]
     @test TK._hook(issues, "h", () -> error("boom")) isa TK._Failed
-    @test occursin("h threw", only(issues).reason)
+    @test occursin("h threw", only(issues).msg)
     @test TK._block_name(NoKindBlock()) == "constraint block NoKindBlock"
     @test TK._block_name(constraint_block(ocp, :interior)) ==
         "constraints of kind :interior"
@@ -131,7 +130,7 @@ end
     pre.objective = OptimalControlModels.ObjectiveFunction(:min, (NoHookTerm(),))
     issues = Base.invokelatest(TK.check_conventions, build(pre))
     @test length(issues) == 1
-    @test occursin("cost term 1 (NoHookTerm) not checked", issues[1].reason)
+    @test occursin("cost term 1 (NoHookTerm) not checked", issues[1].msg)
     # an argument whose sample cannot be made: reported, and no callback is called
     pre = PreModel()
     time!(pre; t0=0, tf=1)
@@ -144,7 +143,7 @@ end
     BAD_SAMPLE[] = true
     issues = TK.check_conventions(ocp_bad)
     BAD_SAMPLE[] = false
-    @test occursin("sample arguments threw", only(issues).reason)
+    @test occursin("sample arguments threw", only(issues).msg)
     # the built-in hooks
     @test TK.block_callbacks(state_constraints_box(ocp)) == []
     @test isempty(TK.block_callbacks(path_constraints_nl(ocp)))
@@ -165,7 +164,7 @@ end
     @test_throws PreconditionError time_point(ocp, :nope)
     # a free interior time whose index no longer fits
     variable!(pre, 1, "tf"; replace=true)
-    @test any(occursin("τ has index 2", i.reason) for i in validate(pre))
+    @test any(occursin("τ has index 2", i.msg) for i in validate(pre))
 end
 
 @testset "interior-point constraints, as an extension" begin
@@ -206,7 +205,7 @@ end
     # a reference to an undeclared time point
     pre = interior_pre()
     constraint!(pre, :interior; time=:t2, f=(val, xτ, v) -> nothing, lb=0)
-    @test any(occursin("\"t2\", not declared", i.reason) for i in validate(pre))
+    @test any(occursin("\"t2\", not declared", i.msg) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
     @test_throws IncorrectArgument constraint!(
         pre, :interior; f=(val, xτ, v) -> nothing, lb=0

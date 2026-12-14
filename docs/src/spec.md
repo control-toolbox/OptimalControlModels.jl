@@ -228,7 +228,7 @@ setter that needs a dimension to check its input requires the argument that carr
    default, the label is `Symbol(kind, "_", k)` with the smallest integer `k ≥ 1` that
    gives a free label (`:state_1`, `:path_2`, …).
 5. **Unknown kinds.** A kind with no registered implementation throws an
-   `IncorrectArgument` that lists the known kinds.
+   `IncorrectArgument` that names the kinds of the package; an extension can add others.
 6. **Merging of box constraints.** Several box constraints of the same kind may bound the
    same component. At `build`, their bounds are intersected and a warning is issued
    (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,
@@ -272,8 +272,8 @@ Callbacks are not called: their signatures and the size of what they write are n
 checked by `build` (see `TestKit.check_conventions`).
 
 `validate(pre)` runs the same checks without building and returns the vector of issues
-found (empty when the pre-model is consistent). Each issue has a `reason`, a `suggestion`
-and a `context`.
+found (empty when the pre-model is consistent). Each issue has a message
+`msg`, a `suggestion` and a `context`.
 
 A built model is type-stable: the trait values are type parameters of `Model`, so the
 predicates are resolved at compile time, and the constraints are stored as a
@@ -309,6 +309,19 @@ A model keeps the declarations it was built from, so that reopening it loses not
        remove_constraint!(pre, :u_box)
    end
    ```
+
+   When only numbers change, `with_bounds(ocp, label; lb, ub)` gives the model with other
+   bounds for a constraint, and `with_times(ocp; t0, tf)` the model with other fixed times:
+   the same problem as `update_constraint`, or `time!` through `rebuild`, without reopening
+   the model. Its type does not change, the numbers are converted to the types of the
+   model, and the compiler knows the type of the result. A bound or a time left out is
+   kept. Neither changes the number of rows, the components or the function of a
+   constraint, the interior times, or the initial state stored in a quantum model. A free
+   time is a component of the variable: giving it is a `PreconditionError`. The bounds of
+   the kinds of constraints of an extension, and of the point constraints of a quantum
+   model, are changed with `update_constraint` (a `NotImplemented` says so). A model with
+   the definition of another parser, or with one of these kinds for `with_times`, is
+   reopened and built again, with the same result.
 
    A transformation of all the callbacks is written with `map_functions(w, ocp)`
    (`map_functions!(w, pre)` on a pre-model), which replaces each callback `f` of the
@@ -443,10 +456,15 @@ it:
 | `is_autonomous`, `is_nonautonomous` | time dependence |
 | `has_control`, `is_control_free` | control dependence |
 | `has_variable` | variable dependence |
-| `has_parameter` | parameter dependence: whether an extension argument is a parameter (`parameter_dependence(a) == WithParameter()`); none in v0.1 |
+| `has_parameter` | parameter dependence: whether an extension argument is a parameter (`parameter_dependence(a) === WithParameter`); none in v0.1 |
 
-The trait types themselves (`Autonomous`, `WithControl`, …) are public; the predicates
-also accept a model type, and are then compile-time constants.
+The traits of the time, the control and the variable, and their predicates, are those of
+[CTBase.jl](https://github.com/control-toolbox/CTBase.jl) (`CTBase.Traits`), which OCM exports
+again. `time_dependence(ocp)`, `control_dependence(ocp)`, `variable_dependence(ocp)` and
+`parameter_dependence(ocp)` return a type: `time_dependence(ocp) === Autonomous`. `NoVariable`
+and `WithVariable` are other names of `CTBase.Traits.Fixed` and `CTBase.Traits.NonFixed`, which
+Julia displays. The accessors and the predicates also accept a model type, and are then
+compile-time constants.
 
 ### Definition
 
@@ -504,6 +522,15 @@ producer with an interpolation of its own writes a trajectory type (developer gu
 interpolation as stored, and `nothing` for a trajectory that is not sampled (for a
 `SelectedTrajectory`, `values(X)` is `nothing`, and the two others are those of its
 trajectory).
+
+The size of the values is the first type parameter of a trajectory. The constructors read it
+from the data, so that the compiler does not know the type of their result. It can be written
+instead, `()` for numbers and `(n,)` for vectors of length ``n``: `SampledTrajectory{(2,)}(grid,
+values)`, `ConstantTrajectory{(2,)}(value)`, `SelectedTrajectory{()}(X, rows)`. The trajectory is
+the same, its type is known to the compiler, and data of another size are an error.
+`Solution(ocp; …)` takes the sizes from the model, and needs none of this; for a quantum
+model, whose type does not hold the size of the state, the type of the solution is not known
+to the compiler.
 
 **Size of the values.** The parameter of `AbstractTrajectory{N}` is the size of the values,
 always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices.
@@ -733,11 +760,13 @@ there is one. The functions made from statements are shown by their formulas. A 
 
 ## Errors
 
-OCM defines its own exceptions, all subtypes of the abstract type `OCMException`, each
-with the fields `reason` (what is wrong), `suggestion` (how to fix it) and `context`
-(where it was detected). `IncorrectArgument` also has `got` and `expected` (what was
-received and what was expected, empty when not given), and `NotImplemented` has
-`required_method` (the method to define).
+The exceptions are subtypes of the abstract type `CTException` of
+[CTBase.jl](https://github.com/control-toolbox/CTBase.jl), each with the fields `msg` (what is
+wrong), `suggestion` (how to fix it) and `context` (where it was detected).
+`IncorrectArgument` also has `got` and `expected` (what was received and what was expected),
+and `NotImplemented` has `required_method` (the method to define). A field that is not given is
+`nothing`. `InconsistentModel` and `InconsistentSolution` are defined by OCM, the others by
+CTBase (`CTBase.Exceptions`); OCM exports them all.
 
 | Exception | Thrown when |
 | :--- | :--- |
@@ -747,7 +776,7 @@ received and what was expected, empty when not given), and `NotImplemented` has
 | `ParsingError` | statements of a block ([abstract syntax](abstract.md)) are not understood; it holds the vector `issues` of every problem found |
 | `InconsistentModel` | `build` finds the pre-model inconsistent; it holds the vector `issues` of every problem found |
 | `InconsistentSolution` | `Solution` finds its arguments inconsistent with the model; it holds the vector `issues` of every problem found |
-| `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called |
+| `DimensionMismatch` (Julia's) | a function made from statements of the [abstract syntax](abstract.md) returns a value of the wrong length or shape when it is called; the dynamics, the coefficients or a functional of a [quantum model](quantum.md) receive an array of the wrong size. These functions may be called in a GPU kernel, where the exceptions above, which hold strings, cannot be made |
 
 ## Public API
 
@@ -759,9 +788,9 @@ their getters. A package built on OCM can re-export these names; where a
 name is also exported by another package loaded at the same time, qualify it
 (`OptimalControlModels.Model`).
 
-The type parameters of `Model` are not part of the API: their number and order may
-change in any release. Dispatch on the trait values (`time_dependence(ocp)`,
-`control_dependence(ocp)`, …) or use the predicates, which are compile-time constants.
+The type parameters of `Model`, and those of the constraint blocks, are not part of the API: their number and order may
+change in any release. Dispatch on the traits (`time_dependence(ocp)`,
+`control_dependence(ocp)`, …, which are types: `f(::Type{Autonomous})`) or use the predicates, which are compile-time constants.
 
 The extension interfaces are public but not exported: the developer API, declared with
 `Compat.@compat public` (a real `public` declaration from Julia 1.11 on, nothing on 1.10).

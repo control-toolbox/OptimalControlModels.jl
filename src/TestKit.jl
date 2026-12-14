@@ -503,7 +503,7 @@ function check_getters(ocp::AbstractModel, expected::NamedTuple)
         catch e
             push!(
                 issues,
-                Issue("$g threw $(sprint(showerror, e))"; context="check_getters"),
+                Issue("$g threw $(Basics.error_text(e))"; context="check_getters"),
             )
             continue
         end
@@ -566,7 +566,7 @@ function try_check(issues, what, f)
     catch e
         push!(
             issues,
-            Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"),
+            Issue("$what threw $(Basics.error_text(e))"; context="check_conventions"),
         )
         return false
     end
@@ -672,7 +672,7 @@ function check_conventions(ocp::AbstractModel)
         push!(
             issues,
             Issue(
-                "sample arguments threw $(sprint(showerror, e))";
+                "sample arguments threw $(Basics.error_text(e))";
                 context="check_conventions",
             ),
         )
@@ -736,7 +736,7 @@ function _hook(issues, what, f)
     catch e
         push!(
             issues,
-            Issue("$what threw $(sprint(showerror, e))"; context="check_conventions"),
+            Issue("$what threw $(Basics.error_text(e))"; context="check_conventions"),
         )
         return _FAILED
     end
@@ -782,7 +782,7 @@ function check_problem(tp::TestProblem)
     ocp = try
         _quiet(() -> build(tp.pre))
     catch e
-        return [Issue("build threw $(sprint(showerror, e))"; context="check_problem")]
+        return [Issue("build threw $(Basics.error_text(e))"; context="check_problem")]
     end
     issues = check_getters(ocp, tp.expected)
     check_round_trip(ocp) || push!(
@@ -1087,8 +1087,8 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
     )
     check_grid(sol, grid, "check_solution")
     issues = Issue[]
-    report(reason; suggestion="") =
-        push!(issues, Issue(reason; suggestion=suggestion, context="check_solution"))
+    report(msg; suggestion=nothing) =
+        push!(issues, Issue(msg; suggestion, context="check_solution"))
     ocp = model(sol)::AbstractModel
     isempty(extension_arguments(ocp)) ||
         (report("not checked: the model has extension arguments"); return issues)

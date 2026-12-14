@@ -68,7 +68,7 @@ struct MatrixModel{TD,CD,VD,PD,TI,C,V,EX,DY,D,O,CS,DEF} <: AbstractModel
     constraints::CS
     constraint_declarations::AbstractDict{Symbol,Any}
     default_labels::Set{Symbol}
-    declared_time_dependence::Union{Nothing,TimeDependence}
+    declared_time_dependence::Union{Nothing,Type{<:TimeDependence}}
     definition::DEF
 end
 
@@ -99,10 +99,10 @@ function Dynamics.dynamics_parts(ocp::MatrixModel)
     return Dynamics.dynamics_parts(ocp.dynamics_declaration, Basics.dimension(ocp.state))
 end
 Models.own_parts(::MatrixModel) = (;)                # nothing besides the fields of a Model
-Models.time_dependence(::MatrixModel{TD}) where {TD} = TD()
-Models.control_dependence(::MatrixModel{TD,CD}) where {TD,CD} = CD()
-Models.variable_dependence(::MatrixModel{TD,CD,VD}) where {TD,CD,VD} = VD()
-Models.parameter_dependence(::MatrixModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
+Models.time_dependence(::MatrixModel{TD}) where {TD} = TD
+Models.control_dependence(::MatrixModel{TD,CD}) where {TD,CD} = CD
+Models.variable_dependence(::MatrixModel{TD,CD,VD}) where {TD,CD,VD} = VD
+Models.parameter_dependence(::MatrixModel{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD
 
 "The order `n` of the matrix state."
 matrix_order(ocp::MatrixModel) = ocp.state.n
