@@ -311,14 +311,17 @@ whether they do not depend on the times (`with_times`): the declarations and the
 those of the package, with no check of their own. Not so for a kind of an extension, which
 may have some.
 """
-function has_plain_bounds(kind::AbstractConstraintKind)
-    return kind isa Union{
+has_plain_bounds(::AbstractConstraintKind) = false
+function has_plain_bounds(
+    ::Union{
         Constraints.StateBox,
         Constraints.ControlBox,
         Constraints.VariableBox,
         Constraints.PathConstraint,
         Constraints.BoundaryConstraint,
-    }
+    },
+)
+    return true
 end
 
 # the block with the new bounds when it holds the label; the new declaration goes in `new`
@@ -353,7 +356,9 @@ function _has_bounds(::Type{T}, @nospecialize(d), l, u, ctx) where {T}
     return isequal(_declared(T, d, :lb, ctx), l) && isequal(_declared(T, d, :ub, ctx), u)
 end
 
-function _with_bounds(b::BoxBlock{K,T,R}, label, lb, ub, old, new, ocp, ctx) where {K,T,R}
+function _with_bounds(
+    b::BoxBlock{K,T,R}, label, lb, ub, old, new, ocp, ctx
+) where {K<:Constraints.AbstractBoxKind,T,R}
     haskey(b.rows, label) || return b
     has_plain_bounds(b.kind) || return _throw_no_plain_bounds(b, ctx)
     r = b.rows[label]
