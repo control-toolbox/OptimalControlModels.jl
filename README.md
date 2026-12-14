@@ -39,7 +39,7 @@ pkg> add OptimalControlModels
 
 ## Motivation
 
-OptimalControlModels.jl describes optimal control problems. A problem is written with a functional API, where a pre-model is filled by setters, then built into a model, or almost as on paper with the macro `@def`, which calls the same setters. In both cases, the model is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The package depends on no other package of the ecosystem, and new kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
+OptimalControlModels.jl describes optimal control problems. A problem is written with a functional API, where a pre-model is filled by setters, then built into a model, or almost as on paper with the macro `@def`, which calls the same setters. In both cases, the model is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The only package of the ecosystem that it depends on is [CTBase.jl](https://github.com/control-toolbox/CTBase.jl), for the exceptions and the traits. New kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
 
 ## Basic usage
 
