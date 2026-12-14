@@ -82,6 +82,30 @@ end
     @test_throws InconsistentSolution mk(t -> 1.0 + 0im)
 end
 
+@testset "the type of a solution is known to the compiler" begin
+    for shape in (:state, 2, :propagator)
+        pre = PreModel()
+        time!(pre; t0=0.0, tf=1.0)
+        quantum_state!(pre, [2, 2], shape)
+        control!(pre, 1)
+        hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; uses=:control)
+        objective!(pre, :min; mayer=(q0, qf, v) -> abs2(qf[1]))
+        qu = build(pre)
+        sz = state_size(state(qu))
+        @test typeof(state(qu)) === QuantumState{shape === 2 ? :states : shape,sz}
+        n = length(sz)
+        solve(qu, X) = Solution(qu; state=X, control=t -> t, objective=1.0, successful=true)
+        g = [0.0, 0.5, 1.0]
+        for X in (t -> fill(1.0 + t, sz), t -> fill(1.0im, sz))
+            @test (@inferred state(@inferred solve(qu, X))(0.5)) isa Array{ComplexF64,n}
+        end
+        for E in (Float64, ComplexF64)
+            X = (g, ones(E, sz..., 3))
+            @test (@inferred state(@inferred solve(qu, X))(0.5)) isa Array{ComplexF64,n}
+        end
+    end
+end
+
 @testset "wrong shapes are reported" begin
     for x in (t -> vec(Uq(t)), (G, stack(vec ∘ Uq, G)), t -> 1.0)
         e = try

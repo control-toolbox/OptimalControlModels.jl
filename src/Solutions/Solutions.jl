@@ -359,7 +359,7 @@ function _trajectory(
     )
     X === nothing && return nothing      # values of another rank: reported above
     t0, tf = times
-    t0 < tf || return X
+    t0 < tf || return C ? to_complex(X) : X      # reported: the type only matters
     # a domain given with the trajectory must contain [t0, tf]; a sampled trajectory is
     # checked through its grid
     if !(X isa SampledTrajectory)
@@ -413,8 +413,10 @@ function _trajectory(
         return nothing
     )
     if C
-        _is_real(y) || Y isa FunctionTrajectory || return Y
-        return to_complex(Y)
+        # the type of the result is that of `Y`, not that of `y`, for a compiled program
+        Y isa Union{FunctionTrajectory,SampledTrajectory,ConstantTrajectory} &&
+            return to_complex(Y)
+        return _is_real(y) ? to_complex(Y) : Y
     end
     _is_real(y) || (
         issue(

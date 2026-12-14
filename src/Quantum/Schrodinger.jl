@@ -31,11 +31,13 @@ $(TYPEDEF)
 The state of a quantum problem, on sites of dimensions `dims`: a complex array, with one row
 for each vector of the basis. The shape `S` is `:propagator` (a square matrix), `:state` (a
 vector) or `:states` (a matrix with `columns` columns). The entries of a vector have names,
-by default `q₁`, …, `qₙ`; these are not stored, since there can be many of them.
+by default `q₁`, …, `qₙ`; these are not stored, since there can be many of them. The size of
+the array, `N`, is in the type, computed by the constructor
+`QuantumState{S}(name, dims, columns, entries)`.
 
 $(TYPEDFIELDS)
 """
-struct QuantumState{S} <: AbstractArgument
+struct QuantumState{S,N} <: AbstractArgument
     "name of the state"
     name::String
     "dimensions of the sites"
@@ -44,9 +46,14 @@ struct QuantumState{S} <: AbstractArgument
     columns::Int
     "names of the entries of a vector, or `nothing` for the default ones"
     entries::Union{Nothing,Vector{String}}
+    function QuantumState{S}(name, dims, columns, entries) where {S}
+        n = prod(dims)
+        N = S === :state ? (n,) : (n, Int(columns))
+        return new{S,N}(name, dims, columns, entries)
+    end
 end
 
-Basics.dimension(a::QuantumState) = prod(a.dims)
+Basics.dimension(::QuantumState{S,N}) where {S,N} = N[1]
 Arguments.is_time_dependent(::QuantumState) = true
 Arguments.is_complex(::QuantumState) = true
 
@@ -87,8 +94,7 @@ $(TYPEDSIGNATURES)
 
 The size of the state, as an array: `(n,)` for a vector, `(n, k)` for a matrix.
 """
-state_size(a::QuantumState) = (dimension(a), a.columns)
-state_size(a::QuantumState{:state}) = (dimension(a),)
+state_size(::QuantumState{S,N}) where {S,N} = N
 # always an array, also in dimension 1
 Basics.value_size(a::QuantumState) = state_size(a)
 

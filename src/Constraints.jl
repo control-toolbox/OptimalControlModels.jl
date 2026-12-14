@@ -115,8 +115,8 @@ const KINDS = (:state, :control, :variable, :path, :boundary, :input, :static, :
 # a constant text: the methods of `constraint_kind`, which give those of the extensions too
 # (`known_kinds`), cannot be read in a compiled program
 const KINDS_TEXT =
-    "use :state, :control, :variable, :path or :boundary; for a quantum model, :input, " *
-    ":static or :point too; an extension can add others"
+    "use :state, :control, :variable, :path or :boundary; the models of some domains also " *
+    "have :input, :static or :point, and an extension can add others"
 
 # Unknown symbols: the fallback throws (more specific methods win). Its parameter is a
 # type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
