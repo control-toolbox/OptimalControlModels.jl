@@ -220,7 +220,7 @@ end
     for l in constraint_labels(ocp)
         kind, r = @inferred constraint_rows(ocp, l)
         b = constraint_block(ocp, kind)
-        @test kind === kind_symbol(constraint(ocp, l).kind)
+        @test kind === OCM.kind_symbol(constraint(ocp, l).kind)
         @test r == (b isa BoxBlock ? component_indices(b)[rows(b, l)] : rows(b, l))
         lb, ub = @inferred constraint_bounds(ocp, l)
         @test lb == lower_bounds(b)[rows(b, l)] && ub == upper_bounds(b)[rows(b, l)]
@@ -231,6 +231,7 @@ end
     state!(pre, 3)
     dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
     objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
+    time_dependence!(pre; autonomous=true)
     constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, label=:b)
     constraint!(pre, :state; rg=3:-1:2, lb=[3, 2], ub=[30, 20], label=:down)
     constraint!(pre, :state; rg=2, lb=5, ub=50, label=:two)
