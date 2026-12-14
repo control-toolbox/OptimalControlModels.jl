@@ -674,3 +674,10 @@ end
     @test allocs(hamiltonian_coefficients(qu), a, 0.0, [1.0, 2.0], [0.0, 3.0]) == 0
     @test input_cost(qu)(0.0, [1.0, 2.0], [0.0, 3.0]) == 5.0
 end
+
+@testset "parts of a quantum problem on one line" begin
+    W = [1.0 0.0; 0.0 2.0]
+    ops = OCM.Quantum.QuantumSetters.OperatorTable(OCM.OrderedDict{Symbol,Any}(:W => W))
+    @test repr(ops) == "OperatorTable(W)"
+    @test repr(OCM.Quantum.InputCostTerm((t, u, v) -> u^2)) == "InputCostTerm"
+end

@@ -81,21 +81,30 @@ function embed(M::AbstractMatrix, sites, target, dims)
     return _embed(M, s, S, d)
 end
 
-# The sites are checked.
+# The sites are checked. `index[a, r]` is the index, on the sites S, of the basis vector whose
+# index is a on the sites s and r on the other ones; M acts on a only.
 function _embed(M::AbstractMatrix, s::Vector{Int}, S::Vector{Int}, d::Vector{Int})
     s == S && return Matrix(M)
     rest = setdiff(S, s)
-    r = _dimension(d, rest)
-    K = kron(M, Diagonal(ones(Bool, r)))
     from = [s; rest]
-    from == S && return Matrix(K)
-    # first site = slowest index, hence the reversed order of the dimensions
-    p = length(S)
-    sizes = reverse(d[from])
-    A = reshape(Matrix(K), (sizes..., sizes...))
-    q = [p + 1 - findfirst(==(S[p + 1 - i]), from)::Int for i in 1:p]
-    n = _dimension(d, S)
-    return reshape(permutedims(A, [q; q .+ p]), n, n)
+    m, n = _dimension(d, s), _dimension(d, S)
+    k = n ÷ m
+    # the step in the order of S of each site of `from`; the first site is the slowest index
+    steps = Int[_dimension(d, S[(findfirst(==(a), S)::Int + 1):end]) for a in from]
+    index = Matrix{Int}(undef, m, k)
+    for r in 1:k, a in 1:m
+        left, i = (a - 1) * k + (r - 1), 1
+        for l in length(from):-1:1
+            left, digit = divrem(left, d[from[l]])
+            i += digit * steps[l]
+        end
+        index[a, r] = i
+    end
+    K = zeros(eltype(M), n, n)
+    for r in 1:k, b in 1:m, a in 1:m
+        K[index[a, r], index[b, r]] = M[a, b]
+    end
+    return K
 end
 
 function _check_size(M, sites, dims, context)

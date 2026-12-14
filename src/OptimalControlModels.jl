@@ -27,8 +27,8 @@ include("Objective.jl")
 include("PreModels.jl")
 include("Constraints.jl")
 include("Models.jl")
-include("Solutions/Solutions.jl")
 include("Editing.jl")
+include("Solutions/Solutions.jl")
 include("Syntax.jl")
 include("Resolution.jl")
 include("Definitions.jl")
@@ -338,6 +338,7 @@ const DOMAIN_INTERFACE = (
         "Resolution.write_values!",
         "Solutions.arguments_along",
         "Solutions.arguments_at_ends",
+        "Solutions.has_plain_arguments",
         "Syntax.bind",
         "Syntax.is_role",
         "Syntax.read_argument",

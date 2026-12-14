@@ -228,7 +228,7 @@ setter that needs a dimension to check its input requires the argument that carr
    default, the label is `Symbol(kind, "_", k)` with the smallest integer `k ≥ 1` that
    gives a free label (`:state_1`, `:path_2`, …).
 5. **Unknown kinds.** A kind with no registered implementation throws an
-   `IncorrectArgument` that lists the known kinds.
+   `IncorrectArgument` that names the kinds of the package; an extension can add others.
 6. **Merging of box constraints.** Several box constraints of the same kind may bound the
    same component. At `build`, their bounds are intersected and a warning is issued
    (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,

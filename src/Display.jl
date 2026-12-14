@@ -16,7 +16,8 @@ using ..Models
 using ..Definitions
 using ..Definitions: formulas
 using ..Solutions
-using ..Trajectories: Trajectories, time_grid
+using ..Trajectories: Trajectories, AbstractTrajectory, time_grid
+using ..Basics: value_size
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
 @compat public DisplayNames,
@@ -579,9 +580,10 @@ function Base.show(io::IO, ocp::AbstractModel)
         ", q = ",
         variable_dimension(ocp),
         ", ",
-        count_text(length(ocp.constraint_declarations), "constraint"),
-        ")",
     )
+    # in pieces: `juliac --trim=safe` refuses `count_text` here
+    k = length(ocp.constraint_declarations)
+    print(io, k, k == 1 ? " constraint)" : " constraints)")
     return nothing
 end
 
@@ -687,6 +689,27 @@ end
 function Base.show(io::IO, ts::TimeRegistry)
     points = (initial_point(ts), final_point(ts), interior_points(ts)...)
     print(io, "TimeRegistry(", join(map(_point_text, points), ", "), ")")
+    return nothing
+end
+
+# a trajectory: the size of its values, then what it is made of
+function _size_text(X::AbstractTrajectory{N}) where {N}
+    return N === () ? "number" : string(join(value_size(X), " × "), " values")
+end
+function Base.show(io::IO, X::AbstractTrajectory)
+    print(io, nameof(typeof(X)), "(", _size_text(X))
+    grid = time_grid(X)
+    grid === nothing || print(
+        io,
+        ", ",
+        count_text(length(grid), "node"),
+        " on [",
+        first(grid),
+        ", ",
+        last(grid),
+        "]",
+    )
+    print(io, ")")
     return nothing
 end
 

@@ -467,7 +467,7 @@ The `:point` constraints of a model. Each label has its own time point and its o
 
 $(TYPEDFIELDS)
 """
-struct PointBlock{T<:Real} <: AbstractConstraintBlock
+struct PointBlock{T<:Real,F<:NamedTuple,R} <: AbstractConstraintBlock
     "kind"
     kind::PointConstraint
     "lower bounds"
@@ -480,9 +480,16 @@ struct PointBlock{T<:Real} <: AbstractConstraintBlock
     rows::Dict{Symbol,Vector{Int}}
     "name of the time point of each label"
     times::Dict{Symbol,String}
-    "in-place function of each label"
-    functions::Dict{Symbol,Any}
+    "in-place function of each label: its type is known to the compiler for a constant label"
+    functions::F
 end
+# the number of rows is in the type, as for the other blocks
+function PointBlock{T}(
+    kind, lb, ub, labels, rows, times, functions::F
+) where {T<:Real,F<:NamedTuple}
+    return PointBlock{T,F,length(lb)}(kind, lb, ub, labels, rows, times, functions)
+end
+Basics.dimension(::PointBlock{T,F,R}) where {T,F,R} = R
 
 """
     block_function(block::PointBlock, label)
@@ -491,9 +498,10 @@ The in-place function of the constraint `label` of a block of kind `:point`: `d!
 writes the rows of this label only, `rows(block, label)` in the block, at the time point
 `constraint(qu, label).time`. The extension arguments come last.
 """
-function Constraints.block_function(b::PointBlock, label::Symbol)
+# inlined, so that the function has a known type for a constant label
+@inline function Constraints.block_function(b::PointBlock, label::Symbol)
     rows(b, label)              # an unknown label throws
-    return b.functions[label]
+    return getfield(b.functions, label)
 end
 function Constraints.block_function(b::PointBlock, label::AbstractString)
     return block_function(b, Symbol(label))
@@ -518,7 +526,7 @@ function Constraints.assemble(
     T = bounds_eltype(decls)
     lb, ub, labels = T[], T[], Vector{Symbol}[]
     rows, times = Dict{Symbol,Vector{Int}}(), Dict{Symbol,String}()
-    fs = Dict{Symbol,Any}()
+    fs = Any[]
     for (label, d) in decls
         r = (length(lb) + 1):(length(lb) + dimension(d))
         append!(lb, d.lb)
@@ -526,9 +534,10 @@ function Constraints.assemble(
         append!(labels, [[label] for _ in r])
         rows[label] = collect(r)
         times[label] = d.time
-        fs[label] = in_place(d.f)
+        push!(fs, in_place(d.f))
     end
-    return PointBlock{T}(kind, lb, ub, labels, rows, times, fs)
+    functions = NamedTuple{Tuple(first(p) for p in decls)}(Tuple(fs))
+    return PointBlock{T}(kind, lb, ub, labels, rows, times, functions)
 end
 
 end # module

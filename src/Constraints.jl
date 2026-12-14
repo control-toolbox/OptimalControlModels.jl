@@ -110,16 +110,21 @@ function known_kinds()
     return sort!(ks)
 end
 
+"The kinds of the package, those of its domains last."
+const KINDS = (:state, :control, :variable, :path, :boundary, :input, :static, :point)
+# a constant text: the methods of `constraint_kind`, which give those of the extensions too
+# (`known_kinds`), cannot be read in a compiled program
+const KINDS_TEXT =
+    "use :state, :control, :variable, :path or :boundary; the models of some domains also " *
+    "have :input, :static or :point, and an extension can add others"
+
 # Unknown symbols: the fallback throws (more specific methods win). Its parameter is a
 # type variable, so `known_kinds` skips it. Dispatch keeps the check free for a constant
 # symbol, where `hasmethod` cost a run-time call.
 function constraint_kind(::Val{s}) where {s}
     return throw(
         IncorrectArgument(
-            "unknown constraint kind :$s";
-            suggestion="use one of the known kinds: " *
-                       join(":" .* string.(known_kinds()), ", "),
-            context="constraint kind",
+            "unknown constraint kind :$s"; suggestion=KINDS_TEXT, context="constraint kind"
         ),
     )
 end
