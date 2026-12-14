@@ -293,7 +293,8 @@ The pieces of a domain, with Quantum as the worked example:
    adds it writes callbacks that take the array. For callbacks of a new
    shape, `Solutions.arguments_along` (called at each time) or `Solutions.arguments_at_ends`
    (called once), from which the violation of the constraints is computed and the solution
-   checked (`src/Quantum/QuantumSolutions.jl`); `TestKit.known_initial_state` when the
+   checked (`src/Quantum/QuantumSolutions.jl`), and `Solutions.label_parts` for a block with one
+   function for each constraint; `TestKit.known_initial_state` when the
    initial value is a datum of the problem.
 7. **The precompilation workload** of the domain (`src/Quantum/QuantumWorkload.jl`).
 

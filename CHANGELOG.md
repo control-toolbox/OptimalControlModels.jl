@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Bug Fixes
+
+- **Other places that `juliac --trim=safe` refused now compile**, with the same results and the same errors: `computed_violation(sol, label)`, for a label known at run time too; `computed_violation(sol)` for a solution without a grid, and for a quantum model with constraints of kind `:point`; `with_times` for a quantum model with constraints of kind `:point`, which is no longer built again.
+
+### 📚 Documentation
+
+- **Compiled programs**: the page lists other functions that are dynamic (`==` and `hash` of a model, `expression`, `dynamics_parts`, `PreModel(ocp)`), and says that `@warn` and `@info` print nothing in a compiled program.
+
+### 🔄 Refactoring
+
+- **Domain interface**: two hooks, `Editing.time_issues(block, times)`, what the constraints of a block say of other times, and `Solutions.label_parts(block)`, the functions of a block that has one for each constraint; and a helper, `Times.on_point(f, times, name)`. The defaults keep the former behaviour, and a domain has nothing to change.
+
 ## [0.3.1] - 2026-12-14
 
 ### ✨ New Features

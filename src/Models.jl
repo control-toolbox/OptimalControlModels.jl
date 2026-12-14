@@ -1091,10 +1091,15 @@ function constraint_value(f!::F, d, ocp) where {F}
 end
 
 function (c::_Value{D,C})(args::Vararg{Any,N}) where {D,C,N}
-    T = float(promote_type(map(number_type, args)...))
-    val = Vector{C ? real(T) : T}(undef, D)
-    c.f!(val, args...)
+    val = _written(c.f!, Val(C), D, args...)
     return D == 1 ? val[1] : val
+end
+# the vector of length n that `f!` writes
+@inline function _written(f!::F, ::Val{C}, n, args::Vararg{Any,N}) where {F,C,N}
+    T = float(promote_type(map(number_type, args)...))
+    val = Vector{C ? real(T) : T}(undef, n)
+    f!(val, args...)
+    return val
 end
 number_type(::Nothing) = Bool
 number_type(a::Number) = typeof(a)

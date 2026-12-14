@@ -55,7 +55,7 @@ using ..Constraints:
     rows,
     declaration_kind
 using ..Constraints: AbstractShape
-using ..Times: find_point, time_value
+using ..Times: Times, find_point, time_value
 using ..Arguments: is_complex
 using ..Models: Models, AbstractModel
 
@@ -885,21 +885,27 @@ function check_grid(sol, grid, context)
     )
 end
 
-# The violation of all the constraints, block by block: the types of the blocks are known, so
-# that this compiles, when the labels say nothing to the compiler. `nothing` when it has to be
-# computed label by label: no grid, extension arguments, a block that is not read here.
+# The violation of all the constraints, block by block. `nothing` when it has to be computed
+# label by label: no grid, or a constraint that is not read here.
 function _violation_of_blocks(sol, grid)
-    ocp = model(sol)
-    blocks = values(ocp.constraints)
     grid === nothing && return nothing
-    isempty(Models.extension_arguments(ocp)) || return nothing
-    all(_is_read_whole, blocks) || return nothing
-    return max(0.0, map(b -> _block_violation(sol, b, grid), blocks)...)
+    _is_read_here(model(sol)) || return nothing
+    return max(
+        0.0, map(b -> _block_violation(sol, b, grid), values(model(sol).constraints))...
+    )
 end
-# whether all the rows of a block are evaluated at once, from its type
-_is_read_whole(b::AbstractConstraintBlock) = false
-_is_read_whole(b::BoxBlock) = b.kind isa Union{StateBox,ControlBox,VariableBox}
-function _is_read_whole(b::NonlinearBlock)
+
+# Whether the violation is computed from the blocks, whose types are in that of the model: it
+# then compiles with `juliac --trim=safe`, for a label known at run time too. Otherwise it is
+# computed from the declarations, whose types are not known to the compiler. A solution has no
+# values of the extension arguments.
+function _is_read_here(ocp)
+    return isempty(Models.extension_arguments(ocp)) &&
+           all(_is_read_here, values(ocp.constraints))
+end
+_is_read_here(b::AbstractConstraintBlock) = label_parts(b) !== nothing
+_is_read_here(b::BoxBlock) = b.kind isa Union{StateBox,ControlBox,VariableBox}
+function _is_read_here(b::NonlinearBlock)
     shape = argument_shape(b.kind)
     return shape !== nothing && has_plain_arguments(shape)
 end
@@ -916,33 +922,130 @@ kind are then evaluated together. The default is `false`: they are evaluated one
 has_plain_arguments(::AbstractShape) = false
 has_plain_arguments(::Union{PathShape,EndpointShape}) = true
 
-function _block_violation(sol, b, grid)
-    shape = argument_shape(block_kind(b))
-    f = _values_of_rows(b, model(sol))
-    lb, ub = lower_bounds(b), upper_bounds(b)
+"""
+    label_parts(block)
+
+For a block whose constraints have each its own function, `(functions, data)`: the in-place
+functions, a `NamedTuple` by label, each of which writes the rows of its label, and `data(label)`,
+given to `arguments_at_ends` in place of the declaration, with the fields that it reads. The
+violation of these constraints is then computed without their declarations. The default is
+`nothing`: it is computed from the declarations, with the same result.
+
+**Domain interface** (hook): see `arguments_along`.
+"""
+label_parts(::AbstractConstraintBlock) = nothing
+
+# The values of some rows of a block, a vector: components of the argument number P, or what a
+# function in place writes. Types and not closures: the arguments are then specialised.
+struct _BoxValues{P} <: Function
+    indices::Vector{Int}
+end
+function (f::_BoxValues{P})(args::Vararg{Any,N}) where {P,N}
+    a = args[P]
+    return a isa Number ? fill(a, length(f.indices)) : a[f.indices]     # dimension 1
+end
+struct _WrittenValues{C,F} <: Function
+    f!::F
+    n::Int
+end
+function (f::_WrittenValues{C})(args::Vararg{Any,N}) where {C,N}
+    return Models._written(f.f!, Val(C), f.n, args...)
+end
+
+# the violation of the rows of a block: all of them, or the rows `r` of `label`
+function _block_violation(sol, b::AbstractConstraintBlock, grid)
+    return _rows_violation(sol, b, nothing, eachindex(lower_bounds(b)), grid)
+end
+
+function _rows_violation(sol, b::BoxBlock, label, r, grid)
+    # among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
+    f = _BoxValues{b.kind isa StateBox ? 2 : 3}(b.indices[r])
+    return _function_violation(f, sol, b, nothing, label, r, grid)
+end
+function _rows_violation(sol, b::NonlinearBlock, ::Nothing, r, grid)
+    return _written_violation(sol, b, b.f!, nothing, nothing, r, grid)
+end
+# the function of the label only: the piece on its rows
+function _rows_violation(sol, b::NonlinearBlock, label::Symbol, r, grid)
+    return _largest(b.f!.ranges, b.f!.fs) do rows, f!
+        first(rows) == first(r) || return 0.0
+        return _written_violation(sol, b, f!, nothing, label, r, grid)
+    end
+end
+function _rows_violation(sol, b::AbstractConstraintBlock, label, _, grid)
+    functions, data = label_parts(b)
+    return _largest(keys(functions), values(functions)) do l, f!
+        label === nothing || label === l || return 0.0
+        return _written_violation(sol, b, f!, data(l), l, rows(b, l), grid)
+    end
+end
+
+function _written_violation(sol, b, f!::F, d, label, r, grid) where {F}
+    f = _WrittenValues{is_complex(model(sol).state),F}(f!, length(r))
+    return _function_violation(f, sol, b, d, label, r, grid)
+end
+function _function_violation(f::F, sol, b, d, label, r, grid) where {F}
+    lb, ub = lower_bounds(b)[r], upper_bounds(b)[r]
+    return _violation_of(f, sol, argument_shape(block_kind(b)), d, label, lb, ub, grid)
+end
+
+# the largest `f(a[i], b[i])`, and 0: unrolled, so that every call has a known type
+@generated function _largest(f::F, a::Tuple, b::Tuple) where {F}
+    steps = [:(m = max(m, f(a[$i], b[$i]))) for i in 1:fieldcount(a)]
+    return :(m = 0.0; $(steps...); m)
+end
+
+# The violation of a constraint, or of several, whose values are `f(args...)`, with the
+# arguments of its shape: at the ends, or on the grid.
+function _violation_of(f::F, sol::AbstractSolution, shape, d, label, lb, ub, grid) where {F}
     x, u, v = Models.state(sol), Models.control(sol), Models.variable(sol)
     t0, tf = Models.initial_time(sol), Models.final_time(sol)
-    ends = arguments_at_ends(shape, nothing, x(t0), x(tf), v, nothing)
+    outside = Ref(false)
+    ends = arguments_at_ends(shape, d, x(t0), x(tf), v, _state_at(sol, outside))
+    outside[] && return Inf
     ends === nothing || return _violation(f(ends...), lb, ub)
-    return mapreduce(max, grid; init=0.0) do t
+    g = grid === nothing ? time_grid(sol) : grid
+    g === nothing && _throw_no_grid(label)
+    return mapreduce(max, g; init=0.0) do t
         args = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
         return _violation(f(args...), lb, ub)
     end
 end
-# the values of all the rows of a block
-function _values_of_rows(b::NonlinearBlock{K,F,T,R}, ocp) where {K,F,T,R}
-    return Models._Value{R,is_complex(ocp.state),F}(b.f!)
+@noinline function _throw_no_grid(label)
+    return throw(
+        PreconditionError(
+            "the state has no grid, and no grid is given";
+            suggestion="give one: computed_violation(sol, :$label; grid = …)",
+            context="computed_violation",
+        ),
+    )
 end
-function _values_of_rows(b::BoxBlock{K,T,R}, ocp) where {K,T,R}
-    position = box_position(b.kind)
-    # a number for one row, which also reads an argument of dimension 1
-    return Models._Components(position, R == 1 ? b.indices[1] : b.indices)
+
+# The state at the time point of a given name. A fixed time point can be after a free final
+# time: `outside` is then set, and the value is that at the final time.
+function _state_at(sol, outside)
+    x, v = Models.state(sol), Models.variable(sol)
+    return function (nm)
+        return Times.on_point(Models.times(model(sol)), Symbol(nm)) do p
+            τ = time_value(p, v)
+            covers(x, τ) && return x(τ)
+            outside[] = true
+            return x(Models.final_time(sol))
+        end
+    end
 end
-# among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
-box_position(kind::AbstractBoxKind) = kind isa StateBox ? 2 : 3
 
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)
+    ocp = model(sol)
+    _is_read_here(ocp) || return _declared_violation(sol, label, grid)
+    return Models._with_block(ocp, label, "constraint") do b, r
+        return _rows_violation(sol, b, label, r, grid)
+    end
+end
+
+# the same from the declaration
+function _declared_violation(sol, label, grid)
     ocp = model(sol)
     d = Models.constraint(ocp, label)
     shape = argument_shape(declaration_kind(d))
@@ -950,16 +1053,11 @@ function _computed_violation(sol, label, grid)
     x, u, v = Models.state(sol), Models.control(sol), Models.variable(sol)
     t0, tf = Models.initial_time(sol), Models.final_time(sol)
     # the arguments first: nothing else is asked of a kind of unknown shape
-    outside = Ref(false)
-    function at(nm)
-        τ = point_time(sol, nm)
-        τ === nothing || return x(τ)
-        outside[] = true
-        return x(tf)
+    ends = arguments_at_ends(shape, d, x(t0), x(tf), v, _state_at(sol, Ref(false)))
+    if ends === nothing
+        at_t0 = arguments_along(shape, t0, x(t0), u === nothing ? nothing : u(t0), v)
+        at_t0 === nothing && return nothing
     end
-    along(t) = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
-    ends = arguments_at_ends(shape, d, x(t0), x(tf), v, at)
-    ends === nothing && along(t0) === nothing && return nothing
     isempty(Models.extension_arguments(ocp)) || throw(
         PreconditionError(
             "the model has extension arguments, of which a solution has no values";
@@ -967,19 +1065,9 @@ function _computed_violation(sol, label, grid)
             context="computed_violation",
         ),
     )
-    outside[] && return Inf
     lb, ub = Models.constraint_bounds(ocp, label)
     f = Models.constraint_function(ocp, label)
-    ends === nothing || return _violation(f(ends...), lb, ub)
-    g = grid === nothing ? time_grid(sol) : grid
-    g === nothing && throw(
-        PreconditionError(
-            "the state has no grid, and no grid is given";
-            suggestion="give one: computed_violation(sol, :$label; grid = …)",
-            context="computed_violation",
-        ),
-    )
-    return mapreduce(t -> _violation(f(along(t)...), lb, ub), max, g; init=0.0)
+    return _violation_of(f, sol, shape, d, label, lb, ub, grid)
 end
 
 # the time of the time point of name nm, nothing when it is outside [t0, tf]: a fixed time

@@ -127,7 +127,7 @@ end
     @test computed_violation(sol, :gate) < 1e-12
     @test computed_violation(sol, :bound; grid=G) == 1.0
     @test computed_violation(sol, :positive) == 0.5
-    @test computed_violation(sol; grid=G) == 1.0     # label by label: a kind :point
+    @test computed_violation(sol; grid=G) == 1.0
     # block by block, with the arguments of the kinds :input and :static
     s = Solution(
         remove_constraint(model(sol), :gate);
@@ -139,7 +139,14 @@ end
     )
     OS = OptimalControlModels.Solutions
     @test OS._violation_of_blocks(s, G) == 1.0 == computed_violation(s; grid=G)
-    @test OS._violation_of_blocks(sol, G) === nothing
+    @test OS._violation_of_blocks(sol, G) == 1.0        # with a constraint of kind :point
+    by_label(sol, l) = OS._declared_violation(sol, l, G)
+    for l in (:gate, :bound, :positive), control in (t -> 5.0, t -> 0.1 * t)
+        s = gate_solution(; state=t -> Uq(t / 2), control, variable=-0.5)
+        @test computed_violation(s, l; grid=G) === by_label(s, l)
+        @test computed_violation(s; grid=G) ==
+            maximum(l -> by_label(s, l), (:gate, :bound, :positive))
+    end
     # the function of a constraint of kind :point has a known type for a constant label
     b = constraint_block(model(sol), :point)
     gate_function(b) = block_function(b, :gate)
@@ -166,6 +173,60 @@ end
         successful=true,
     )
     @test computed_violation(s2, :middle) ≈ sin(1.5)^2 - 0.5
+    @test computed_violation(s2, :middle) === OS._declared_violation(s2, :middle, nothing)
+    @test computed_violation(s2; grid=G) ==
+        maximum(l -> OS._declared_violation(s2, l, G), constraint_labels(qu))
+end
+
+@testset "the type of a violation is known to the compiler" begin
+    # Julia 1.10 does not find it
+    VERSION < v"1.12" && return @test_skip false
+    for s in (gate_solution(), exact_solution(:spin_flip)), l in constraint_labels(model(s))
+        @test @inferred(computed_violation(s, l; grid=G)) isa Float64
+        @test @inferred(computed_violation(s; grid=G)) isa Float64
+    end
+end
+
+@testset "several constraints at time points, fixed and free" begin
+    pre = PreModel()
+    variable!(pre, 2, "v")
+    time!(pre; t0=0, indf=1)
+    time_point!(pre, "a"; t=1 // 2)
+    time_point!(pre, "b"; ind=2)
+    quantum_state!(pre, [2], :state, "ψ")
+    control!(pre, 1)
+    initial_state!(pre, basis_state([2], [0]))
+    hamiltonian_term!(pre, 1, X1, (t, u, v) -> u; uses=:control)
+    two(c, q, v) = (c[1]=abs2(q[1]); c[2]=v[1]; nothing)
+    constraint!(pre, :point; f=two, time="a", lb=[0, 0], ub=[0.5, 1], label=:a2)
+    constraint!(pre, :point; equals=1im, rg=2:2, time="b", label=:b1)
+    constraint!(pre, :point; f=Expectation([1 0; 0 0]), ub=0.25, label=:end1)
+    objective!(pre, :min; mayer=(q0, qf, v) -> v[1])
+    time_dependence!(pre; autonomous=true)
+    qu = build(pre)
+    OS = OptimalControlModels.Solutions
+    mk(v) = Solution(
+        qu;
+        state=t -> ComplexF64[cos(t), -im * sin(t)],
+        control=t -> 1.0,
+        variable=v,
+        objective=v[1],
+        successful=true,
+    )
+    for v in ([2.0, 1.5], [1.0, 0.25], [0.4, 0.2], [2.0, 3.0])
+        s = mk(v)
+        ls = constraint_labels(qu)
+        ref = [OS._declared_violation(s, l, nothing) for l in ls]
+        @test [computed_violation(s, l) for l in ls] == ref
+        @test computed_violation(s) == computed_violation(s; grid=[0.0]) == maximum(ref)
+    end
+    @test computed_violation(mk([2.0, 1.5]), :a2) == 1.0
+    @test computed_violation(mk([0.4, 0.2]), :a2) == Inf          # 1/2 is after tf
+    @test computed_violation(mk([2.0, 3.0]), :b1) == Inf          # v₂ is after tf
+    @test computed_violation(mk([2.0, 3.0]), :end1) == 0.0
+    @test_throws IncorrectArgument OptimalControlModels.Times.on_point(
+        identity, OptimalControlModels.times(qu), :nope
+    )
 end
 
 @testset "the exact solutions pass the checker, perturbed ones do not" begin

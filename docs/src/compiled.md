@@ -8,10 +8,10 @@ Julia 1.12 or later; the current release of Julia is the one that is checked.
 | Ready | Not ready, see [What is dynamic](@ref) |
 |:------|:---------------------------------------|
 | to read a model, and to call its dynamics, costs and constraints | to define a problem while the program runs (it is defined when the program is compiled) |
-| to change its bounds and its times | to ask for the function, the multiplier or the violation of one constraint by its label |
+| to change its bounds and its times | to ask for the function or the multiplier of one constraint by its label |
 | to create a solution, to check it and to read it | the display of a model on several lines |
-| to catch an error and to print its text | |
-| the same for a quantum model | to change the times of a quantum model with a constraint at a time point |
+| to catch an error and to print its text | to compare two models |
+| the same for a quantum model | |
 
 The compiler has to know the type of every object, and refuses a program where it does not:
 this is the reason of the second column, where a static way to do the same thing is given.
@@ -106,9 +106,11 @@ which the continuous integration compiles: it reads models, solutions and a quan
 | a solution | `Solution(ocp; …)`, with trajectories given as functions or as pairs `(grid, values)` |
 | a trajectory made by hand | `OptimalControlModels.SampledTrajectory{(2,)}(grid, values)`, with the size of its values |
 
-`with_bounds` and `with_times` are static for the constraints of OptimalControlModels, and for
-those of kind `:input` and `:static` of a quantum model. A model that has a constraint of kind `:point`, or of a kind added
-by an extension, is built again by `with_times`, which is dynamic.
+`with_bounds` is static for the constraints of OptimalControlModels, and for those of kind
+`:input` and `:static` of a quantum model; the bounds of a constraint of kind `:point` are
+changed with `update_constraint`, which is dynamic. `with_times` is static for all these kinds. A
+model that has a constraint of a kind added by an extension is built again by `with_times`, which
+is dynamic.
 
 An error is caught as usual. Find its type with `isa` before its text is read:
 
@@ -131,7 +133,14 @@ compiled, all of it can be used.
 | `constraint(ocp, label)` | `constraint_bounds(ocp, label)` and `constraint_rows(ocp, label)` |
 | `constraint_function(ocp, label)` | for the kinds `:path`, `:boundary`, `:input` and `:static`, the function of all the constraints of the kind, `constraint_block(ocp, :path).f!`; for a box, `component_indices(constraint_block(ocp, :state))`; for the kind `:point`, `block_function(constraint_block(qu, :point), :label)` |
 | `multiplier(sol, label)` | `multipliers(sol, :path)`, at the rows given by `constraint_rows(ocp, label)` |
-| `computed_violation(sol, label)` | `computed_violation(sol; grid)`, for all the constraints. The grid can be left out when the state is given on a grid. None for a model with constraints of kind `:point` or extension arguments |
 | `hamiltonian_term(qu, label).coefficient`, `operators(qu)` | `hamiltonian_matrix(qu, t, u, v)`, or the dynamics |
 | a label or a kind read when the program runs, where the result depends on it: `constraint_block(ocp, kind)`, `multipliers(sol, kind)` | a constant: `constraint_block(ocp, :path)` |
 | the display of a model on several lines, in Unicode or LaTeX | `string(ocp)`, or the getters |
+| `ocp1 == ocp2`, `hash(ocp)` | the getters, for what has to be compared |
+| `expression(ocp)` | none |
+| `OptimalControlModels.dynamics_parts(ocp)`, the parts of the dynamics one by one | `dynamics(ocp)`, all of them |
+| `PreModel(ocp)` | `with_bounds` and `with_times` |
+| `computed_violation` for a model with a constraint of a kind added by an extension | none |
+
+A warning or a message of the logging system (`@warn`, `@info`) is not refused, but **prints
+nothing** in a compiled program: the compiler removes it.

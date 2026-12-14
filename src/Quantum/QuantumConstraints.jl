@@ -412,14 +412,7 @@ function Constraints.kind_issues(
             )
         end
         if !isnothing(reg) && _is_initial(reg, find_point(reg, Symbol(d.time)))
-            push!(
-                issues,
-                Issue(
-                    "the constraint :$label is at \"$(d.time)\", the initial time, where the state is known";
-                    suggestion="remove it, or move the time point",
-                    context="constraints",
-                ),
-            )
+            push!(issues, _initial_time_issue(label, d.time))
         end
         a isa QuantumState || continue
         what = "the constraint :$label"
@@ -437,6 +430,14 @@ _is_initial(reg, ::Nothing) = false
 function _is_initial(reg, p)
     p0 = initial_point(reg)
     return is_fixed(p) && is_fixed(p0) && time_value(p, nothing) == time_value(p0, nothing)
+end
+
+function _initial_time_issue(label, time)
+    return Issue(
+        "the constraint :$label is at \"$time\", the initial time, where the state is known";
+        suggestion="remove it, or move the time point",
+        context="constraints",
+    )
 end
 
 # The state may have changed since the declaration. Entries can also be given with bounds.
@@ -514,6 +515,18 @@ function Constraints.block_function(::PointBlock)
             context="block_function",
         ),
     )
+end
+
+# A block holds the names of the time points, not their values: other times change nothing in
+# it. What `build` checks is that no time point has become the initial one.
+function Editing.time_issues(b::PointBlock, reg::TimeRegistry)
+    issues = Issue[]
+    for label in keys(b.functions)
+        time = b.times[label]
+        Times.on_point(p -> _is_initial(reg, p), reg, Symbol(time)) &&
+            push!(issues, _initial_time_issue(label, time))
+    end
+    return issues
 end
 
 function Constraints.empty_block(kind::PointConstraint)

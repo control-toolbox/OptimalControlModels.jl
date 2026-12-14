@@ -579,6 +579,10 @@ end
     end
     @test with_times(qu; t0=0.5) ==
         rebuild(pre -> time!(pre; t0=0.5, tf=3.0, replace=true), qu)
+    @test @inferred(with_times(qu; t0=0.5)) isa typeof(qu)
+    # the time point becomes the final one: the same structure
+    @test with_times(qu; tf=1.0) ==
+        rebuild(pre -> time!(pre; t0=0.0, tf=1.0, replace=true), qu)
     @test reason(() -> with_times(qu; t0=1.0)) ==
         reason(() -> rebuild(pre -> time!(pre; t0=1.0, tf=3.0, replace=true), qu)) !=
         "no error"

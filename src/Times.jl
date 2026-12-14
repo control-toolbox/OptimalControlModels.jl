@@ -179,6 +179,35 @@ constant symbol, the result is inferred (the points are type parameters).
     return haskey(r.interior, s) ? getfield(r.interior, s) : nothing
 end
 
+"""
+    on_point(f, times, name)
+
+`f(p)` for the time point `p` of the registry named `name`, a `Symbol`; an `IncorrectArgument`
+when there is none. The calls are unrolled: the compiler knows the type of `p` in each one, even
+when the name is known at run time only.
+
+**Domain interface** (helper).
+"""
+@generated function on_point(f::F, r::TimeRegistry{P0,PF,I}, s::Symbol) where {F,P0,PF,I}
+    calls = [
+        :(s === $(QuoteNode(k)) && return f(getfield(r.interior, $(QuoteNode(k))))) for
+        k in fieldnames(I)
+    ]
+    return quote
+        s === :t0 && return f(r.initial)
+        s === :tf && return f(r.final)
+        $(calls...)
+        return _no_point(s)
+    end
+end
+@noinline function _no_point(s::Symbol)
+    return throw(
+        IncorrectArgument(
+            "no time point named $s"; suggestion="declare it with time_point!"
+        ),
+    )
+end
+
 # other names for the interior points that are keys of `names`
 function renamed_points(r::TimeRegistry, names)
     points = map(values(r.interior)) do p

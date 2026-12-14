@@ -2,6 +2,11 @@
 
 This file lists the breaking changes of OptimalControlModels, with the code to change. The other changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## Non-breaking note (0.3.2)
+
+- **No migration required.**
+- **Domain interface** (for the maintainers of a fork with a domain submodule): two hooks, `Editing.time_issues` and `Solutions.label_parts`, and a helper, `Times.on_point`, are added, and nothing is renamed or removed. The defaults keep the former behaviour, so a domain has nothing to change.
+
 ## Non-breaking note (0.3.1)
 
 - **No migration required** for a problem, a model or a solution. CTBase 0.30.22 or later, in the series 0.30, is now required.
