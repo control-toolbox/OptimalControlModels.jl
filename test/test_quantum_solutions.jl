@@ -92,6 +92,7 @@ end
         control!(pre, 1)
         hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; uses=:control)
         objective!(pre, :min; mayer=(q0, qf, v) -> abs2(qf[1]))
+        time_dependence!(pre; autonomous=true)
         qu = build(pre)
         sz = state_size(state(qu))
         @test typeof(state(qu)) === QuantumState{shape === 2 ? :states : shape,sz}
@@ -127,10 +128,8 @@ end
     @test computed_violation(sol, :positive) == 0.5
     @test computed_violation(sol; grid=G) == 1.0     # label by label: a kind :point
     # block by block, with the arguments of the kinds :input and :static
-    pre = reopen(model(sol))
-    remove_constraint!(pre, :gate)
     s = Solution(
-        build(pre);
+        remove_constraint(model(sol), :gate);
         state=Uq,
         control=t -> 5.0,
         variable=-0.5,
