@@ -855,6 +855,10 @@ end
 # a trajectory whose domain cannot be read
 struct BadDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
 OCM.Trajectories.domain(::BadDomain) = throw(IncorrectArgument("no grid"; got="0 points"))
+# a trajectory that cannot be put on [t0, tf], with an error of its own
+struct FixedDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
+OCM.Trajectories.domain(::FixedDomain) = (-1.0, 2.0)
+OCM.Trajectories.with_domain(::FixedDomain, d) = error("no restriction")
 struct NoDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
 OCM.Trajectories.value_at(::NoDomain, t) = [0.0, 0.0]
 struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
@@ -873,6 +877,8 @@ struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
     @test contains(only_issue(; state=NoDomain()).msg, "does not define domain(X)")
     @test only_issue(; state=BadDomain()).msg ==
         "the domain of the state cannot be read: IncorrectArgument: no grid; got: 0 points"
+    i = only_issue(; state=FixedDomain())
+    @test contains(i.msg, "is not defined on [t0, tf]") && i.suggestion == "no restriction"
     @test contains(only_issue(; state=OldSize()).suggestion, "AbstractTrajectory{(2,)}")
     @test only_issue(; costate_normalisation=-1.0) === nothing      # a real number is taken
     i = only_issue(; costate_normalisation=-2)

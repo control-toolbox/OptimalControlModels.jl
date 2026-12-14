@@ -1565,3 +1565,16 @@ end
     @test D.bounds_text([0], [1], "x₁(t) + 2") == "0 ≤ x₁(t) + 2 ≤ 1"
     @test D.bounds_text([0], [1], "·") == "0 ≤ · ≤ 1"
 end
+
+# an error that a setter does not expect is reported with the statement
+@testset "a value that a setter does not take" begin
+    e = try
+        @def begin
+            x ∈ R^$(typemax(Int)), state
+        end
+        nothing
+    catch err
+        err
+    end
+    @test e isa ParsingError && startswith(only(e.issues).msg, "not accepted: ")
+end
