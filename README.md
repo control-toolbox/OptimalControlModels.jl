@@ -12,6 +12,7 @@ The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosys
 | **Release / Version** | [![Release](https://img.shields.io/github/v/release/control-toolbox/OptimalControlModels.jl.svg?include_prereleases)](https://github.com/control-toolbox/OptimalControlModels.jl/releases) |
 | **License** | [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/control-toolbox/OptimalControlModels.jl/blob/main/LICENSE) |
 | **Code Style / Quality** | [![Code Style: Blue](https://img.shields.io/badge/code%20style-blue-4495d1.svg)](https://github.com/JuliaDiff/BlueStyle) [![Aqua.jl](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) |
+| **Downloads** | [![Monthly](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads/OptimalControlModels&query=total_requests&suffix=%2Fmonth&label=Monthly%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) [![Total](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads/OptimalControlModels&query=total_requests&label=Total%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) |
 
 ## About control-toolbox
 
@@ -38,7 +39,7 @@ pkg> add OptimalControlModels
 
 ## Motivation
 
-OptimalControlModels.jl describes optimal control problems. A problem is written with a functional API, where a pre-model is filled by setters, then built into a model, or almost as on paper with the macro `@def`, which calls the same setters. In both cases, the model is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The package depends on no other package of the ecosystem, and new kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
+OptimalControlModels.jl describes optimal control problems. A problem is written with a functional API, where a pre-model is filled by setters, then built into a model, or almost as on paper with the macro `@def`, which calls the same setters. In both cases, the model is read by getters. A model holds the mathematics of a problem (times, state, control, variable, dynamics, objective, constraints), and nothing about how the problem is solved, so that any optimal control solver or tool can use it. The only package of the ecosystem that it depends on is [CTBase.jl](https://github.com/control-toolbox/CTBase.jl), for the exceptions and the traits. New kinds of constraints, costs, dynamics and arguments are added from outside, by new types and methods.
 
 ## Basic usage
 
