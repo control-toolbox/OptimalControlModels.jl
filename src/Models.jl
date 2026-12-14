@@ -984,21 +984,55 @@ function constraint(ocp::AbstractModel, label::Symbol)
 end
 
 function _declaration(ds, label::Symbol, context)
-    haskey(ds, label) || throw(
+    haskey(ds, label) || _throw_no_constraint(label, context)
+    return ds[label]
+end
+
+@noinline function _throw_no_constraint(label::Symbol, context)
+    return throw(
         PreconditionError(
             "no constraint labelled :$label";
             suggestion="see constraint_labels",
             context=context,
         ),
     )
-    return ds[label]
 end
 
-# The block that holds the constraint `label`, and the rows of the label in this block.
-function _block_rows(ocp::AbstractModel, label::Symbol, context)
-    d = _declaration(ocp.constraint_declarations, label, context)
-    b = constraint_block(ocp, kind_symbol(declaration_kind(d)))
-    return b, rows(b, label)
+# `g(block, rows)` for the block that holds the constraint `label` and the rows of the label
+# in it. The label is searched in the blocks, a tuple of known types, and its declaration,
+# whose type is not known, is not read: every call is static, so that a compiled program
+# (`juliac --trim=safe`) can read a constraint by its label.
+function _with_block(g::G, ocp::AbstractModel, label::Symbol, context) where {G}
+    haskey(ocp.constraint_declarations, label) || _throw_no_constraint(label, context)
+    return _search_rows(g, label, context, values(ocp.constraints), ())
+end
+
+# The blocks with a table `rows` first (the test folds); those of an extension that has methods
+# in its place are kept in `others`, and read only if the label is not found before.
+@inline function _has_table(::B) where {B}
+    return hasfield(B, :rows) && fieldtype(B, :rows) <: AbstractDict{Symbol}
+end
+@inline function _search_rows(g::G, label, context, blocks::Tuple, others::Tuple) where {G}
+    b, rest = first(blocks), Base.tail(blocks)
+    _has_table(b) || return _search_rows(g, label, context, rest, (others..., b))
+    haskey(b.rows, label) && return g(b, rows(b, label))
+    return _search_rows(g, label, context, rest, others)
+end
+@inline function _search_rows(g::G, label, context, ::Tuple{}, others::Tuple) where {G}
+    return _search_labels(g, label, context, others...)
+end
+@inline function _search_labels(g::G, label, context, b, rest...) where {G}
+    any(ls -> label in ls, row_labels(b)) && return g(b, rows(b, label))
+    return _search_labels(g, label, context, rest...)
+end
+@noinline function _search_labels(g::G, label, context) where {G}
+    return throw(
+        PreconditionError(
+            "no block has rows for the constraint :$label";
+            suggestion="add methods of rows and row_labels for the block of its kind",
+            context=context,
+        ),
+    )
 end
 
 """
@@ -1008,7 +1042,9 @@ Where the constraint `label` is, `(kind, indices)`: for a box, the components bo
 the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
 """
 function constraint_rows(ocp::AbstractModel, label::Symbol)
-    b, r = _block_rows(ocp, label, "constraint_rows")
+    return _with_block(_rows_of, ocp, label, "constraint_rows")
+end
+function _rows_of(b, r)
     kind = kind_symbol(block_kind(b))::Symbol
     # a copy, of a type known to the compiler whatever the type of the block
     return (kind, Vector{Int}(b isa BoxBlock ? component_indices(b)[r] : r)::Vector{Int})
@@ -1022,9 +1058,9 @@ are the bounds after the intersection with the other boxes on the same component
 bounds as declared are those of `constraint(ocp, label)`.
 """
 function constraint_bounds(ocp::AbstractModel, label::Symbol)
-    b, r = _block_rows(ocp, label, "constraint_bounds")
-    return (lower_bounds(b)[r], upper_bounds(b)[r])
+    return _with_block(_bounds_of, ocp, label, "constraint_bounds")
 end
+_bounds_of(b, r) = (lower_bounds(b)[r], upper_bounds(b)[r])
 
 """
 $(TYPEDSIGNATURES)

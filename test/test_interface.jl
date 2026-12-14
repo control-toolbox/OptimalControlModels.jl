@@ -51,6 +51,52 @@ end
 Constraints.empty_block(::Bare) = BareBlock(Float64[])
 Constraints.block_kind(::BareBlock) = Bare()
 
+# Two kinds that store their declarations as `Bare`: the block of `:methods_test` has methods
+# instead of the fields `labels` and `rows`; that of `:rowless_test` keeps no row of a label.
+struct Like{S} <: AbstractConstraintKind end
+struct LikeDeclaration{K<:Like} <: AbstractConstraintDeclaration
+    kind::K
+    lb::Vector{Float64}
+    ub::Vector{Float64}
+end
+struct MethodsBlock <: AbstractConstraintBlock
+    lb::Vector{Float64}
+    ub::Vector{Float64}
+    owners::Vector{Symbol}
+end
+struct RowlessBlock <: AbstractConstraintBlock
+    lb::Vector{Float64}
+    ub::Vector{Float64}
+    labels::Vector{Vector{Symbol}}
+    rows::Dict{Symbol,Vector{Int}}
+end
+Constraints.constraint_kind(::Val{:methods_test}) = Like{:methods_test}()
+Constraints.constraint_kind(::Val{:rowless_test}) = Like{:rowless_test}()
+Constraints.kind_symbol(::Like{S}) where {S} = S
+Constraints.accepted_keywords(::Like) = (:lb, :ub)
+function Constraints.declare(kind::Like, pre::PreModel; lb=nothing, ub=nothing)
+    return LikeDeclaration(kind, Constraints.check_bounds(lb, ub, "like")...)
+end
+Constraints.declaration_keywords(d::LikeDeclaration) = (lb=d.lb, ub=d.ub)
+function Constraints.assemble(
+    ::Like{:methods_test}, decls::AbstractVector{<:Pair}, pre::PreModel
+)
+    return MethodsBlock(
+        reduce(vcat, (d.lb for (_, d) in decls)),
+        reduce(vcat, (d.ub for (_, d) in decls)),
+        reduce(vcat, (fill(l, length(d.lb)) for (l, d) in decls)),
+    )
+end
+function Constraints.assemble(
+    ::Like{:rowless_test}, decls::AbstractVector{<:Pair}, pre::PreModel
+)
+    return RowlessBlock(Float64[], Float64[], [], Dict(l => Int[] for (l, _) in decls))
+end
+Constraints.block_kind(::MethodsBlock) = Like{:methods_test}()
+Constraints.block_kind(::RowlessBlock) = Like{:rowless_test}()
+Constraints.row_labels(b::MethodsBlock) = [[l] for l in b.owners]
+Constraints.rows(b::MethodsBlock, label::Symbol) = findall(==(label), b.owners)
+
 # A kind with nothing but its symbol: missing methods are named in the errors.
 struct Empty <: AbstractConstraintKind end
 struct Nameless <: AbstractNonlinearKind end   # no kind_symbol, no signature
@@ -335,4 +381,23 @@ end
         MinimalKinds.Weighted{2}(), c1!, [0.0], [1.0]
     )
     @test isempty(validate(pre))
+end
+
+@testset "a constraint read by its label, with the blocks of extensions" begin
+    pre = base_pre()
+    constraint!(pre, :bare_test; lb=0, label=:b)      # a block without labels, first
+    constraint!(pre, :methods_test; lb=[1, 2], label=:m1)
+    constraint!(pre, :methods_test; lb=3, label=:m2)
+    constraint!(pre, :rowless_test; lb=0, label=:none)
+    constraint!(pre, :state; rg=2, lb=4, label=:s)
+    ocp = build(pre)
+    @test constraint_rows(ocp, :s) == (:state, [2])
+    @test constraint_bounds(ocp, :s) == ([4], [Inf])
+    @test constraint_rows(ocp, :none) == (:rowless_test, Int[])
+    @test constraint_bounds(ocp, :none) == (Float64[], Float64[])
+    @test_throws PreconditionError constraint_rows(ocp, :nope)
+    # without the incomplete block, that of methods is read
+    ocp = remove_constraint(ocp, :b)
+    @test constraint_rows(ocp, :m1) == (:methods_test, [1, 2])
+    @test (@inferred constraint_bounds(ocp, :m2)) == ([3], [Inf])
 end

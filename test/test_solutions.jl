@@ -376,6 +376,14 @@ end
     @test_throws IncorrectArgument OCM.Trajectories.SelectedTrajectory(
         FunctionTrajectory(sin, 1), [1]
     )
+    for (r, got) in (([3, 4], "[3, 4]"), (Int[], "[]"))
+        e = try
+            OCM.Trajectories.SelectedTrajectory(X, r)
+        catch err
+            err
+        end
+        @test e isa IncorrectArgument && e.got == got
+    end
     D = OCM.Trajectories.with_domain(S, (0.0, 1.0))
     @test_throws DomainError D(2.0)
 end

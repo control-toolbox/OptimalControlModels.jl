@@ -289,3 +289,16 @@ end
     dynamics(ocp)(dx, 0.0, [1.0, 2.0, 3.0], 4.0, nothing)
     @test dx == [2, 3, 4]
 end
+
+@testset "the text of a second declaration" begin
+    pre = PreModel()
+    time_dependence!(pre; autonomous=true)
+    e = try
+        time_dependence!(pre; autonomous=false)
+    catch err
+        err
+    end
+    @test e isa PreconditionError && e.context == "time_dependence!"
+    @test e.msg == "time_dependence is already declared"
+    @test e.suggestion == "call time_dependence! with replace=true to replace it"
+end

@@ -55,11 +55,11 @@ end
     ),
 )
 
-function _check_phase(phase, context)
+# No `repr` of the symbol in the message: `juliac --trim=safe` refuses it, and with it every
+# call of `gate_infidelity`.
+function _check_phase(phase::Symbol, context)
     phase in (:free, :fixed) || throw(
-        IncorrectArgument(
-            "phase is $(repr(phase))"; suggestion="use :free or :fixed", context
-        ),
+        IncorrectArgument("phase is :$phase"; suggestion="use :free or :fixed", context)
     )
     return nothing
 end

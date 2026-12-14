@@ -97,6 +97,7 @@ end
     @test is_lazy_size_error(() -> Expectation(SZ)(q))
     @test bad(() -> expectation(q[1:2, :], ladder_matrix(2)))
     @test bad(() -> gate_infidelity(q, CNOT; phase=:none))
+    @test quantum_error(() -> gate_infidelity(q, CNOT; phase=:none)).msg == "phase is :none"
     same(a, b) = a == b && hash(a) == hash(b)
     V = float.(CNOT)
     F = GateInfidelity(V)
