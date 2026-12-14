@@ -1149,6 +1149,76 @@ end
 alloc_endpoint(g, r, x0, xf, v) = @allocated g(r, x0, xf, v)
 alloc_value(f, args::Vararg{Any,N}) where {N} = @allocated f(args...)
 
+# a scalar that is not a `Number`, with no more than the operations of the problem below
+struct Pair2
+    a::Float64
+    b::Float64
+end
+Base.:+(p::Pair2, q::Pair2) = Pair2(p.a + q.a, p.b + q.b)
+Base.:*(c::Real, p::Pair2) = Pair2(c * p.a, c * p.b)
+# a collection that is not an array, with a length
+struct Countdown
+    n::Int
+end
+Base.length(c::Countdown) = c.n
+Base.iterate(c::Countdown, k=c.n) = k == 0 ? nothing : (k, k - 1)
+Base.Broadcast.broadcastable(c::Countdown) = collect(c)
+
+@testset "values that are scalars without being numbers" begin
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        ∂(x₁)(t) == 2x₂(t)
+        ∂(x₂)(t) == x₁(t) + u(t)
+        x₁(t) + 3u(t) ≤ 1, one
+        [x₁(t) + u(t), x₂(t) + u(t)] ≤ [1, 1], two
+        x₁(0) + x₁(1) == 0, ends
+        x₂(1) → min
+    end
+    x, u = [Pair2(1, 2), Pair2(3, 4)], Pair2(5, 6)
+    r = Vector{Pair2}(undef, 2)
+    f! = dynamics(ocp)
+    f!(r, 0.0, x, u, nothing)
+    @test r == [Pair2(6, 8), Pair2(6, 8)]
+    @test alloc_path(f!, r, 0.0, x, u, nothing) == 0
+    q = Vector{Pair2}(undef, 1)
+    g! = constraint(ocp, :one).f
+    g!(q, 0.0, x, u, nothing)
+    @test q == [Pair2(16, 20)]
+    @test alloc_path(g!, q, 0.0, x, u, nothing) == 0
+    constraint(ocp, :two).f(r, 0.0, x, u, nothing)
+    @test r == [Pair2(6, 8), Pair2(8, 10)]
+    constraint(ocp, :ends).f(q, x, x, nothing)
+    @test q == [Pair2(2, 4)]
+    @test mayer(ocp)(x, x, nothing) == Pair2(3, 4)
+    # one value where two are expected
+    one_value(p) = p
+    bad = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == one_value(x₁(t))
+        x₁(1) → min
+    end
+    e = thrown(() -> dynamics(bad)(r, 0.0, x, nothing, nothing))
+    @test e isa DimensionMismatch
+    @test occursin("has 1 values, 2 are expected", sprint(showerror, e))
+end
+
+@testset "collections that are not arrays" begin
+    count_from(n) = Countdown(n)
+    problem(n) = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == count_from(n)
+        x₁(1) → min
+    end
+    @test dyn(problem(2), 0.0, x̂, nothing, nothing) == [2, 1]
+    e = thrown(() -> dyn(problem(3), 0.0, x̂, nothing, nothing))
+    @test e isa DimensionMismatch
+    @test occursin("has 3 values, 2 are expected", sprint(showerror, e))
+end
+
 @testset "the functions made by @def: plain data, inferred, no allocation" begin
     ocp = @def begin
         t ∈ [0, 1], time

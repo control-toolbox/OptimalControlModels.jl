@@ -794,10 +794,22 @@ Base.show(io::IO, s::ArraySize) = join(io, s.size, "×")
         ),
     )
 end
-@inline function write_values!(r, y, w)
+@inline function write_values!(r, y::AbstractArray, w)
     length(r) == length(y) || length_error(length(r), length(y), w)
-    y isa AbstractArray && size(y, 1) != length(y) && _matrix_error(y, w)
+    size(y, 1) != length(y) && _matrix_error(y, w)
     r .= y
+    return nothing
+end
+# Any other value: a scalar if it has no length (a type of number that is not a `Number`),
+# otherwise a collection, such as a generator.
+@inline function write_values!(r, y::Y, w) where {Y}
+    if hasmethod(length, Tuple{Y})
+        length(r) == length(y) || length_error(length(r), length(y), w)
+        r .= y
+    else
+        length(r) == 1 || length_error(length(r), 1, w)
+        r[firstindex(r)] = y
+    end
     return nothing
 end
 

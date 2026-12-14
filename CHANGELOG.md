@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🐛 Bug Fixes
 
+- **Dynamics and constraints of `@def` take any type of scalar**, as the costs do: a value that is not a number, an array nor a tuple is a collection if it has a length, and a scalar if not. A type of number that is not a subtype of `Number` can then be given to the functions of a problem.
 - **Four places that `juliac --trim=safe` refused now compile**, with the same results and the same messages: `constraint_rows(ocp, label)` and `constraint_bounds(ocp, label)`, whose results have a type known to the compiler; `gate_infidelity`, which no compiled program could call; the error of a part of a problem declared twice; the error of `SelectedTrajectory` for rows that are not components of the trajectory (an empty selection is now written `[]` in it, instead of `Int64[]`).
 
 ## [0.3.0] - 2026-12-14
