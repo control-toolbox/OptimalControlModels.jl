@@ -301,8 +301,7 @@ depends on the bounds or on the times, and no check of its state does. Otherwise
 and `with_times` reopen the model and build it again: the default, for the model type of a
 domain, which may compute some fields in `freeze`.
 """
-has_plain_fields(::AbstractModel) = false
-has_plain_fields(::Model) = true
+has_plain_fields(ocp::AbstractModel) = ocp isa Model
 
 """
     has_plain_bounds(kind)
@@ -312,12 +311,15 @@ whether they do not depend on the times (`with_times`): the declarations and the
 those of the package, with no check of their own. Not so for a kind of an extension, which
 may have some.
 """
-has_plain_bounds(::AbstractConstraintKind) = false
-has_plain_bounds(::Constraints.StateBox) = true
-has_plain_bounds(::Constraints.ControlBox) = true
-has_plain_bounds(::Constraints.VariableBox) = true
-has_plain_bounds(::Constraints.PathConstraint) = true
-has_plain_bounds(::Constraints.BoundaryConstraint) = true
+function has_plain_bounds(kind::AbstractConstraintKind)
+    return kind isa Union{
+        Constraints.StateBox,
+        Constraints.ControlBox,
+        Constraints.VariableBox,
+        Constraints.PathConstraint,
+        Constraints.BoundaryConstraint,
+    }
+end
 
 # the block with the new bounds when it holds the label; the new declaration goes in `new`
 function _with_bounds(b::AbstractConstraintBlock, label, lb, ub, old, new, ocp, ctx)
@@ -430,8 +432,7 @@ Whether `without_constraint`, `without_end_times` and `without_items` have metho
 leave out of the definition what an edit of the numbers or of the functions makes obsolete.
 Otherwise, as for the definition of an extension, the model is reopened and built again.
 """
-follows_edits(::AbstractDefinition) = false
-follows_edits(::EmptyDefinition) = true
+follows_edits(d::AbstractDefinition) = d isa EmptyDefinition
 "The definition without what it says of the constraint `label`, which has changed, of the same type."
 without_constraint(d::EmptyDefinition, label::Symbol) = d
 "The definition without what it says of the initial and final times, which have changed, of the same type."

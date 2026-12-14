@@ -502,6 +502,55 @@ end
     end
 end
 
+# a declaration and a kind without the methods of the interface
+struct BareKind <: OCM.Constraints.AbstractConstraintKind end
+struct BareDeclaration{T} <: OCM.Constraints.AbstractConstraintDeclaration
+    kind::BareKind
+    lb::Vector{T}
+    ub::Vector{T}
+end
+
+@testset "the bounds that are kept" begin
+    # two boxes of different types: those of the model are in the larger one
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 2)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
+    constraint!(pre, :state; rg=1, lb=-1.0f0, ub=1.0f0, label=:single)
+    constraint!(pre, :state; rg=2, lb=-1.0, ub=1.0, label=:double)
+    constraint!(pre, :state; rg=2, lb=big(-2.0), label=:big)
+    time_dependence!(pre; autonomous=true)
+    ocp = build(pre; warn=false)
+    for label in (:single, :double)
+        new = with_bounds(ocp, label; ub=0.5)
+        @test typeof(new) === typeof(ocp)
+        @test constraint_bounds(new, label) == ([-1], [0.5])
+    end
+    ctx = "test"
+    d = BareDeclaration(BareKind(), [1 // 2], [3 // 2])
+    @test_throws PreconditionError OCM.Editing._declared(Float64, d, :lb, ctx)
+    # an interface without its methods says which one is missing
+    @test_throws NotImplemented OCM.Constraints.declaration_keywords(d)
+    @test_throws NotImplemented OCM.Constraints.multiplier_shape(BareKind())
+    @test !OCM.Editing.has_plain_bounds(BareKind())
+end
+
+@testset "a model without constraints" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf)
+    time_dependence!(pre; autonomous=true)
+    e = try
+        with_bounds(build(pre), :u_box; ub=1)
+    catch err
+        err
+    end
+    @test e isa PreconditionError && e.suggestion == "no constraint is declared"
+end
+
 @testset "the kinds that keep to update_constraint" begin
     qu = add_constraint(
         Q, :point; f=(c, q, v) -> (c[1]=real(q[1]); nothing), lb=0, ub=1, label=:end_point
