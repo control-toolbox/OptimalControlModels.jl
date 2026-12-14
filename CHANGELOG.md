@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### 💥 Breaking Changes
 
 - **The exceptions and the traits are those of [CTBase.jl](https://github.com/control-toolbox/CTBase.jl)**, the only control-toolbox package that OptimalControlModels depends on. The field `reason` of the exceptions and of `Issue` is now `msg`, an optional field that is not given is `nothing` instead of `""`, and `OCMException` is replaced by `CTException`. `time_dependence(ocp)`, `control_dependence(ocp)`, `variable_dependence(ocp)` and `parameter_dependence(ocp)` return a type, `Autonomous`, instead of a value, `Autonomous()`. See [BREAKING.md](BREAKING.md) with the code to change.
@@ -16,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **One owner for each name**: `IncorrectArgument`, `PreconditionError`, `NotImplemented`, `ParsingError`, `Issue`, `TimeDependence`, `Autonomous`, `is_autonomous`, `has_control` and the others are the objects of `CTBase.Exceptions` and `CTBase.Traits`, exported again, so that they do not clash with those of another package that uses CTBase. `InconsistentModel`, `InconsistentSolution` and the parameter dependence stay in OptimalControlModels.
 - **Display of the errors**: those of CTBase, except for `InconsistentModel` and `InconsistentSolution`, whose display is unchanged.
+
+### ✅ Compatibility
+
+- Julia 1.10 or later. A new dependency: CTBase 0.30.20 or later in the series 0.30.
+- A package that has `OptimalControlModels = "0.2"` in its `[compat]` adds `0.3`, after the changes of [BREAKING.md](BREAKING.md) that concern it.
 
 ## [0.2.0] - 2026-12-13
 
