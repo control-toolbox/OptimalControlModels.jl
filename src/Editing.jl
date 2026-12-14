@@ -9,12 +9,12 @@ using DocStringExtensions: TYPEDSIGNATURES
 using ..Basics
 using ..PreModels
 using ..Constraints
+using ..Constraints: AbstractConstraintKind
 using ..Models
 using ..Basics: Basics, map_functions
-using ..Times: Times, TimeRegistry, FixedTime, FreeTime, AbstractTimePoint
+using ..Times: Times, TimeRegistry, FixedTime, FreeTime
 using ..Dynamics: FullDynamics, PartialDynamics, Stacked, Rows
-using ..Objective: MayerTerm, LagrangeTerm
-using ..Basics: reads_time
+using ..Objective: MayerTerm, LagrangeTerm, term_issues
 using ..Constraints:
     BoxBlock, NonlinearBlock, BoxDeclaration, NonlinearDeclaration, AbstractConstraintBlock
 
@@ -175,7 +175,7 @@ A new model with each callback `f` of `ocp` replaced by `w(f)`: `map_functions!`
 """
 function Basics.map_functions(w::W, ocp::AbstractModel) where {W}
     # for a model made of the forms of the package (decided by its type), without a pre-model
-    _has_known_forms(ocp) && return _map_functions(w, ocp)
+    _has_known_forms(ocp) && follows_edits(ocp.definition) && return _map_functions(w, ocp)
     return rebuild(pre -> map_functions!(w, pre), ocp)
 end
 
@@ -262,6 +262,11 @@ function with_bounds(ocp::AbstractModel, label::Symbol; lb=nothing, ub=nothing)
             ),
         )
     end
+    if !follows_edits(ocp.definition)
+        kw = (; lb, ub)
+        kept = filter(k -> kw[k] !== nothing, keys(kw))
+        return isempty(kept) ? ocp : update_constraint(ocp, label; NamedTuple{kept}(kw)...)
+    end
     new = copy(old)
     blocks = map(b -> _with_bounds(b, label, lb, ub, old, new, ocp, ctx), ocp.constraints)
     new[label] === old[label] && return ocp         # the bounds it has
@@ -271,12 +276,30 @@ function with_bounds(ocp::AbstractModel, label::Symbol; lb=nothing, ub=nothing)
     )
 end
 
+"""
+    has_plain_bounds(kind)
+
+Whether the bounds of the constraints of this kind can be changed alone (`with_bounds`), and
+whether they do not depend on the times (`with_times`): the declarations and the blocks are
+those of the package, with no check of their own. Not so for a kind of an extension, which
+may have some.
+"""
+has_plain_bounds(::AbstractConstraintKind) = false
+has_plain_bounds(::Constraints.StateBox) = true
+has_plain_bounds(::Constraints.ControlBox) = true
+has_plain_bounds(::Constraints.VariableBox) = true
+has_plain_bounds(::Constraints.PathConstraint) = true
+has_plain_bounds(::Constraints.BoundaryConstraint) = true
+
 # the block with the new bounds when it holds the label; the new declaration goes in `new`
 function _with_bounds(b::AbstractConstraintBlock, label, lb, ub, old, new, ocp, ctx)
     label in Iterators.flatten(Constraints.row_labels(b)) || return b
+    return _throw_no_plain_bounds(b, ctx)
+end
+@noinline function _throw_no_plain_bounds(b, ctx)
     return throw(
         NotImplemented(
-            "with_bounds has no method for the blocks $(nameof(typeof(b)))";
+            "with_bounds does not change the constraints of kind :$(String(Constraints.kind_symbol(Constraints.block_kind(b))::Symbol))";
             suggestion="use update_constraint",
             context=ctx,
         ),
@@ -302,6 +325,7 @@ end
 
 function _with_bounds(b::BoxBlock{K,T,R}, label, lb, ub, old, new, ocp, ctx) where {K,T,R}
     haskey(b.rows, label) || return b
+    has_plain_bounds(b.kind) || return _throw_no_plain_bounds(b, ctx)
     r = b.rows[label]
     d = old[label]
     l, u = _checked_bounds(T, d, lb, ub, length(r), ctx)
@@ -351,6 +375,7 @@ function _with_bounds(
     b::NonlinearBlock{K,F,T,R}, label, lb, ub, old, new, ocp, ctx
 ) where {K,F,T,R}
     haskey(b.rows, label) || return b
+    has_plain_bounds(b.kind) || return _throw_no_plain_bounds(b, ctx)
     r = b.rows[label]
     l, u = _checked_bounds(T, old[label], lb, ub, length(r), ctx)
     _has_bounds(T, old[label], l, u, ctx) && return b
@@ -366,10 +391,19 @@ function _with_bounds(
     return NonlinearBlock{K,F,T,R}(b.kind, b.f!, lo, hi, b.labels, b.rows)
 end
 
+"""
+    follows_edits(definition)
+
+Whether `without_constraint`, `without_end_times` and `without_items` have methods that
+leave out of the definition what an edit of the numbers or of the functions makes obsolete.
+Otherwise, as for the definition of an extension, the model is reopened and built again.
+"""
+follows_edits(::AbstractDefinition) = false
+follows_edits(::EmptyDefinition) = true
 "The definition without what it says of the constraint `label`, which has changed, of the same type."
-without_constraint(d::AbstractDefinition, label::Symbol) = d
+without_constraint(d::EmptyDefinition, label::Symbol) = d
 "The definition without what it says of the initial and final times, which have changed, of the same type."
-without_end_times(d::AbstractDefinition) = d
+without_end_times(d::EmptyDefinition) = d
 
 """
     with_times(ocp; t0, tf)
@@ -411,9 +445,14 @@ function with_times(ocp::AbstractModel; t0=nothing, tf=nothing)
     end
     (p0 == reg.initial && pf == reg.final) && return ocp
     times = TimeRegistry(p0, pf, reg.interior)
+    # a kind of constraint other than those of the package may depend on the times
+    if !follows_edits(ocp.definition) ||
+        !all(b -> has_plain_bounds(Constraints.block_kind(b)), values(ocp.constraints))
+        return rebuild(pre -> (pre.times = times), ocp)
+    end
     return _with_fields(ocp, (; times, definition=without_end_times(ocp.definition)))
 end
-_with_value(p::AbstractTimePoint, ::Nothing, nm, ctx) = p
+_with_value(p::FixedTime, ::Nothing, nm, ctx) = p
 _with_value(p::FreeTime, ::Nothing, nm, ctx) = p
 function _with_value(p::FreeTime, value, nm, ctx)
     return throw(
@@ -424,7 +463,14 @@ function _with_value(p::FreeTime, value, nm, ctx)
         ),
     )
 end
-function _with_value(p::FixedTime{T}, value::Real, nm, ctx) where {T}
+function _with_value(p::FixedTime{T}, value, nm, ctx) where {T}
+    value isa Real || throw(
+        IncorrectArgument(
+            "$nm must be a real number";
+            suggestion="give $nm as a real number",
+            context=ctx,
+        ),
+    )
     isfinite(value) || throw(
         IncorrectArgument(
             "$nm must be finite";
@@ -482,17 +528,20 @@ function _map_functions(
         _path_functions(obj.terms)...,
         _path_functions(values(blocks))...,
     )
-    reads = map(reads_time, path)
+    reads = map(Basics.typed_reads_time, path)
     # the rule of `time_dependence(pre)`: a function that reads the time decides, then the
-    # declaration, then the functions if they all say whether they read it; the time
-    # dependence of the model is declared when the new functions do not show it
+    # declaration, then the functions if they all say whether they read it. When it does not
+    # give the time dependence of the model, this one is declared.
     reading = any(r -> r === true, reads)
     declared = ocp.declared_time_dependence
-    if declared === nothing && !reading && !(TD === Autonomous && all(!isnothing, reads))
-        declared = TD
-    elseif reading && TD === Autonomous
-        declared = TD
+    found = if reading
+        NonAutonomous
+    elseif declared === nothing && all(!isnothing, reads)
+        Autonomous
+    else
+        declared
     end
+    found === TD || (declared = TD)
     def = isempty(changed) ? ocp.definition : without_items(ocp.definition, changed)
     # two calls, so that each has a type known to the compiler
     parts = (decl, dyn, obj, blocks, new, declared, def)
@@ -600,12 +649,14 @@ function _check_functions(ocp, dyn, decl, obj, blocks)
         variable=Models.variable_dimension(ocp),
     )
     issues = Issue[]
+    map(t -> (append!(issues, term_issues(t, ocp.state)); nothing), obj.terms)
+    reasons = String[]                       # once per statement: a cost can have two functions
     function check(f::F, rows) where {F}
-        reason = Basics.obsolete_reason(f, dims; rows)
-        reason === nothing && (reason = Basics.unfit_reason(f, ocp.state))
-        reason === nothing || push!(
-            issues, Issue(reason; suggestion="declare it again", context="statements")
-        )
+        reason = Basics.typed_misfit(f, dims, ocp.state, rows)
+        (reason === nothing || reason in reasons) && return nothing
+        push!(reasons, reason)
+        suggestion = "declare it again, with `replace`"
+        push!(issues, Issue(reason; suggestion, context="statements"))
         return nothing
     end
     map(f -> check(f, decl isa FullDynamics), _functions(dyn))
@@ -618,7 +669,7 @@ function _check_functions(ocp, dyn, decl, obj, blocks)
     return nothing
 end
 "The definition without the statements of the `items`, which have changed, of the same type."
-without_items(d::AbstractDefinition, items) = d
+without_items(d::EmptyDefinition, items) = d
 
 # Labels and kinds may be given as strings, as names and time points are.
 function remove_constraint!(pre::PreModel, label::AbstractString)

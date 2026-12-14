@@ -317,9 +317,11 @@ A model keeps the declarations it was built from, so that reopening it loses not
    model, and the compiler knows the type of the result. A bound or a time left out is
    kept. Neither changes the number of rows, the components or the function of a
    constraint, the interior times, or the initial state stored in a quantum model. A free
-   time is a component of the variable: giving it is a `PreconditionError`. The kinds of
-   constraints of an extension, and the point constraints of a quantum model, are changed
-   with `update_constraint` (a `NotImplemented` says so).
+   time is a component of the variable: giving it is a `PreconditionError`. The bounds of
+   the kinds of constraints of an extension, and of the point constraints of a quantum
+   model, are changed with `update_constraint` (a `NotImplemented` says so). A model with
+   the definition of another parser, or with one of these kinds for `with_times`, is
+   reopened and built again, with the same result.
 
    A transformation of all the callbacks is written with `map_functions(w, ocp)`
    (`map_functions!(w, pre)` on a pre-model), which replaces each callback `f` of the

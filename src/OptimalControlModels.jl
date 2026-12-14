@@ -306,6 +306,7 @@ const DOMAIN_INTERFACE = (
         "Display.shown_dynamics",
         "Display.state_lines",
         "Display.title",
+        "Editing.has_plain_bounds",
         "Models.collect_callbacks",
         "Models.compared_parts",
         "Models.dynamics_setter",

@@ -187,6 +187,7 @@ end
 
 # The records that an edit of the numbers of a model makes obsolete; the result is a
 # StatementDefinition, possibly without record, so that the type of the model is kept
+Editing.follows_edits(::StatementDefinition) = true
 function Editing.without_constraint(d::StatementDefinition, label::Symbol)
     return StatementDefinition(filter(r -> !_declares(r.item, label), d.records), d.times)
 end

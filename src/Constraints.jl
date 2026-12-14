@@ -501,7 +501,7 @@ function check_bounds(lb, ub, context)
     bad = findall(l .> u)
     isempty(bad) || throw(
         IncorrectArgument(
-            "lb > ub at rows $bad";
+            "lb > ub at rows [$(join(bad, ", "))]";
             suggestion="give lb ≤ ub componentwise",
             context=context,
         ),

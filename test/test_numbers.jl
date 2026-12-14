@@ -229,6 +229,7 @@ const C = model_c(2.0, 1.0)
                 "IncorrectArgument: t0 = 0.0 must be smaller than tf = -1.0",
             ),
             (() -> with_times(C; tf=Inf), "IncorrectArgument: tf must be finite"),
+            (() -> with_times(C; tf="3"), "IncorrectArgument: tf must be a real number"),
             (
                 () -> with_times(A; tf=1.0),
                 "PreconditionError: tf is free: it is the component 1 of the variable",
@@ -380,6 +381,36 @@ const Q = two_spins(1.0, 2.0, 3.0)
     @test OptimalControlModels.map_functions(w, Q) == Q           # through rebuild, as today
 end
 
+# a definition made outside the package
+struct TextDefinition <: OCM.AbstractDefinition
+    text::String
+end
+function OCM.PreModels.current_definition(d::TextDefinition, pre::PreModel)
+    if constraint(pre, :u_box).ub == [1.5] && last(time_points(pre)[1:2]) isa OCM.FreeTime
+        d
+    else
+        OCM.EmptyDefinition()
+    end
+end
+Base.copy(d::TextDefinition) = d
+
+@testset "the definition of another parser" begin
+    T = rebuild(pre -> OCM.definition!(pre, TextDefinition("A"); replace=true), A)
+    @test OCM.definition(T) == TextDefinition("A")
+    @test OCM.definition(with_bounds(T, :tf_box; ub=5.0)) == TextDefinition("A")
+    for (new, ref) in (
+        (with_bounds(T, :u_box; ub=1.0), update_constraint(T, :u_box; ub=1.0)),
+        (OCM.map_functions(identity, T), old_way(identity, T)),
+        (
+            with_times(T; t0=-1.0),
+            rebuild(pre -> time!(pre; t0=-1.0, indf=1, replace=true), T),
+        ),
+    )
+        @test new == ref && OCM.definition(new) == OCM.definition(ref)
+    end
+    @test with_bounds(T, :u_box) === T
+end
+
 # the time dependence after `map_functions` is the one given by `rebuild`
 @testset "functions: time dependence" begin
     still = @def begin
@@ -403,12 +434,67 @@ end
             @test new == ref && typeof(new) === typeof(ref)
             @test new.declared_time_dependence === ref.declared_time_dependence
             @test time_dependence(new) === time_dependence(ref)
+            @test build(PreModel(new)) == new
+            for g in (dynamics(still), dynamics(moving), by_hand)      # twice
+                w2(h) = h === dynamics(new) ? g : h
+                new2, ref2 = OCM.map_functions(w2, new), old_way(w2, ref)
+                @test new2 == ref2 && build(PreModel(new2)) == new2
+                @test new2.declared_time_dependence === ref2.declared_time_dependence
+            end
         end
     end
     @test is_nonautonomous(
         OCM.map_functions(g -> g === dynamics(still) ? dynamics(moving) : g, still)
     )
     @test @inferred(OCM.map_functions(identity, A)) isa Model
+    @test @inferred(OCM.map_functions(identity, still)) == still
+    @test @inferred(OCM.map_functions(identity, moving)) == moving
+    # a function written for other dimensions is refused as `build` does
+    plane = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        ẋ(t) == x(t)
+        x₂(1) → min
+    end
+    # a cost that does not fit the state
+    wrong(h) = h === mayer(still) ? Expectation([1 0 0; 0 1 0; 0 0 1]) : h
+    @test reason(() -> OCM.map_functions(wrong, still)) ==
+        reason(() -> old_way(wrong, still)) !=
+        "no error"
+    for (f, g) in ((dynamics, dynamics), (mayer, mayer))
+        w(h) = h === f(still) ? g(plane) : h
+        @test reason(() -> OCM.map_functions(w, still)) ==
+            reason(() -> old_way(w, still)) !=
+            "no error"
+    end
+end
+
+@testset "the kinds that keep to update_constraint" begin
+    qu = add_constraint(
+        Q, :point; f=(c, q, v) -> (c[1]=real(q[1]); nothing), lb=0, ub=1, label=:end_point
+    )
+    @test startswith(reason(() -> with_bounds(qu, :end_point; ub=0.5)), "NotImplemented: ")
+    @test with_bounds(qu, :box; ub=0.5) == update_constraint(qu, :box; ub=0.5)
+    # the other kinds of the quantum models
+    qu = rebuild(Q) do pre
+        constraint!(
+            pre, :input; f=(c, t, u, v) -> (c[1]=u[1] + u[2]; nothing), ub=1, label=:sum
+        )
+    end
+    @test with_bounds(qu, :sum; ub=0.5) == update_constraint(qu, :sum; ub=0.5)
+    @test @inferred(with_times(qu; tf=4.0)) isa typeof(qu)
+    # a constraint at an interior time, which must not be the initial one
+    qu = rebuild(Q) do pre
+        time_point!(pre, :t1; t=1.0)
+        constraint!(
+            pre, :point; time="t1", f=(c, q, v) -> (c[1]=real(q[1]); nothing), ub=1, label=:mid
+        )
+    end
+    @test with_times(qu; t0=0.5) ==
+        rebuild(pre -> time!(pre; t0=0.5, tf=3.0, replace=true), qu)
+    @test reason(() -> with_times(qu; t0=1.0)) ==
+        reason(() -> rebuild(pre -> time!(pre; t0=1.0, tf=3.0, replace=true), qu)) !=
+        "no error"
 end
 
 end # module

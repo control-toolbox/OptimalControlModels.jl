@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔄 Refactoring
 
+- **Domain interface**: a new hook, `Editing.has_plain_bounds(kind)`, by which a domain says that `with_bounds` and `with_times` may edit a model that has constraints of one of its kinds. Its default is `false`; a domain has nothing to change.
 - **The number of rows is the last type parameter of `BoxBlock` and `NonlinearBlock`** (developer API). Signatures and tests with the former parameters, as `BoxBlock{K,T}`, and the constructors without parameters are unchanged; only a constructor call that writes all the parameters has to add it.
 
 ## [0.3.0] - 2026-12-14
