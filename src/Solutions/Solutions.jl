@@ -56,6 +56,8 @@ using ..Constraints:
     declaration_kind
 using ..Constraints: AbstractShape
 using ..Times: Times, find_point, time_value
+using ..Dynamics: Stacked
+using ..Editing: has_plain_bounds
 using ..Arguments: is_complex
 using ..Models: Models, AbstractModel
 
@@ -909,6 +911,13 @@ function _is_read_here(b::NonlinearBlock)
     shape = argument_shape(b.kind)
     return shape !== nothing && has_plain_arguments(shape)
 end
+# The same for one label: a nonlinear kind of an extension can make its block, or the function
+# of a declaration (`constraint_function`), in its own way.
+function _is_read_by_label(ocp)
+    return _is_read_here(ocp) && all(_has_pieces, values(ocp.constraints))
+end
+_has_pieces(b::AbstractConstraintBlock) = true
+_has_pieces(b::NonlinearBlock) = b.f! isa Stacked && has_plain_bounds(b.kind)
 
 """
     has_plain_arguments(shape)
@@ -1038,7 +1047,7 @@ end
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)
     ocp = model(sol)
-    _is_read_here(ocp) || return _declared_violation(sol, label, grid)
+    _is_read_by_label(ocp) || return _declared_violation(sol, label, grid)
     return Models._with_block(ocp, label, "constraint") do b, r
         return _rows_violation(sol, b, label, r, grid)
     end

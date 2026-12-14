@@ -1144,3 +1144,40 @@ end
     @test_throws InconsistentSolution S._by_kind((; path=1), nothing)
     @test S._given_text(3) == "Int64" && S._given_text((; path=1)) == "(:path,)"
 end
+
+# a nonlinear kind with a block, and a function of a declaration, of its own
+struct ScaledKind <: OCM.Constraints.AbstractNonlinearKind end
+OCM.Constraints.constraint_kind(::Val{:scaled}) = ScaledKind()
+OCM.Constraints.kind_symbol(::ScaledKind) = :scaled
+OCM.Constraints.signature(::ScaledKind) = OCM.Constraints.PathShape()
+function OCM.Models.constraint_function(
+    ::ScaledKind, d::OCM.AbstractConstraintDeclaration, ocp::OCM.AbstractModel
+)
+    return (t, x, u, v) -> 10 * x[1]
+end
+function OCM.Constraints.assemble(
+    k::ScaledKind, decls::AbstractVector{<:Pair}, pre::PreModel
+)
+    b = invoke(
+        OCM.Constraints.assemble,
+        Tuple{OCM.Constraints.AbstractNonlinearKind,AbstractVector{<:Pair},PreModel},
+        k,
+        decls,
+        pre,
+    )
+    f! = (c, t, x, u, v) -> (c[1]=10 * x[1]; nothing)         # not a `Stacked`
+    return OCM.Constraints.NonlinearBlock(k, f!, b.lb, b.ub, b.labels, b.rows)
+end
+
+@testset "the violation of a kind with a block of its own" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf)
+    constraint!(pre, :scaled; f=(c, t, x, u, v) -> (c[1]=x; nothing), ub=0, label=:ten)
+    time_dependence!(pre; autonomous=true)
+    s = Solution(build(pre); state=t -> 1.0 + t, objective=2.0, successful=true)
+    @test computed_violation(s, :ten; grid=[0.0, 1.0]) == 20.0
+    @test computed_violation(s; grid=[0.0, 1.0]) == 20.0
+end

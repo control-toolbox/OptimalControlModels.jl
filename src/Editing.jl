@@ -309,7 +309,8 @@ has_plain_fields(ocp::AbstractModel) = ocp isa Model
 Whether the bounds of the constraints of this kind can be changed alone (`with_bounds`), and
 whether they do not depend on the times (`with_times`, see `time_issues`): the declarations and
 the blocks are those of the package, with no check of their own. Not so for a kind of an
-extension, which may have some.
+extension, which may have some. The violation of one of these constraints is then computed
+from its rows in the block (`computed_violation`).
 """
 has_plain_bounds(::AbstractConstraintKind) = false
 function has_plain_bounds(
