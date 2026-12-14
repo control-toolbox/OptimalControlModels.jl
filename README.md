@@ -12,6 +12,7 @@ The OptimalControlModels.jl package (OCM) is part of the [control-toolbox ecosys
 | **Release / Version** | [![Release](https://img.shields.io/github/v/release/control-toolbox/OptimalControlModels.jl.svg?include_prereleases)](https://github.com/control-toolbox/OptimalControlModels.jl/releases) |
 | **License** | [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/control-toolbox/OptimalControlModels.jl/blob/main/LICENSE) |
 | **Code Style / Quality** | [![Code Style: Blue](https://img.shields.io/badge/code%20style-blue-4495d1.svg)](https://github.com/JuliaDiff/BlueStyle) [![Aqua.jl](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) |
+| **Downloads** | [![Monthly](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads/OptimalControlModels&query=total_requests&suffix=%2Fmonth&label=Monthly%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) [![Total](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads/OptimalControlModels&query=total_requests&label=Total%20Downloads)](https://juliapkgstats.com/pkg/OptimalControlModels) |
 
 ## About control-toolbox
 
