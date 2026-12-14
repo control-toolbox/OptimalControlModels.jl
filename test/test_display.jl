@@ -101,3 +101,14 @@ end
         isfile(file) && @test text == read(file, String)
     end
 end
+
+@testset "trajectories on one line" begin
+    T = OptimalControlModels.Trajectories
+    X = T.SampledTrajectory([0.0, 1.0, 2.0], [1.0 2.0 3.0; 4.0 5.0 6.0])
+    @test repr(X) == "SampledTrajectory(2 values, 3 nodes on [0.0, 2.0])"
+    @test repr(T.SelectedTrajectory(X, 1)) ==
+        "SelectedTrajectory(number, 3 nodes on [0.0, 2.0])"
+    @test repr(T.ConstantTrajectory(1.0)) == "ConstantTrajectory(number)"
+    @test repr(T.FunctionTrajectory(t -> [t, t], 2)) == "FunctionTrajectory(2 values)"
+    @test repr(T.ConstantTrajectory(zeros(2, 3))) == "ConstantTrajectory(2 × 3 values)"
+end

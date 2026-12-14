@@ -423,6 +423,13 @@ end
     @test computed_violation(S, :speed) == 1.0           # x₂ = 3 > 2 at 0.5
     @test computed_violation(S, :start) == 0.0
     @test computed_violation(S; grid=g) == 1.0
+    # that of all the constraints, block by block, is the largest one of the labels
+    for s in (sol, S, ck(; variable=-3.0), ck(; state=t -> [2t, 9t], control=t -> -7.0 + t))
+        ls = OCM.Models.constraint_labels(model(s))
+        @test OCM.Solutions._violation_of_blocks(s, g) isa Float64
+        @test computed_violation(s; grid=g) ==
+            maximum(l -> computed_violation(s, l; grid=g), ls)
+    end
     @test_throws PreconditionError computed_violation(S, :nolabel)
 end
 

@@ -99,7 +99,11 @@ end
     @test computed_violation(sol, :gate) < 1e-12
     @test computed_violation(sol, :bound; grid=G) == 1.0
     @test computed_violation(sol, :positive) == 0.5
-    @test computed_violation(sol; grid=G) == 1.0
+    @test computed_violation(sol; grid=G) == 1.0     # label by label: a kind :point
+    # the function of a constraint of kind :point has a known type for a constant label
+    b = constraint_block(model(sol), :point)
+    gate_function(b) = block_function(b, :gate)
+    @test @inferred(gate_function(b)) === block_function(b, "gate")
     @test_throws PreconditionError computed_violation(sol, :bound)      # no grid
     @test computed_violation(gate_solution(; state=t -> Uq(0)), :gate) ≈ 1
     # at an interior time point, with a free final time

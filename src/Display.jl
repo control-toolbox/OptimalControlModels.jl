@@ -249,7 +249,8 @@ function bounds_text(lb, ub, formula)
     return lo * expr * hi
 end
 
-@noinline count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
+# not specialised on the value of `what`: `juliac --trim=safe` refuses such a call
+Base.@constprop :none @noinline count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
 
 rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
 
