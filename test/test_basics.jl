@@ -129,3 +129,32 @@ end
         @test getfield(OCM, s) === getfield(T, s)
     end
 end
+
+# the same text when the type of the exception is not known to the compiler
+@testset "the text of an error, static" begin
+    text, full = Basics.static_error_text, Basics.error_text
+    for e in (
+        IncorrectArgument("a"; got="1", expected="2", suggestion="s", context="c"),
+        PreconditionError("b"; reason="why", suggestion="s", context="c"),
+        NotImplemented("n"; required_method="f(x)", suggestion="s", context="c"),
+        Basics.parsing_error([Issue("a"), Issue("b")]),
+        InconsistentModel([Issue("a")]),
+        InconsistentSolution([Issue("a")]),
+        ErrorException("x"),
+        ArgumentError("bad"),
+    )
+        @test text(e) == full(e)
+        @test (@inferred text(e)) isa String
+    end
+    caught(f) =
+        try
+            f()
+        catch e
+            e
+        end
+    @test startswith(text(caught(() -> sqrt(-1.0))), "DomainError: sqrt was called with")
+    @test text(caught(() -> [1, 2][3])) == "BoundsError"
+    @test text(caught(() -> sin("a"))) == "MethodError"
+    @test text(DimensionMismatch(LazyString("n = ", 2, ", ", :x, ", ", 0.5, ", ", [1]))) ==
+        "DimensionMismatch: n = 2, x, 0.5, …"
+end

@@ -180,6 +180,55 @@ function ConstantTrajectory(value; domain::Tuple{Real,Real}=(-Inf, Inf))
 end
 
 """
+    ConstantTrajectory{size}(value; domain)
+
+The same trajectory, with the size of its value given in the type, `()` for a number or
+`(n,)` for a vector of length `n`, so that the compiler knows it. An error when `value` has
+another size.
+"""
+function ConstantTrajectory{N}(
+    value::Union{Number,AbstractArray{<:Number}}; domain::Tuple{Real,Real}=(-Inf, Inf)
+) where {N}
+    _check_size(Val(N), "ConstantTrajectory")
+    a, b = _check_domain(domain, "ConstantTrajectory")
+    _same_size(Val(N), size(value), "ConstantTrajectory")
+    v = value isa Number ? value : collect(value)
+    return ConstantTrajectory{N,typeof(v),typeof(a)}(v, (a, b))
+end
+
+# a size given as a type parameter: a tuple of positive integers
+function _check_size(::Val{N}, context) where {N}
+    N isa Tuple{Vararg{Int}} && all(≥(1), N) || _throw_not_a_size(context)
+    return nothing
+end
+# (not inlined: `juliac --trim=safe` refuses a `string` of constant strings only)
+@noinline function _throw_not_a_size(context)
+    return throw(
+        IncorrectArgument(
+            "the type parameter is not the size of a value";
+            expected="a tuple of positive integers",
+            suggestion="write () for numbers, (n,) for vectors of length n: " *
+                       "$context{(2,)}(…)",
+            context=context,
+        ),
+    )
+end
+function _same_size(::Val{N}, given, context) where {N}
+    given == N || _throw_other_size(N, given, context)
+    return nothing
+end
+@noinline function _throw_other_size(N, given, context)
+    return throw(
+        IncorrectArgument(
+            "the values do not have the size given in the type";
+            got="($(join(given, ", ")))",
+            expected="($(join(N, ", ")))",
+            context=context,
+        ),
+    )
+end
+
+"""
 $(TYPEDEF)
 
 A trajectory given by its values at the nodes of a grid, interpolated between them.
@@ -218,6 +267,35 @@ function SampledTrajectory(
     domain::Union{Nothing,Tuple{Real,Real}}=nothing,
     size::Union{Nothing,Tuple{Vararg{Integer}}}=nothing,
 )
+    sz, g, vals, dom = _sampled_parts(grid, values, interpolation, domain, size)
+    return _sampled(Val(sz), g, vals, interpolation, dom)
+end
+
+"""
+    SampledTrajectory{size}(grid, values; interpolation, domain)
+
+The same trajectory, with the size of its values given in the type, `()` for numbers or
+`(n,)` for vectors of length `n`, so that the compiler knows it: the type of the result does
+not depend on the data. An error when `values` has another size.
+"""
+function SampledTrajectory{N}(
+    grid::AbstractVector{<:Real},
+    values::AbstractArray{<:Number};
+    interpolation::AbstractInterpolation=Linear(),
+    domain::Union{Nothing,Tuple{Real,Real}}=nothing,
+) where {N}
+    _check_size(Val(N), "SampledTrajectory")
+    _, g, vals, dom = _sampled_parts(grid, values, interpolation, domain, N)
+    return _sampled(Val(N), g, vals, interpolation, dom)
+end
+
+# the parts are checked, and N is the size of a value
+function _sampled(::Val{N}, g::Vector{T}, vals, interpolation::I, dom) where {N,T,I}
+    return SampledTrajectory{N,I,T,typeof(vals)}(g, vals, interpolation, dom)
+end
+
+# the size of a value, the grid, the values and the domain of a sampled trajectory, checked
+function _sampled_parts(grid, values, interpolation, domain, size)
     ctx = "SampledTrajectory"
     interpolation isa Union{Linear,PiecewiseConstant} || throw(
         IncorrectArgument(
@@ -306,8 +384,7 @@ function SampledTrajectory(
             ),
         )
     end
-    I = typeof(interpolation)
-    return SampledTrajectory{sz,I,T,typeof(vals)}(g, vals, interpolation, (a, b))
+    return sz, g, vals, (a, b)
 end
 
 """
@@ -332,6 +409,26 @@ $(TYPEDSIGNATURES)
 The components `rows` of the trajectory `X`, whose values are vectors.
 """
 function SelectedTrajectory(X::AbstractTrajectory, rows::AbstractVector{<:Integer})
+    r = _selected_rows(X, rows)
+    return SelectedTrajectory{vector_size(length(r)),typeof(X)}(X, r)
+end
+
+"""
+    SelectedTrajectory{size}(X, rows)
+
+The same trajectory, with the size of its values given in the type, `()` for one row or
+`(n,)` for `n` rows, so that the compiler knows it. An error for another number of rows.
+"""
+function SelectedTrajectory{N}(
+    X::AbstractTrajectory, rows::AbstractVector{<:Integer}
+) where {N}
+    _check_size(Val(N), "SelectedTrajectory")
+    r = _selected_rows(X, rows)
+    _same_size(Val(N), vector_size(length(r)), "SelectedTrajectory")
+    return SelectedTrajectory{N,typeof(X)}(X, r)
+end
+
+function _selected_rows(X, rows)
     r = collect(Int, rows)
     sz = value_size(X)
     (length(sz) == 1 && !isempty(r) && all(i -> 1 ≤ i ≤ sz[1], r)) || throw(
@@ -342,7 +439,7 @@ function SelectedTrajectory(X::AbstractTrajectory, rows::AbstractVector{<:Intege
             context="SelectedTrajectory",
         ),
     )
-    return SelectedTrajectory{vector_size(length(r)),typeof(X)}(X, r)
+    return r
 end
 
 """
@@ -427,13 +524,12 @@ with_domain(X::AbstractTrajectory, d) = _missing_method(X, "with_domain(X, d)")
 function with_domain(X::ComplexTrajectory, d::Tuple{Real,Real})
     return ComplexTrajectory(with_domain(X.parent, d))
 end
-function with_domain(X::SelectedTrajectory, d::Tuple{Real,Real})
-    return SelectedTrajectory(with_domain(X.parent, d), X.rows)
+function with_domain(X::SelectedTrajectory{N}, d::Tuple{Real,Real}) where {N}
+    P = with_domain(X.parent, d)
+    return SelectedTrajectory{N,typeof(P)}(P, X.rows)
 end
-function with_domain(X::SampledTrajectory, d::Tuple{Real,Real})
-    return SampledTrajectory(
-        X.grid, X.values; interpolation=X.interpolation, domain=d, size=value_size(X)
-    )
+function with_domain(X::SampledTrajectory{N}, d::Tuple{Real,Real}) where {N}
+    return SampledTrajectory{N}(X.grid, X.values; interpolation=X.interpolation, domain=d)
 end
 
 """

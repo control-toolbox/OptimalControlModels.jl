@@ -1073,3 +1073,34 @@ end
     )
     @test has(fails(s; grid=range(0, 1e-6; length=5)), "condition on the variable fails")
 end
+
+@testset "the type of a solution is known to the compiler" begin
+    ocp = build(OCM.TestKit.problem(:double_integrator_energy).pre)
+    g = [0.0, 0.5, 1.0]
+    make(ocp, g, X, U) = Solution(
+        ocp;
+        state=(g, X),
+        control=(g, U),
+        costate=(g, X),
+        objective=1.0,
+        successful=true,
+    )
+    @test (@inferred make(ocp, g, zeros(2, 3), zeros(3))) isa Solution
+    with_functions(ocp) =
+        Solution(ocp; state=t -> [t, 1.0], control=t -> 0.0, objective=1.0, successful=true)
+    @test (@inferred with_functions(ocp)) isa Solution
+    # the multipliers too
+    pre = PreModel(ocp)
+    constraint!(pre, :path; f=(r, t, x, u, v) -> (r[1]=x[1]; nothing), lb=0, label=:p)
+    ocp = build(pre)
+    with_multipliers(ocp, g, X, U) = Solution(
+        ocp;
+        state=(g, X),
+        control=(g, U),
+        multipliers=(path=(lower=(g, U),),),
+        objective=1.0,
+        successful=true,
+    )
+    sol = @inferred with_multipliers(ocp, g, zeros(2, 3), [0.0, 1.0, 0.0])
+    @test multipliers(sol, :path).lower(0.5) == 1.0
+end

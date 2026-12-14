@@ -736,7 +736,7 @@ distinct; `labels[i]` are the labels that declare row `i` (aliases after merging
 
 $(TYPEDFIELDS)
 """
-struct BoxBlock{K<:AbstractBoxKind,T<:Real} <: AbstractConstraintBlock
+struct BoxBlock{K<:AbstractBoxKind,T<:Real,R} <: AbstractConstraintBlock
     "kind"
     kind::K
     "components bounded, sorted"
@@ -760,7 +760,7 @@ label.
 
 $(TYPEDFIELDS)
 """
-struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintBlock
+struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real,R} <: AbstractConstraintBlock
     "kind"
     kind::K
     "stacked in-place function"
@@ -773,6 +773,19 @@ struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real} <: AbstractConstraintB
     labels::Vector{Vector{Symbol}}
     "rows of each label"
     rows::Dict{Symbol,Vector{Int}}
+end
+
+# The number of rows `R` is in the type of a block, so that the size of its multipliers is
+# known to the compiler. It is that of the bounds; a caller that knows it gives it as `Val(R)`.
+function BoxBlock(
+    kind::K, indices, lb::Vector{T}, ub, labels, rows, ::Val{R}=Val(length(lb))
+) where {K<:AbstractBoxKind,T<:Real,R}
+    return BoxBlock{K,T,R}(kind, indices, lb, ub, labels, rows)
+end
+function NonlinearBlock(
+    kind::K, f!::F, lb::Vector{T}, ub, labels, rows, ::Val{R}=Val(length(lb))
+) where {K<:AbstractNonlinearKind,F,T<:Real,R}
+    return NonlinearBlock{K,F,T,R}(kind, f!, lb, ub, labels, rows)
 end
 
 # Reading a block: the fields are internal. The defaults read the fields `lb`, `ub`,
@@ -842,6 +855,8 @@ block_function(b::NonlinearBlock) = b.f!
 Number of rows of a block: the length of `lower_bounds(block)`.
 """
 Basics.dimension(b::AbstractConstraintBlock) = length(lower_bounds(b))
+Basics.dimension(::BoxBlock{K,T,R}) where {K,T,R} = R
+Basics.dimension(::NonlinearBlock{K,F,T,R}) where {K,F,T,R} = R
 
 """
     block_kind(block)
@@ -860,7 +875,13 @@ model without this kind.
 empty_block(kind::AbstractConstraintKind) = _missing_method(:empty_block, kind)
 function empty_block(kind::AbstractBoxKind)
     return BoxBlock(
-        kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
+        kind,
+        Int[],
+        Float64[],
+        Float64[],
+        Vector{Symbol}[],
+        Dict{Symbol,Vector{Int}}(),
+        Val(0),
     )
 end
 function empty_block(kind::AbstractNonlinearKind)
@@ -871,6 +892,7 @@ function empty_block(kind::AbstractNonlinearKind)
         Float64[],
         Vector{Symbol}[],
         Dict{Symbol,Vector{Int}}(),
+        Val(0),
     )
 end
 
