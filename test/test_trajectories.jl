@@ -337,3 +337,44 @@ Base.one(::Dual) = one(Dual)
     Z = with_domain(SampledTrajectory(Float32[0, 1], Float32[0, 1]), (0.0, 1.0))
     @test domain(Z) === (0.0f0, 1.0f0)
 end
+
+@testset "the size of the values in the type" begin
+    g, M = [0.0, 1.0, 2.0], [1.0 2.0 3.0; 4.0 5.0 6.0]
+    X = @inferred SampledTrajectory{(2,)}(g, M)
+    @test typeof(X) === typeof(SampledTrajectory(g, M)) && X(0.5) == [1.5, 4.5]
+    z = @inferred SampledTrajectory{()}(g, M[1, :]; domain=(0.0, 3.0))
+    @test z(0.5) == 1.5 && OCM.domain(z) == (0.0, 3.0)
+    @test (@inferred SampledTrajectory{(1,)}(g, M[1:1, :]))(0.0) == [1.0]
+    c = @inferred ConstantTrajectory{(2,)}([1, 2]; domain=(0, 1))
+    @test c(0.5) == [1, 2] &&
+        typeof(c) === typeof(ConstantTrajectory([1, 2]; domain=(0, 1)))
+    @test (@inferred ConstantTrajectory{()}(3.0))(0) === 3.0
+    S = @inferred OCM.SelectedTrajectory{(2,)}(X, [2, 1])
+    @test S(0.0) == [4.0, 1.0]
+    @test (@inferred OCM.SelectedTrajectory{()}(X, [2]))(0.0) === 4.0
+    @test typeof(@inferred OCM.Trajectories.with_domain(S, (0.0, 2.0))) === typeof(S)
+    for f in (
+        () -> SampledTrajectory{(3,)}(g, M),
+        () -> SampledTrajectory{()}(g, M),
+        () -> SampledTrajectory{2}(g, M),
+        () -> ConstantTrajectory{(3,)}([1, 2]),
+        () -> ConstantTrajectory{()}([1, 2]),
+        () -> ConstantTrajectory{(0,)}(Float64[]),
+        () -> OCM.SelectedTrajectory{(1,)}(X, [1]),
+        () -> OCM.SelectedTrajectory{(2,)}(X, [1]),
+    )
+        @test_throws IncorrectArgument f()
+    end
+    e = try
+        ConstantTrajectory{()}([1, 2])
+    catch err
+        err
+    end
+    @test (e.got, e.expected) == ("(2,)", "()")
+    e = try
+        ConstantTrajectory{(2, 3)}(zeros(3, 2))
+    catch err
+        err
+    end
+    @test (e.got, e.expected) == ("(3, 2)", "(2, 3)")
+end

@@ -129,3 +129,53 @@ end
         @test getfield(OCM, s) === getfield(T, s)
     end
 end
+
+# the same text when the type of the exception is not known to the compiler
+# an exception of another package of the organisation
+struct OddError <: CTException
+    msg::String
+    suggestion::Union{Nothing,String}
+    context::Union{Nothing,String}
+end
+
+@testset "the text of an error, static" begin
+    @test Basics.error_text(OddError("a", "s", nothing)) == "OddError: a; suggestion: s"
+    text, full = Basics.static_error_text, Basics.error_text
+    for e in (
+        IncorrectArgument("a"; got="1", expected="2", suggestion="s", context="c"),
+        PreconditionError("b"; reason="why", suggestion="s", context="c"),
+        NotImplemented("n"; required_method="f(x)", suggestion="s", context="c"),
+        Basics.parsing_error([Issue("a"), Issue("b")]),
+        InconsistentModel([Issue("a")]),
+        InconsistentSolution([Issue("a")]),
+        ErrorException("x"),
+        ArgumentError("bad"),
+    )
+        @test text(e) == full(e)
+        @test (@inferred text(e)) isa String
+    end
+    caught(f) =
+        try
+            f()
+        catch e
+            e
+        end
+    @test startswith(text(caught(() -> sqrt(-1.0))), "DomainError: sqrt was called with")
+    # what is wrong is said for the usual errors
+    @test text(caught(() -> [1, 2][3])) == "BoundsError: no element at index (3,)"
+    @test text(BoundsError()) == "BoundsError"
+    @test text(caught(() -> sin("a"))) ==
+        "MethodError: no method matching sin for these arguments"
+    @test text(caught(() -> eval(:not_there))) == "UndefVarError: `not_there` not defined"
+    @test text(caught(() -> Dict(:a => 1)[:b])) == "KeyError: key b not found"
+    @test text(caught(() -> Int(0.5))) == "InexactError: in Int64"
+    @test text(DivideError()) == "DivideError"
+    @test text(ErrorException(SubString("a bad one", 3, 5))) == "bad"
+    @test text(ErrorException("")) == "ErrorException"
+    # the sizes of a product
+    m = text(caught(() -> ones(2, 3) * ones(2)))
+    @test startswith(m, "DimensionMismatch: ") && occursin("3", m) && !occursin("…", m)
+    @test text(
+        DimensionMismatch(LazyString("n = ", 2, ", ", :x, ", ", 0.5, ", ", (1, 2), [1]))
+    ) == "DimensionMismatch: n = 2, x, 0.5, (1, 2)…"
+end
