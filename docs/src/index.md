@@ -39,6 +39,9 @@ features:
   - title: Solutions
     details: What a solver returns is checked against the model and read with getters, the costate and the multipliers included.
     link: /solutions
+  - title: Ready for juliac
+    details: Most of the package can be used in a small executable, compiled ahead of time with juliac --trim=safe, to read and evaluate models and solutions.
+    link: /compiled
   - title: Extensible
     details: New arguments, constraint kinds, cost terms and dynamics forms are new types and methods.
     link: /developer
@@ -57,4 +60,5 @@ Pkg.add("OptimalControlModels")
 Start with [Getting started](getting-started.md), then the [tutorial](tutorial.md); the
 [specification](spec.md) describes every convention and rule of the functional API, and
 [Abstract syntax](abstract.md) those of `@def` and `@update`. For quantum control, see the
-[tutorial on quantum models](quantum-tutorial.md) and their [specification](quantum.md).
+[tutorial on quantum models](quantum-tutorial.md) and their [specification](quantum.md). To make
+an executable with `juliac`, see [Compiled programs](compiled.md).

@@ -1,18 +1,30 @@
 # Compiled programs
 
-Julia 1.12 and later can compile a program ahead of time, with only the code that it needs:
+**Most of OptimalControlModels can be used in a program compiled ahead of time** with
 `juliac --trim=safe`, from the package [JuliaC](https://github.com/JuliaLang/JuliaC.jl). The
-compiler then has to know the type of every object, and refuses a program where it does not.
+result is a small executable with only the code that it needs, which starts at once. It needs
+Julia 1.12 or later; the current release of Julia is the one that is checked.
 
-What is *read* from a model, a solution or a trajectory can be used in such a program. The
-current release of Julia is the one that is checked: the file
-[`test/trim/consumer.jl`](https://github.com/control-toolbox/OptimalControlModels.jl/blob/main/test/trim/consumer.jl)
-is compiled by the continuous integration, and is an example of all that follows.
+| Ready | Not ready, see [What is dynamic](@ref) |
+|:------|:---------------------------------------|
+| to read a model, and to call its dynamics, costs and constraints | to define a problem while the program runs (it is defined when the program is compiled) |
+| to change its bounds and its times | to ask for the function, the multiplier or the violation of one constraint by its label |
+| to create a solution, to check it and to read it | the display of a model on several lines |
+| to catch an error and to print its text | |
+| the same for a quantum model | to change the times of a quantum model with a constraint at a time point |
 
-## The model is a constant
+The compiler has to know the type of every object, and refuses a program where it does not:
+this is the reason of the second column, where a static way to do the same thing is given.
 
-Describe the problem at the top level of the program, in a constant. It is then built when the
-program is compiled, and `@def`, `@update`, `rebuild` and the setters can all be used:
+## An example
+
+Install the command `juliac` once, and add its folder, `~/.julia/bin`, to the `PATH`:
+
+```julia-repl
+pkg> app add JuliaC
+```
+
+In a project that has OptimalControlModels in its `Project.toml`, write the file `program.jl`:
 
 ```julia
 using OptimalControlModels
@@ -29,21 +41,60 @@ const OCP = @def begin
 end
 
 function @main(args::Vector{String})::Cint
+    # the bound on the control is read on the command line
     umax = parse(Float64, args[1])
     ocp = with_bounds(OCP, :u_box; lb=-umax, ub=umax)
+
+    # a value of the dynamics
     dx = zeros(2)
     dynamics(ocp)(dx, 0.0, [0.0, 0.5], umax, nothing)
-    println(Core.stdout, dx[2])
+    println(Core.stdout, "dynamics: ", dx[1], " ", dx[2])
+
+    # a solution, checked against the problem, then read
+    grid = [0.0, 0.5, 1.0]
+    sol = Solution(ocp;
+        state=(grid, [0.0 0.5 1.0; 0.0 1.5 0.0]),
+        control=(grid, [6.0, 0.0, -6.0]),
+        objective=12.0,
+        successful=true,
+    )
+    println(Core.stdout, "state at 0.25: ", state(sol)(0.25)[1])
+    println(Core.stdout, "violation: ", computed_violation(sol))
     return 0
 end
 ```
 
+Compile it, then run it:
+
 ```bash
 juliac --project . --output-exe double_integrator --trim=safe --experimental program.jl
+./double_integrator 8.0
 ```
 
-The project given, here the current folder, has OptimalControlModels in its `Project.toml`.
-Print on `Core.stdout`, whose type is known to the compiler, and not on `stdout`.
+```text
+dynamics: 0.5 8.0
+state at 0.25: 0.25
+violation: 0.0
+```
+
+The compilation takes about a minute, and gives a file of about 6 MB that runs in a few
+hundredths of a second, against about two seconds for `julia program.jl 8.0`. Three things
+make this program static:
+
+1. **The problem is a constant, at the top level.** It is built when the program is compiled,
+   and `@def`, `@update`, `rebuild` and the setters can all be used there.
+2. **What changes when the program runs goes through a function made for it**, here
+   `with_bounds`, which keeps the type of the model.
+3. **The program prints on `Core.stdout`**, whose type is known to the compiler, and not on
+   `stdout`.
+
+The executable uses the libraries of the Julia that compiled it. To run it on another machine,
+add `--bundle build` to the command: the folder `build` then has the program and these
+libraries.
+
+A longer example is
+[`test/trim/consumer.jl`](https://github.com/control-toolbox/OptimalControlModels.jl/blob/main/test/trim/consumer.jl),
+which the continuous integration compiles: it reads models, solutions and a quantum model.
 
 ## What changes when the program runs
 
@@ -55,9 +106,8 @@ Print on `Core.stdout`, whose type is known to the compiler, and not on `stdout`
 | a solution | `Solution(ocp; …)`, with trajectories given as functions or as pairs `(grid, values)` |
 | a trajectory made by hand | `OptimalControlModels.SampledTrajectory{(2,)}(grid, values)`, with the size of its values |
 
-`with_bounds` and `with_times` are
-static for the constraints of OptimalControlModels, and for those of kind `:input` and
-`:static` of a quantum model. A model that has a constraint of kind `:point`, or of a kind added
+`with_bounds` and `with_times` are static for the constraints of OptimalControlModels, and for
+those of kind `:input` and `:static` of a quantum model. A model that has a constraint of kind `:point`, or of a kind added
 by an extension, is built again by `with_times`, which is dynamic.
 
 An error is caught as usual. Find its type with `isa` before its text is read:

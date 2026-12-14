@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 📚 Documentation
 
+- **Place in control-toolbox**: the README presents OptimalControlModels.jl next to OptimalControl.jl and OptimalControlProblems.jl, at the same level.
 - **A page on compiled programs**: what can be used in a program compiled with `juliac --trim=safe`, what is dynamic, and the static way to do the same thing. The program `test/trim/consumer.jl` is compiled and run by the job "Trim" of the continuous integration.
 
 ### ✅ Compatibility
