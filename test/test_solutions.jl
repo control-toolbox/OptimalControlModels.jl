@@ -852,6 +852,9 @@ end
     @test_throws MethodError constraints_violation(bad; grid=[0.5])
 end
 
+# a trajectory whose domain cannot be read
+struct BadDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
+OCM.Trajectories.domain(::BadDomain) = throw(IncorrectArgument("no grid"; got="0 points"))
 struct NoDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
 OCM.Trajectories.value_at(::NoDomain, t) = [0.0, 0.0]
 struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
@@ -868,6 +871,8 @@ struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
         end
     @test contains(only_issue(; iterations=big(10)^30).msg, "number of iterations")
     @test contains(only_issue(; state=NoDomain()).msg, "does not define domain(X)")
+    @test only_issue(; state=BadDomain()).msg ==
+        "the domain of the state cannot be read: IncorrectArgument: no grid; got: 0 points"
     @test contains(only_issue(; state=OldSize()).suggestion, "AbstractTrajectory{(2,)}")
     @test only_issue(; costate_normalisation=-1.0) === nothing      # a real number is taken
     i = only_issue(; costate_normalisation=-2)
