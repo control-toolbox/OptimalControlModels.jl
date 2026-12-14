@@ -337,6 +337,7 @@ const DOMAIN_INTERFACE = (
         "Resolution.prepared_reason",
         "Resolution.write_values!",
         "Solutions.arguments_along",
+        "Solutions.has_plain_arguments",
         "Solutions.arguments_at_ends",
         "Syntax.bind",
         "Syntax.is_role",

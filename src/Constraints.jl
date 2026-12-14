@@ -110,7 +110,7 @@ function known_kinds()
     return sort!(ks)
 end
 
-"The kinds of the package, those of the quantum models last."
+"The kinds of the package, those of its domains last."
 const KINDS = (:state, :control, :variable, :path, :boundary, :input, :static, :point)
 # a constant text: the methods of `constraint_kind`, which give those of the extensions too
 # (`known_kinds`), cannot be read in a compiled program

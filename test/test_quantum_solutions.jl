@@ -87,6 +87,8 @@ end
         pre = PreModel()
         time!(pre; t0=0.0, tf=1.0)
         quantum_state!(pre, [2, 2], shape)
+        shape === :state && initial_state!(pre, [1, 0, 0, 0])
+        shape === 2 && initial_state!(pre, [1 0; 0 1; 0 0; 0 0])
         control!(pre, 1)
         hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> u; uses=:control)
         objective!(pre, :min; mayer=(q0, qf, v) -> abs2(qf[1]))
@@ -124,6 +126,20 @@ end
     @test computed_violation(sol, :bound; grid=G) == 1.0
     @test computed_violation(sol, :positive) == 0.5
     @test computed_violation(sol; grid=G) == 1.0     # label by label: a kind :point
+    # block by block, with the arguments of the kinds :input and :static
+    pre = reopen(model(sol))
+    remove_constraint!(pre, :gate)
+    s = Solution(
+        build(pre);
+        state=Uq,
+        control=t -> 5.0,
+        variable=-0.5,
+        objective=1.0,
+        successful=true,
+    )
+    OS = OptimalControlModels.Solutions
+    @test OS._violation_of_blocks(s, G) == 1.0 == computed_violation(s; grid=G)
+    @test OS._violation_of_blocks(sol, G) === nothing
     # the function of a constraint of kind :point has a known type for a constant label
     b = constraint_block(model(sol), :point)
     gate_function(b) = block_function(b, :gate)

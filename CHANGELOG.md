@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔄 Refactoring
 
-- **Domain interface**: two hooks, `Editing.has_plain_bounds(kind)` and `Editing.has_plain_fields(ocp)`, by which a domain says that `with_bounds` and `with_times` may change its constraints and its models without building them again. Their default is `false`, and a domain has nothing to change: its models are built again.
+- **Domain interface**: two hooks, `Editing.has_plain_bounds(kind)` and `Editing.has_plain_fields(ocp)`, by which a domain says that `with_bounds` and `with_times` may change its constraints and its models without building them again. A third one, `Solutions.has_plain_arguments(shape)`, says that the constraints of a kind can be evaluated together. Their default is `false`, and a domain has nothing to change.
 - **The size of the state of a quantum model is the last type parameter of `QuantumState`** (developer API): `QuantumState{:propagator,(4, 4)}`. Signatures and tests as `QuantumState{:propagator}`, and the constructor `QuantumState{S}(name, dims, columns, entries)`, are unchanged.
 - **The functions of a `PointBlock` are in a `NamedTuple`**, instead of a `Dict`, and their types and the number of rows are in the type of the block (developer API). `block_function(block, label)` is unchanged.
 - **The number of rows is the last type parameter of `BoxBlock` and `NonlinearBlock`** (developer API). Signatures and tests with the former parameters, as `BoxBlock{K,T}`, and the constructors without parameters are unchanged; only a constructor call that writes all the parameters has to add it.

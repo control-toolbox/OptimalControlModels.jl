@@ -46,7 +46,11 @@ using ..Constraints:
     AbstractBoxKind,
     BoxBlock,
     NonlinearBlock,
-    box_argument,
+    StateBox,
+    ControlBox,
+    VariableBox,
+    AbstractNonlinearKind,
+    AbstractConstraintBlock,
     component_indices,
     rows,
     declaration_kind
@@ -54,7 +58,6 @@ using ..Constraints: AbstractShape
 using ..Times: find_point, time_value
 using ..Arguments: is_complex
 using ..Models: Models, AbstractModel
-using ..Editing: has_plain_bounds
 
 export AbstractSolution, Solution
 export model, costate, costate_normalisation
@@ -884,17 +887,37 @@ end
 
 # The violation of all the constraints, block by block: the types of the blocks are known, so
 # that this compiles, when the labels say nothing to the compiler. `nothing` when it has to be
-# computed label by label: no grid, extension arguments, a kind with declarations of its own.
+# computed label by label: no grid, extension arguments, a block that is not read here.
 function _violation_of_blocks(sol, grid)
     ocp = model(sol)
     blocks = values(ocp.constraints)
     grid === nothing && return nothing
     isempty(Models.extension_arguments(ocp)) || return nothing
-    all(b -> has_plain_bounds(block_kind(b)), blocks) || return nothing
+    all(_is_read_whole, blocks) || return nothing
     return max(0.0, map(b -> _block_violation(sol, b, grid), blocks)...)
 end
+# whether all the rows of a block are evaluated at once, from its type
+_is_read_whole(b::AbstractConstraintBlock) = false
+_is_read_whole(b::BoxBlock) = b.kind isa Union{StateBox,ControlBox,VariableBox}
+function _is_read_whole(b::NonlinearBlock)
+    shape = argument_shape(b.kind)
+    return shape !== nothing && has_plain_arguments(shape)
+end
+
+"""
+    has_plain_arguments(shape)
+
+Whether the arguments that `arguments_along` or `arguments_at_ends` gives for `shape` do not
+depend on the declaration of the constraint (as a time point of its own): the constraints of a
+kind are then evaluated together. The default is `false`: they are evaluated one by one.
+
+**Domain interface** (hook): see `arguments_along`.
+"""
+has_plain_arguments(::AbstractShape) = false
+has_plain_arguments(::Union{PathShape,EndpointShape}) = true
+
 function _block_violation(sol, b, grid)
-    shape = multiplier_shape(block_kind(b))
+    shape = argument_shape(block_kind(b))
     f = _values_of_rows(b, model(sol))
     lb, ub = lower_bounds(b), upper_bounds(b)
     x, u, v = Models.state(sol), Models.control(sol), Models.variable(sol)
@@ -911,14 +934,14 @@ function _values_of_rows(b::NonlinearBlock{K,F,T,R}, ocp) where {K,F,T,R}
     return Models._Value{R,is_complex(ocp.state),F}(b.f!)
 end
 function _values_of_rows(b::BoxBlock{K,T,R}, ocp) where {K,T,R}
-    position = box_position(Val(box_argument(b.kind)))
+    position = box_position(b.kind)
     # a number for one row, which also reads an argument of dimension 1
     return Models._Components(position, R == 1 ? b.indices[1] : b.indices)
 end
 # among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
-box_position(::Val{:state}) = 2
-box_position(::Val{:control}) = 3
-box_position(::Val{:variable}) = 3
+box_position(::StateBox) = 2
+box_position(::ControlBox) = 3
+box_position(::VariableBox) = 3
 
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)
@@ -974,6 +997,8 @@ end
 function argument_shape(kind)
     try
         kind isa AbstractBoxKind && return multiplier_shape(kind)
+        # `applicable` is not for a compiled program
+        kind isa AbstractNonlinearKind && return signature(kind)
         applicable(signature, kind) && return signature(kind)
     catch e
         e isa NotImplemented || rethrow()

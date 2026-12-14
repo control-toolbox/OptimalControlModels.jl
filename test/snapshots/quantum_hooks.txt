@@ -66,6 +66,7 @@ Resolution.prepared_reason
 Resolution.write_values!
 Solutions.arguments_along
 Solutions.arguments_at_ends
+Solutions.has_plain_arguments
 Syntax.bind
 Syntax.is_role
 Syntax.read_argument

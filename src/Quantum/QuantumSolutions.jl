@@ -10,6 +10,7 @@ using ..Solutions: Solutions, arguments_along, arguments_at_ends
 
 Solutions.arguments_along(::InputShape, t, q, u, v) = (t, u, v)
 Solutions.arguments_at_ends(::StaticShape, d, q0, qf, v, at) = (v,)
+Solutions.has_plain_arguments(::Union{InputShape,StaticShape}) = true
 # the state at the time point of the constraint
 Solutions.arguments_at_ends(::PointShape, d, q0, qf, v, at) = (at(d.time), v)
 
