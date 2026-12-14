@@ -249,8 +249,7 @@ function bounds_text(lb, ub, formula)
     return lo * expr * hi
 end
 
-# not specialised on the value of `what`: `juliac --trim=safe` refuses such a call
-Base.@constprop :none @noinline count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
+count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
 
 rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
 
@@ -581,9 +580,10 @@ function Base.show(io::IO, ocp::AbstractModel)
         ", q = ",
         variable_dimension(ocp),
         ", ",
-        count_text(length(ocp.constraint_declarations), "constraint"),
-        ")",
     )
+    # in pieces: `juliac --trim=safe` refuses `count_text` here
+    k = length(ocp.constraint_declarations)
+    print(io, k, k == 1 ? " constraint)" : " constraints)")
     return nothing
 end
 
