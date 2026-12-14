@@ -83,6 +83,7 @@ end
 end
 
 @testset "the type of a solution is known to the compiler" begin
+    OCMQ = OptimalControlModels.Quantum
     for shape in (:state, 2, :propagator)
         pre = PreModel()
         time!(pre; t0=0.0, tf=1.0)
@@ -94,8 +95,8 @@ end
         objective!(pre, :min; mayer=(q0, qf, v) -> abs2(qf[1]))
         time_dependence!(pre; autonomous=true)
         qu = build(pre)
-        sz = state_size(state(qu))
-        @test typeof(state(qu)) === QuantumState{shape === 2 ? :states : shape,sz}
+        sz = OCMQ.state_size(state(qu))
+        @test typeof(state(qu)) === OCMQ.QuantumState{shape === 2 ? :states : shape,sz}
         n = length(sz)
         solve(qu, X) = Solution(qu; state=X, control=t -> t, objective=1.0, successful=true)
         g = [0.0, 0.5, 1.0]
