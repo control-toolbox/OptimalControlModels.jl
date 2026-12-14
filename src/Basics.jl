@@ -206,6 +206,7 @@ end
 function _piece(@nospecialize(p))
     p isa String && return p
     p isa SubString{String} && return String(p)
+    p isa LazyString && return _message(p)
     p isa Symbol && return String(p)
     p isa Int && return string(p)
     p isa Float64 && return string(p)
