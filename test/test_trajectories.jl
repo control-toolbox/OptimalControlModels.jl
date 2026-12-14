@@ -371,4 +371,10 @@ end
         err
     end
     @test (e.got, e.expected) == ("(2,)", "()")
+    e = try
+        ConstantTrajectory{(2, 3)}(zeros(3, 2))
+    catch err
+        err
+    end
+    @test (e.got, e.expected) == ("(3, 2)", "(2, 3)")
 end

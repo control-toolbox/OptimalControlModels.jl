@@ -131,7 +131,15 @@ end
 end
 
 # the same text when the type of the exception is not known to the compiler
+# an exception of another package of the organisation
+struct OddError <: CTException
+    msg::String
+    suggestion::Union{Nothing,String}
+    context::Union{Nothing,String}
+end
+
 @testset "the text of an error, static" begin
+    @test Basics.error_text(OddError("a", "s", nothing)) == "OddError: a; suggestion: s"
     text, full = Basics.static_error_text, Basics.error_text
     for e in (
         IncorrectArgument("a"; got="1", expected="2", suggestion="s", context="c"),

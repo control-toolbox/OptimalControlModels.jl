@@ -1104,3 +1104,12 @@ end
     sol = @inferred with_multipliers(ocp, g, zeros(2, 3), [0.0, 1.0, 0.0])
     @test multipliers(sol, :path).lower(0.5) == 1.0
 end
+
+@testset "what the constructor of Solution assumes" begin
+    S = OptimalControlModels.Solutions
+    # a missing value is reported before it is read
+    @test S._present(1) == 1
+    @test_throws InconsistentSolution S._present(nothing)
+    @test_throws InconsistentSolution S._by_kind((; path=1), nothing)
+    @test S._given_text(3) == "Int64" && S._given_text((; path=1)) == "(:path,)"
+end

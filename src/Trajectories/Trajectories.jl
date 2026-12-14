@@ -229,9 +229,7 @@ end
 end
 
 # a size as Julia writes it (`join` of an empty tuple is refused by `juliac --trim=safe`)
-_tuple_text(::Tuple{}) = "()"
-_tuple_text(t::Tuple{Int}) = "($(t[1]),)"
-_tuple_text(t::Tuple) = "($(join(t, ", ")))"
+_tuple_text(t::Tuple) = isempty(t) ? "()" : "($(join(t, ", "))$(length(t) == 1 ? "," : ""))"
 
 """
 $(TYPEDEF)
