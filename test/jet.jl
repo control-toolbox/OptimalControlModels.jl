@@ -82,3 +82,23 @@ end
     @test_opt target_modules = (OptimalControlModels,) f0(0.0, q, 0.5, nothing)
     @test_opt target_modules = (OptimalControlModels,) g(q, q, nothing)
 end
+
+# What a consumer reads, changes and builds has a type known to the compiler (the same program
+# as that of the job "Trim"; here the check names the dynamic call).
+module Consumer
+include(joinpath(@__DIR__, "trim", "consumer.jl"))
+end
+@testset "what a consumer reads" begin
+    for f in (
+        Consumer.read_model,
+        Consumer.call_functions,
+        Consumer.change_numbers,
+        Consumer.read_solution,
+        Consumer.meet_errors,
+        Consumer.read_quantum,
+    )
+        @test_opt target_modules = (OptimalControlModels, Consumer) f()
+        f()
+    end
+    @test Consumer.FAILED[] == 0
+end
