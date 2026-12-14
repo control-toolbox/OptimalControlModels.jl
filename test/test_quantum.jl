@@ -77,6 +77,10 @@ end
     # shared getters
     @test @inferred(control_dimension(qu)) == 2 && @inferred(variable_dimension(qu)) == 0
     @test @inferred(is_autonomous(qu)) && is_autonomous(typeof(qu))
+    for f in
+        (time_dependence, control_dependence, variable_dependence, parameter_dependence)
+        @test f(typeof(qu)) === f(qu) && f(qu) isa Type
+    end
     @test @inferred(has_control(qu)) && !has_variable(qu) && !has_parameter(qu)
     @test @inferred(final_time(qu)) == 4.0
     @test @inferred(dim_path_constraints_nl(qu)) == 1

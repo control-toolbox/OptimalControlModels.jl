@@ -68,6 +68,14 @@ OCM.Models.time_dependence(::ValueTraitsModel) = Autonomous()
 OCM.Models.control_dependence(::ValueTraitsModel) = WithControl()
 OCM.Models.variable_dependence(::ValueTraitsModel) = NoVariable()
 OCM.Models.parameter_dependence(::ValueTraitsModel) = NoParameter()
+# a model type without methods for the traits: the predicates say so, the display does without
+struct NoTraitsModel <: AbstractModel end
+@testset "traits not given" begin
+    @test_throws NotImplemented is_autonomous(NoTraitsModel())
+    @test OCM.Display._is_autonomous(NoTraitsModel()) === false
+    @test_throws "is not a type" OCM.Display._is_autonomous(ValueTraitsModel())
+end
+
 @testset "traits given as values" begin
     for f in (
         is_autonomous,
