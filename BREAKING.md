@@ -2,6 +2,13 @@
 
 This file lists the breaking changes of OptimalControlModels, with the code to change. The other changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## Non-breaking note (0.3.1)
+
+- **No migration required** for a problem, a model or a solution. CTBase 0.30.22 or later, in the series 0.30, is now required.
+- **Text of two errors**: that of an unknown kind of constraint names the kinds of OptimalControlModels only, and `multipliers(sol, kind)` says that the model has no constraint of this kind. A trajectory is displayed on one line.
+- **Types of the developer API**: `QuantumState`, `BoxBlock`, `NonlinearBlock` and `PointBlock` have new type parameters, the last ones. Signatures and tests with the former parameters, and the usual constructors, are unchanged; only a constructor call that writes all the parameters has to add the new ones. The functions of a `PointBlock` are in a `NamedTuple` instead of a `Dict`: `block_function(block, label)` gives one of them, as before.
+- **Domain interface** (for the maintainers of a fork with a domain submodule): three hooks are added, `Editing.has_plain_bounds`, `Editing.has_plain_fields` and `Solutions.has_plain_arguments`, and nothing is renamed or removed. Their default is `false`, so a domain has nothing to change.
+
 ## Breaking changes (0.3.0)
 
 The exceptions and the traits are those of [CTBase.jl](https://github.com/control-toolbox/CTBase.jl). A problem written with `@def` or with the setters is unchanged; what changes is the code that reads an error or a trait.
