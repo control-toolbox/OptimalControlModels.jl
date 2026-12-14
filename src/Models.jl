@@ -984,21 +984,28 @@ function constraint(ocp::AbstractModel, label::Symbol)
 end
 
 function _declaration(ds, label::Symbol, context)
-    haskey(ds, label) || throw(
+    haskey(ds, label) || _throw_no_constraint(label, context)
+    return ds[label]
+end
+
+@noinline function _throw_no_constraint(label::Symbol, context)
+    return throw(
         PreconditionError(
             "no constraint labelled :$label";
             suggestion="see constraint_labels",
             context=context,
         ),
     )
-    return ds[label]
 end
 
-# The block that holds the constraint `label`, and the rows of the label in this block.
-function _block_rows(ocp::AbstractModel, label::Symbol, context)
-    d = _declaration(ocp.constraint_declarations, label, context)
-    b = constraint_block(ocp, kind_symbol(declaration_kind(d)))
-    return b, rows(b, label)
+# `g(block, rows)` for the block that holds the constraint `label` and the rows of the label
+# in it. The label is searched in the blocks, a tuple of known types, and not read from its
+# declaration, whose type is not known: every call is static, so that a compiled program
+# (`juliac --trim=safe`) can read a constraint by its label.
+_with_block(g::G, label::Symbol, context) where {G} = _throw_no_constraint(label, context)
+@inline function _with_block(g::G, label::Symbol, context, b, rest...) where {G}
+    any(ls -> label in ls, row_labels(b)) || return _with_block(g, label, context, rest...)
+    return g(b, rows(b, label))
 end
 
 """
@@ -1008,7 +1015,9 @@ Where the constraint `label` is, `(kind, indices)`: for a box, the components bo
 the order declared; otherwise, its rows in `constraint_block(ocp, kind)`.
 """
 function constraint_rows(ocp::AbstractModel, label::Symbol)
-    b, r = _block_rows(ocp, label, "constraint_rows")
+    return _with_block(_rows_of, label, "constraint_rows", values(ocp.constraints)...)
+end
+function _rows_of(b, r)
     kind = kind_symbol(block_kind(b))::Symbol
     # a copy, of a type known to the compiler whatever the type of the block
     return (kind, Vector{Int}(b isa BoxBlock ? component_indices(b)[r] : r)::Vector{Int})
@@ -1022,9 +1031,9 @@ are the bounds after the intersection with the other boxes on the same component
 bounds as declared are those of `constraint(ocp, label)`.
 """
 function constraint_bounds(ocp::AbstractModel, label::Symbol)
-    b, r = _block_rows(ocp, label, "constraint_bounds")
-    return (lower_bounds(b)[r], upper_bounds(b)[r])
+    return _with_block(_bounds_of, label, "constraint_bounds", values(ocp.constraints)...)
 end
+_bounds_of(b, r) = (lower_bounds(b)[r], upper_bounds(b)[r])
 
 """
 $(TYPEDSIGNATURES)

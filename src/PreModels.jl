@@ -210,16 +210,19 @@ end
 # ---------------------------------------------------------------------------------------
 
 function check_once(pre::PreModel, what::Symbol, replace::Bool, setter::String)
-    if is_declared(pre, what) && !replace
-        throw(
-            PreconditionError(
-                "$what is already declared";
-                suggestion="call $setter with replace=true to replace it",
-                context=setter,
-            ),
-        )
-    end
+    is_declared(pre, what) && !replace && _throw_declared(what, setter)
     return nothing
+end
+# Not inlined, so that `setter` is not a constant here: `juliac --trim=safe` refuses a
+# `string` of three pieces or more that are all constant strings.
+@noinline function _throw_declared(what::Symbol, setter::String)
+    return throw(
+        PreconditionError(
+            "$what is already declared";
+            suggestion="call $setter with replace=true to replace it",
+            context=setter,
+        ),
+    )
 end
 
 function _require(pre::PreModel, what::Symbol, setter::String, why::String)

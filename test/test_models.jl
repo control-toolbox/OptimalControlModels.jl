@@ -214,3 +214,48 @@ end
         (1:1, 2:2), (identity,)
     )
 end
+
+@testset "a constraint read by its label: every block, merged boxes, inferred" begin
+    ocp = build_quiet(problem(:goddard).pre)
+    for l in constraint_labels(ocp)
+        kind, r = @inferred constraint_rows(ocp, l)
+        b = constraint_block(ocp, kind)
+        @test kind === kind_symbol(constraint(ocp, l).kind)
+        @test r == (b isa BoxBlock ? component_indices(b)[rows(b, l)] : rows(b, l))
+        lb, ub = @inferred constraint_bounds(ocp, l)
+        @test lb == lower_bounds(b)[rows(b, l)] && ub == upper_bounds(b)[rows(b, l)]
+    end
+    # two labels on the same row, and a range that is not sorted
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 3)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx.=0; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf[1])
+    constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, label=:b)
+    constraint!(pre, :state; rg=3:-1:2, lb=[3, 2], ub=[30, 20], label=:down)
+    constraint!(pre, :state; rg=2, lb=5, ub=50, label=:two)
+    ocp = build(pre; warn=false)
+    @test constraint_rows(ocp, :down) == (:state, [3, 2])
+    @test constraint_bounds(ocp, :down) == ([3, 5], [30, 20])
+    @test constraint_rows(ocp, :two) == (:state, [2])
+    @test constraint_bounds(ocp, :two) == ([5], [20])
+    @test constraint_rows(ocp, :b) == (:boundary, [1])
+    # an unknown label, also in a model without constraint
+    foreach(l -> remove_constraint!(pre, l), [:b, :down, :two])
+    for m in (ocp, build(pre)),
+        (f, context) in (
+            (constraint_rows, "constraint_rows"),
+            (constraint_bounds, "constraint_bounds"),
+            (constraint, "constraint"),
+        )
+
+        e = try
+            f(m, :nope)
+        catch err
+            err
+        end
+        @test e isa PreconditionError && e.context == context
+        @test e.msg == "no constraint labelled :nope"
+        @test e.suggestion == "see constraint_labels"
+    end
+end

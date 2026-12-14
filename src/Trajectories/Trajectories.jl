@@ -337,7 +337,7 @@ function SelectedTrajectory(X::AbstractTrajectory, rows::AbstractVector{<:Intege
     (length(sz) == 1 && !isempty(r) && all(i -> 1 ≤ i ≤ sz[1], r)) || throw(
         IncorrectArgument(
             "the rows are not components of the trajectory";
-            got=string(r),
+            got="[" * join(r, ", ") * "]",   # `juliac --trim=safe` refuses `string(r)`
             expected="indices of components, for a trajectory with vector values",
             context="SelectedTrajectory",
         ),

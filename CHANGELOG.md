@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Bug Fixes
+
+- **Four places that `juliac --trim=safe` refused now compile**, with the same results and the same messages: `constraint_rows(ocp, label)` and `constraint_bounds(ocp, label)`, whose results have a type known to the compiler; `gate_infidelity`, which no compiled program could call; the error of a part of a problem declared twice; the error of `SelectedTrajectory` for rows that are not components of the trajectory (an empty selection is now written `[]` in it, instead of `Int64[]`).
+
 ## [0.3.0] - 2026-12-14
 
 ### 💥 Breaking Changes
