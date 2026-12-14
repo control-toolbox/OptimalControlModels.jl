@@ -429,7 +429,30 @@ end
         @test OCM.Solutions._violation_of_blocks(s, g) isa Float64
         @test computed_violation(s; grid=g) ==
             maximum(l -> computed_violation(s, l; grid=g), ls)
+        # that of a label, from its rows in the block, is that of its declaration
+        for l in ls
+            viol = computed_violation(s, l; grid=g)
+            @test viol === OCM.Solutions._declared_violation(s, l, g)
+        end
     end
+    # Julia 1.10 does not find its type
+    if VERSION ≥ v"1.12"
+        @test @inferred(computed_violation(sol, :mixed; grid=g)) === 0.0
+        @test @inferred(computed_violation(sol; grid=g)) === 1.5
+    end
+    # the function of the label only is called
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf)
+    constraint!(pre, :path; f=(c, t, x, u, v) -> (c[1]=x; nothing), ub=0, label=:good)
+    constraint!(pre, :path; f=(c, t, x, u, v) -> error("no value"), ub=0, label=:bad)
+    time_dependence!(pre; autonomous=true)
+    s = Solution(build(pre); state=t -> 1.0 + t, objective=2.0, successful=true)
+    @test computed_violation(s, :good; grid=g) == 2.0
+    @test_throws ErrorException computed_violation(s, :bad; grid=g)
+    @test_throws ErrorException computed_violation(s; grid=g)
     @test_throws PreconditionError computed_violation(S, :nolabel)
 end
 
@@ -1120,4 +1143,41 @@ end
     @test_throws InconsistentSolution S._present(nothing)
     @test_throws InconsistentSolution S._by_kind((; path=1), nothing)
     @test S._given_text(3) == "Int64" && S._given_text((; path=1)) == "(:path,)"
+end
+
+# a nonlinear kind with a block, and a function of a declaration, of its own
+struct ScaledKind <: OCM.Constraints.AbstractNonlinearKind end
+OCM.Constraints.constraint_kind(::Val{:scaled}) = ScaledKind()
+OCM.Constraints.kind_symbol(::ScaledKind) = :scaled
+OCM.Constraints.signature(::ScaledKind) = OCM.Constraints.PathShape()
+function OCM.Models.constraint_function(
+    ::ScaledKind, d::OCM.AbstractConstraintDeclaration, ocp::OCM.AbstractModel
+)
+    return (t, x, u, v) -> 10 * x[1]
+end
+function OCM.Constraints.assemble(
+    k::ScaledKind, decls::AbstractVector{<:Pair}, pre::PreModel
+)
+    b = invoke(
+        OCM.Constraints.assemble,
+        Tuple{OCM.Constraints.AbstractNonlinearKind,AbstractVector{<:Pair},PreModel},
+        k,
+        decls,
+        pre,
+    )
+    f! = (c, t, x, u, v) -> (c[1]=10 * x[1]; nothing)         # not a `Stacked`
+    return OCM.Constraints.NonlinearBlock(k, f!, b.lb, b.ub, b.labels, b.rows)
+end
+
+@testset "the violation of a kind with a block of its own" begin
+    pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 1)
+    dynamics!(pre, (dx, t, x, u, v) -> (dx[1]=x; nothing))
+    objective!(pre, :min; mayer=(x0, xf, v) -> xf)
+    constraint!(pre, :scaled; f=(c, t, x, u, v) -> (c[1]=x; nothing), ub=0, label=:ten)
+    time_dependence!(pre; autonomous=true)
+    s = Solution(build(pre); state=t -> 1.0 + t, objective=2.0, successful=true)
+    @test computed_violation(s, :ten; grid=[0.0, 1.0]) == 20.0
+    @test computed_violation(s; grid=[0.0, 1.0]) == 20.0
 end

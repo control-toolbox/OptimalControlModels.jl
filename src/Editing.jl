@@ -307,9 +307,10 @@ has_plain_fields(ocp::AbstractModel) = ocp isa Model
     has_plain_bounds(kind)
 
 Whether the bounds of the constraints of this kind can be changed alone (`with_bounds`), and
-whether they do not depend on the times (`with_times`): the declarations and the blocks are
-those of the package, with no check of their own. Not so for a kind of an extension, which
-may have some.
+whether they do not depend on the times (`with_times`, see `time_issues`): the declarations and
+the blocks are those of the package, with no check of their own. Not so for a kind of an
+extension, which may have some. The violation of one of these constraints is then computed
+from its rows in the block (`computed_violation`).
 """
 has_plain_bounds(::AbstractConstraintKind) = false
 function has_plain_bounds(
@@ -322,6 +323,21 @@ function has_plain_bounds(
     },
 )
     return true
+end
+
+"""
+    time_issues(block, times)
+
+What `build` would say of the constraints of a block if the times of the model were those of
+the registry `times`: a vector of `Issue`, empty when there is nothing to say, the block being
+the same for all times. `nothing` when the block depends on the times: `with_times` then
+reopens the model and builds it again. The default is an empty vector for a kind that
+`has_plain_bounds`, and `nothing` otherwise.
+
+**Domain interface** (hook).
+"""
+function time_issues(b::AbstractConstraintBlock, times::TimeRegistry)
+    return has_plain_bounds(Constraints.block_kind(b)) ? Issue[] : nothing
 end
 
 # the block with the new bounds when it holds the label; the new declaration goes in `new`
@@ -484,10 +500,13 @@ function with_times(ocp::AbstractModel; t0=nothing, tf=nothing)
     (p0 == reg.initial && pf == reg.final) && return ocp
     times = TimeRegistry(p0, pf, reg.interior)
     # a kind of constraint other than those of the package may depend on the times
-    if !_is_edited_here(ocp) ||
-        !all(b -> has_plain_bounds(Constraints.block_kind(b)), values(ocp.constraints))
+    found = map(b -> time_issues(b, times), values(ocp.constraints))
+    if !_is_edited_here(ocp) || any(isnothing, found)
         return rebuild(pre -> (pre.times = times), ocp)
     end
+    issues = Issue[]
+    map(new -> append!(issues, new), found)
+    isempty(issues) || throw(InconsistentModel(issues))
     return _with_fields(ocp, (; times, definition=without_end_times(ocp.definition)))
 end
 _with_value(p::FixedTime, ::Nothing, nm, ctx) = p

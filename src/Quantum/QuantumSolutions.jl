@@ -13,5 +13,8 @@ Solutions.arguments_at_ends(::StaticShape, d, q0, qf, v, at) = (v,)
 Solutions.has_plain_arguments(::Union{InputShape,StaticShape}) = true
 # the state at the time point of the constraint
 Solutions.arguments_at_ends(::PointShape, d, q0, qf, v, at) = (at(d.time), v)
+function Solutions.label_parts(b::PointBlock)
+    return (b.functions, label -> (; time=b.times[label]))
+end
 
 end # module

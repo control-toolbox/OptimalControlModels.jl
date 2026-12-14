@@ -108,6 +108,13 @@ function read_solution()
     check("multipliers", multipliers(sol, :path).upper(1.0) == 0.5)
     check("report", objective(sol) == 2.5 && successful(sol) && iterations(sol) == 12)
     check("violation", computed_violation(sol) == 4.0)       # 3 + 3² ≤ 8
+    # of one constraint, whose label is known at run time only
+    largest = 0.0
+    for label in constraint_labels(OCP)
+        largest = max(largest, computed_violation(sol, label))
+    end
+    check("violation of a constraint", largest == 4.0)
+    check("violation of a box", computed_violation(sol, :u_box) == 2.0)
     return nothing
 end
 
@@ -119,6 +126,7 @@ function thrown(f::F) where {F}
         e isa IncorrectArgument && return "IncorrectArgument: " * e.msg
         e isa PreconditionError && return "PreconditionError: " * e.msg
         e isa InconsistentSolution && return sprint(showerror, e)
+        e isa InconsistentModel && return sprint(showerror, e)
         return "another exception"
     end
     return "nothing"
@@ -138,6 +146,24 @@ function meet_errors()
         successful=false,
     )
     check("wrong solution", startswith(thrown(wrong), "InconsistentSolution"))
+    sol = Solution(
+        OCP;
+        state=t -> [1.0 + t, 0.0],
+        control=t -> 0.0,
+        variable=2.0,
+        objective=0.0,
+        successful=false,
+    )
+    check("no grid", startswith(thrown(() -> computed_violation(sol)), "PreconditionError"))
+    check("violation without a grid", computed_violation(sol, :start) == 0.0)
+    check(
+        "no such constraint",
+        startswith(thrown(() -> computed_violation(sol, :nope)), "PreconditionError"),
+    )
+    check(
+        "time point at the initial time",
+        startswith(thrown(() -> with_times(QU; t0=0.5)), "InconsistentModel"),
+    )
     return nothing
 end
 
@@ -148,6 +174,7 @@ end
 const SX, SY, SZ = spin_matrices(2)
 const QU = let pre = PreModel()
     time!(pre; t0=0.0, tf=1.0)
+    time_point!(pre, "half"; t=0.5)
     quantum_state!(pre, [2], :propagator, "U")
     control!(pre, 1)
     initial_state!(pre, I)
@@ -155,14 +182,12 @@ const QU = let pre = PreModel()
     hamiltonian_term!(pre, 1, SX, (t, u, v) -> u; uses=:control, label=:drive)
     constraint!(pre, :input; f=(c, t, u, v) -> (c[1]=u^2; nothing), ub=4, label=:power)
     constraint!(pre, :point; equals=ComplexF64[0 1; 1 0], label=:gate)
+    constraint!(pre, :point; f=Expectation([1 0; 0 0]), time="half", ub=1, label=:middle)
     objective!(pre, :min; input=(t, u, v) -> u^2)
     time_dependence!(pre; autonomous=true)
     build(pre)
 end
 propagator(t) = cos(t) * Matrix{ComplexF64}(I, 2, 2)
-
-# the same without the constraint at a time point, which has no static edit
-const QI = remove_constraint(QU, :gate)
 
 function read_quantum()
     H = hamiltonian_matrix(QU, 0.0, 3.0, nothing)
@@ -175,13 +200,12 @@ function read_quantum()
     d = zeros(dimension(block))
     block_function(block, :gate)(d, q, nothing)
     check("constraint at a time point", any(!iszero, d))
-    qi = with_times(with_bounds(QI, :power; ub=9); tf=2)
-    check("edits of a quantum model", final_time(qi) == 2)
-    violated = Solution(
-        QI; state=propagator, control=t -> 3t, objective=1.0, successful=true
-    )
-    check("quantum violation", computed_violation(violated; grid=[0.0, 1.0]) == 5.0)
+    qu = with_times(with_bounds(QU, :power; ub=9); tf=2)
+    check("edits of a quantum model", final_time(qu) == 2)
     sol = Solution(QU; state=propagator, control=t -> 3t, objective=1.0, successful=true)
+    check("quantum violation", computed_violation(sol; grid=[0.0, 1.0]) == 5.0)
+    check("violation at a time point", computed_violation(sol, :gate) == 1.0)
+    check("violation at an interior time", computed_violation(sol, :middle) == 0.0)
     check("quantum solution", state(sol)(1.0)[1, 1] == cos(1.0) && control(sol)(1.0) == 3)
     return nothing
 end

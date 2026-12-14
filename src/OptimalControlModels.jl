@@ -308,6 +308,7 @@ const DOMAIN_INTERFACE = (
         "Display.title",
         "Editing.has_plain_bounds",
         "Editing.has_plain_fields",
+        "Editing.time_issues",
         "Models.collect_callbacks",
         "Models.compared_parts",
         "Models.dynamics_setter",
@@ -339,6 +340,7 @@ const DOMAIN_INTERFACE = (
         "Solutions.arguments_along",
         "Solutions.arguments_at_ends",
         "Solutions.has_plain_arguments",
+        "Solutions.label_parts",
         "Syntax.bind",
         "Syntax.is_role",
         "Syntax.read_argument",
@@ -453,6 +455,7 @@ const DOMAIN_INTERFACE = (
         "Syntax.word_after",
         "TestKit.samples",
         "TestKit.try_check",
+        "Times.on_point",
         "Times.renamed_points",
     ),
 )

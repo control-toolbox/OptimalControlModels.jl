@@ -320,7 +320,7 @@ A model keeps the declarations it was built from, so that reopening it loses not
    time is a component of the variable: giving it is a `PreconditionError`. The bounds of
    the kinds of constraints of an extension, and of the point constraints of a quantum
    model, are changed with `update_constraint` (a `NotImplemented` says so). A model with
-   the definition of another parser, or with one of these kinds for `with_times`, is
+   the definition of another parser, or with a kind of an extension for `with_times`, is
    reopened and built again, with the same result.
 
    A transformation of all the callbacks is written with `map_functions(w, ocp)`
@@ -738,7 +738,7 @@ grid), and at ``(x(t_0), x(t_f), v)`` or at ``v`` for a constraint of endpoint s
 For a quantum model, an `:input` constraint is computed on the grid, a `:static` one at
 ``v``, and a `:point` one at the state at its time point, where it is infinite when this
 time is outside ``[t_0, t_f]`` (a fixed time point after a free final time).
-It is computed when called, from `constraint_function(ocp, label)`, and not stored. A
+It is computed when called, from the function of the constraint, and not stored. A
 `PreconditionError` when it cannot be: a kind whose callbacks have another shape, or a
 model with extension arguments, of which a solution has no values.
 A point of `grid` outside ``[t_0, t_f]``, by more than the tolerance above, is an error, as in
