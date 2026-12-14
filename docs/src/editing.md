@@ -105,13 +105,25 @@ ocp3 = rebuild(ocp) do pre
 end
 ```
 
+When only numbers change, `with_bounds` and `with_times` do the same without reopening the
+model, and keep its type. They are faster, and can be used in a program compiled with
+`juliac --trim=safe`:
+
+```@example edit
+ocp4 = with_bounds(ocp, :control_1; lb=-2, ub=2)
+typeof(ocp4) == typeof(ocp), ocp4 == update_constraint(ocp, :control_1; lb=-2, ub=2)
+```
+
+`with_times(ocp; t0, tf)` changes the fixed times; a free time is a component of the
+variable, with bounds.
+
 `OptimalControlModels.map_functions(w, ocp)` returns a new model with each callback `f`
 (dynamics, cost terms, constraints) replaced by `w(f)`, for instance to wrap them all:
 
 ```@example edit
 using OptimalControlModels: map_functions
-ocp4 = map_functions(f -> (args...) -> f(args...), ocp)
-mayer(ocp4)(0.0, 1.0, 2.0) == mayer(ocp)(0.0, 1.0, 2.0)
+ocp5 = map_functions(f -> (args...) -> f(args...), ocp)
+mayer(ocp5)(0.0, 1.0, 2.0) == mayer(ocp)(0.0, 1.0, 2.0)
 ```
 
 ## With the abstract syntax

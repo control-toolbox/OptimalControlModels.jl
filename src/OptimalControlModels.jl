@@ -96,6 +96,7 @@ export time!,
     time_point!,
     argument!
 export remove_argument!, remove_control!, remove_variable!, remove_time_point!
+export with_bounds, with_times
 export remove_constraint!,
     update_constraint!, add_constraint, remove_constraint, update_constraint, rebuild
 export time_name, state, control, variable

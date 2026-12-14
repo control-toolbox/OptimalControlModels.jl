@@ -60,6 +60,7 @@ OCM.Display.definition_text(d::BlockDefinition) = "block $(d.expr)"
     @testset "Quantum models" include("test_quantum.jl")
     @testset "Quantum costs and constraints" include("test_quantum_constraints.jl")
     @testset "Editing" include("test_editing.jl")
+    @testset "Editing numbers" include("test_numbers.jl")
     @testset "Display" include("test_display.jl")
     @testset "TestKit" include("test_testkit.jl")
     @testset "API" include("test_api.jl")

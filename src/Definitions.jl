@@ -18,6 +18,7 @@ using ..Models: collect_callbacks, _dimensions, _known_time_dependence
 using ..Basics: obsolete_reason, unfit_reason
 using ..PreModels: PreModels, current_definition, without_time
 using ..Models: Models, expression
+using ..Editing: Editing
 
 export StatementRecord, StatementDefinition
 export statements, has_complete_definition
@@ -98,8 +99,13 @@ function Base.:(==)(a::StatementDefinition, b::StatementDefinition)
     return map(_key, a.records) == map(_key, b.records)
 end
 function Base.hash(d::StatementDefinition, h::UInt)
+    isempty(d.records) && return hash(EmptyDefinition(), h)
     return hash(map(_key, d.records), hash(:StatementDefinition, h))
 end
+# without record (an edit that keeps the type of the model may leave none): no definition
+Base.:(==)(a::StatementDefinition, ::EmptyDefinition) = isempty(a.records)
+Base.:(==)(a::EmptyDefinition, b::StatementDefinition) = b == a
+Models.is_empty_definition(d::StatementDefinition) = isempty(d.records)
 
 # ---------------------------------------------------------------------------------------
 # Live and obsolete records
@@ -177,6 +183,37 @@ function PreModels.current_definition(d::StatementDefinition, pre::PreModel)
     position = Dict(l => k for (k, l) in enumerate(constraint_labels(pre)))
     rs[ks] = sort(rs[ks]; by=r -> position[r.item[2]])
     return StatementDefinition(rs, d.times)
+end
+
+# The records that an edit of the numbers of a model makes obsolete; the result is a
+# StatementDefinition, possibly without record, so that the type of the model is kept
+function Editing.without_constraint(d::StatementDefinition, label::Symbol)
+    return StatementDefinition(filter(r -> !_declares(r.item, label), d.records), d.times)
+end
+function _declares(@nospecialize(item::Tuple), label::Symbol)
+    return item isa Tuple{Symbol,Symbol} && item[1] === :constraint && item[2] === label
+end
+# `items` are `(:dynamics,)`, `(:dynamics, rows)`, `(:objective,)` or `(:constraint, label)`
+function Editing.without_items(d::StatementDefinition, items::Vector{Any})
+    keep(r) = !any(i -> _same_item(r.item, i), items)
+    return StatementDefinition(filter(keep, d.records), d.times)
+end
+function _same_item(@nospecialize(a), @nospecialize(b))
+    a isa Tuple{Symbol} && b isa Tuple{Symbol} && return a[1] === b[1]
+    a isa Tuple{Symbol,Symbol} &&
+        b isa Tuple{Symbol,Symbol} &&
+        return a[1] === b[1] && a[2] === b[2]
+    a isa Tuple{Symbol,UnitRange{Int}} &&
+        b isa Tuple{Symbol,UnitRange{Int}} &&
+        return a[2] == b[2]
+    a isa Tuple{Symbol,Vector{Int}} &&
+        b isa Tuple{Symbol,Vector{Int}} &&
+        return a[2] == b[2]
+    return false
+end
+function Editing.without_end_times(d::StatementDefinition)
+    keep(r) = !(r.item isa Tuple{Symbol} && r.item[1] === :time) && r.times === nothing
+    return StatementDefinition(filter(keep, d.records), d.times)
 end
 
 statement_records(d::AbstractDefinition) = StatementRecord[]
@@ -348,6 +385,7 @@ user have the same values, it defines what the statements define: the whole prob
 `has_complete_definition` holds, otherwise the part that comes from statements.
 """
 function Models.expression(d::StatementDefinition)
+    isempty(d.records) && return nothing
     used = Set{Symbol}()
     out = Any[]
     for r in d.records
