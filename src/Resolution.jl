@@ -25,10 +25,10 @@ export PathFunction, PathValue, EndpointFunction, EndpointValue, StatementFuncti
 
 "What is wrong in a statement, found when its names are resolved."
 struct ResolutionFailure <: Exception
-    reason::String
-    suggestion::String
+    msg::String
+    suggestion::Union{String,Nothing}
 end
-fail_resolution(reason; suggestion="") = throw(ResolutionFailure(reason, suggestion))
+fail_resolution(msg; suggestion=nothing) = throw(ResolutionFailure(msg, suggestion))
 
 # ---------------------------------------------------------------------------------------
 # Names of the problem
@@ -510,7 +510,7 @@ function call_reported(@nospecialize(f), e, args...)
         f(args...)
     catch err
         err isa InterruptException && rethrow()
-        fail_resolution("`$(text(e))` cannot be evaluated: $(sprint(showerror, err))")
+        fail_resolution("`$(text(e))` cannot be evaluated: $(Basics.error_text(err))")
     end
 end
 

@@ -91,9 +91,10 @@ end
     @test bad(() -> Expectation(ladder_matrix(2))) && bad(() -> Expectation(ones(2, 3)))
     @test bad(() -> Expectation(LocalOperator([2, 2], 1, ladder_matrix(2))))
     q = random_state(4, 4)
-    @test bad(() -> gate_infidelity(q, CNOT[:, 1:2])) &&
-        bad(() -> transfer_infidelity(q, q[:, 1]))
-    @test bad(() -> expectation(q, SZ)) && bad(() -> Expectation(SZ)(q))
+    @test is_lazy_size_error(() -> gate_infidelity(q, CNOT[:, 1:2]))
+    @test is_lazy_size_error(() -> transfer_infidelity(q, q[:, 1]))
+    @test is_lazy_size_error(() -> expectation(q, SZ))
+    @test is_lazy_size_error(() -> Expectation(SZ)(q))
     @test bad(() -> expectation(q[1:2, :], ladder_matrix(2)))
     @test bad(() -> gate_infidelity(q, CNOT; phase=:none))
     same(a, b) = a == b && hash(a) == hash(b)
@@ -410,10 +411,10 @@ end
     @test isnothing(check_supported(qu; ok...))
     for k in all_kinds
         issue = only(unsupported_members(qu; ok..., kinds=filter(!=(k), all_kinds)))
-        @test occursin(":$k", issue.reason)
+        @test occursin(":$k", issue.msg)
     end
     issue = only(unsupported_members(qu; ok..., terms=MayerTerm))
-    @test occursin("InputCostTerm", issue.reason)
+    @test occursin("InputCostTerm", issue.msg)
     @test length(unsupported_members(qu)) == 6
     # with a real state
     pre = PreModel()
@@ -528,8 +529,8 @@ end
         @test gate_infidelity(U, LinearAlgebra.I; phase) == gate_infidelity(U, E; phase)
     end
     @test transfer_infidelity(U, LinearAlgebra.I) == transfer_infidelity(U, E)
-    @test_throws IncorrectArgument gate_infidelity(U[:, 1], LinearAlgebra.I)
-    @test_throws IncorrectArgument gate_infidelity(U, 2LinearAlgebra.I)
+    @test is_lazy_size_error(() -> gate_infidelity(U[:, 1], LinearAlgebra.I))
+    @test is_lazy_size_error(() -> gate_infidelity(U, 2LinearAlgebra.I))
     @test_throws "Matrix(I, n, n)" GateInfidelity(LinearAlgebra.I)
     pre = PreModel()
     quantum_state!(pre, [2], :propagator)
@@ -563,7 +564,7 @@ end
     time_point!(pre, "start"; t=0.0)
     constraint!(pre, :point; equals=0, rg=1, time="start", label=:c)
     @test any(
-        i -> occursin("the initial time, where the state is known", i.reason), validate(pre)
+        i -> occursin("the initial time, where the state is known", i.msg), validate(pre)
     )
     time_point!(pre, "start"; t=0.5, replace=true)
     @test isempty(validate(pre))
@@ -644,7 +645,7 @@ end
             e
         end
         @test e isa ParsingError
-        @test any(i -> contains(i.reason, "is not a scalar"), e.issues)
+        @test any(i -> contains(i.msg, "is not a scalar"), e.issues)
     end
     qu = run(:(abs2.(ψ(1)) + ∫(2u(t)) → min))
     @test_throws DimensionMismatch mayer(qu)(nothing, ComplexF64[1, 0], nothing)

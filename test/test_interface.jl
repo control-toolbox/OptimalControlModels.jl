@@ -139,7 +139,7 @@ c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
         e
     end
     @test e isa IncorrectArgument &&
-        occursin("f not accepted by a constraint of kind :state", e.reason)
+        occursin("f not accepted by a constraint of kind :state", e.msg)
     @test occursin("rg, lb, ub", e.suggestion)
     @test_throws IncorrectArgument constraint!(pre, :state; rg=1, lb=0, codim_f=1)
     @test_throws IncorrectArgument constraint!(pre, :path; f=c1!, lb=0, rg=1)
@@ -148,7 +148,7 @@ c1!(val, t, x, u, v) = (val[1]=x[1]; nothing)
     catch e
         e
     end
-    @test e isa IncorrectArgument && occursin("keywords foo, bar", e.reason)
+    @test e isa IncorrectArgument && occursin("keywords foo, bar", e.msg)
     # an extension kind: the same error, never a MethodError
     @test_throws IncorrectArgument constraint!(pre, :bare_test; lb=0, rg=1)
     constraint!(pre, :bare_test; lb=0, label=:b)
@@ -238,7 +238,7 @@ end
             e
         end
         @test e isa NotImplemented &&
-            occursin("no method $f", e.reason) &&
+            occursin("no method $f", e.msg) &&
             startswith(e.required_method, string(f))
     end
     # requirements checked by core at build for every kind (the box below loses its control)
@@ -247,7 +247,7 @@ end
     constraint!(pre, :mixed_test; f=c1!, lb=0)
     remove_control!(pre)
     is = validate(pre)
-    @test count(i -> occursin("need the control", i.reason), is) == 1
+    @test count(i -> occursin("need the control", i.msg), is) == 1
 end
 
 # finding 5 of the independent review of v0.1.0
@@ -301,7 +301,7 @@ end
     catch e
         e
     end
-    @test e isa PreconditionError && occursin("OtherForm", e.reason)
+    @test e isa PreconditionError && occursin("OtherForm", e.msg)
     dynamics!(pre, 1, (dx, t, x, u, v) -> nothing; replace=true)
     @test dynamics_declaration(pre) isa OCM.PartialDynamics
     nm = default_names()
@@ -320,12 +320,12 @@ end
     catch e
         e
     end
-    @test e isa IncorrectArgument && occursin("has the symbol :path", e.reason)
+    @test e isa IncorrectArgument && occursin("has the symbol :path", e.msg)
     # declarations of one symbol with two kind types: an issue, not a silent merge
     pre.constraints[:a] = OCM.NonlinearDeclaration(MinimalKinds.TwinA(), c1!, [0.0], [1.0])
     pre.constraints[:b] = OCM.NonlinearDeclaration(MinimalKinds.TwinB(), c1!, [0.0], [1.0])
     is = validate(pre)
-    @test length(is) == 1 && occursin("different kind types", is[1].reason)
+    @test length(is) == 1 && occursin("different kind types", is[1].msg)
     # one parametric family under one symbol is not a clash
     pre = base_pre()
     pre.constraints[:a] = OCM.NonlinearDeclaration(

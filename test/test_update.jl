@@ -258,7 +258,7 @@ end
         u ∈ R, control
         ∫(u(t)^2) → min
     end
-    @test time_dependence(pre) == Autonomous() && !is_declared(pre, :time_dependence)
+    @test time_dependence(pre) == Autonomous && !is_declared(pre, :time_dependence)
     dynamics!(pre, (r, t, x, u, v) -> (r.=t; nothing))
     @test isnothing(time_dependence(pre))
     @test_throws InconsistentModel build(pre)
@@ -353,12 +353,12 @@ end
     end
     e = thrown(() -> @update ocp tf ∈ R², variable, replace)
     @test e isa InconsistentModel && length(e.issues) == 2
-    @test e.issues[1].reason ==
+    @test e.issues[1].msg ==
         "`ẋ(t) == [x₂(t), tf * u(t)]` was written for a variable of dimension 1, which now has dimension 2"
     e = thrown(() -> @update ocp u, remove)
-    @test e isa InconsistentModel && endswith(only(e.issues).reason, "which now is removed")
+    @test e isa InconsistentModel && endswith(only(e.issues).msg, "which now is removed")
     e = thrown(() -> @update ocp x ∈ R³, state, replace)
-    @test [first(i.reason, 6) for i in e.issues] == [first("`ẋ(t) ==", 6), "`x(0) "]
+    @test [first(i.msg, 6) for i in e.issues] == [first("`ẋ(t) ==", 6), "`x(0) "]
     # a component that is still there can be read
     new = @update ocp begin
         x ∈ R³, state, replace
@@ -372,9 +372,7 @@ end
         x(0) == 1, start, replace
         ẋ(t) == x(t), replace
     end)
-    @test startswith(
-        only(e.issues).reason, "`x₁(t) + x₂(t) ≤ 1, c` was written for a state"
-    )
+    @test startswith(only(e.issues).msg, "`x₁(t) + x₂(t) ≤ 1, c` was written for a state")
     # once for a cost with two functions
     bolza = @update ocp tf + ∫(tf * u(t)^2) → min, replace
     e = thrown(() -> @update bolza tf ∈ R², variable, replace)
@@ -450,7 +448,7 @@ end
     end
     constraint!(pre, :boundary; f=(r, x0, xf, v) -> (r[1]=x0[1]; nothing), lb=0, ub=0)
     # the time is not an argument of the function given by hand
-    @test time_dependence(pre) === Autonomous()
+    @test time_dependence(pre) === Autonomous
     ocp = build(pre)
     @test items(ocp) == [(:dynamics,), (:objective,)]
     s = plain(ocp)
@@ -490,7 +488,7 @@ end
     pre = PreModel(ocp)
     constraint!(pre, :control; ub=3, label=:u)
     @test occursin(
-        "both a label and a name", thrown(() -> (@update! pre u, remove)).issues[1].reason
+        "both a label and a name", thrown(() -> (@update! pre u, remove)).issues[1].msg
     )
 end
 

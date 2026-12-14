@@ -114,7 +114,7 @@ mutable struct PreModel
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
     "time dependence"
-    time_dependence::Union{Nothing,TimeDependence}
+    time_dependence::Union{Nothing,Type{<:TimeDependence}}
     "abstract definition"
     definition::AbstractDefinition
     "parts of other types of problems, by key (see `AbstractPart`)"
@@ -240,7 +240,7 @@ function check_new_names(pre::PreModel, new::Vector{String}, what::Symbol, sette
     issues = check_names([nm => string(what) for nm in new])
     isempty(issues) || throw(
         IncorrectArgument(
-            first(issues).reason;
+            first(issues).msg;
             suggestion="give distinct names to the components",
             context=setter,
         ),
@@ -1037,7 +1037,7 @@ non-autonomous, whatever is declared.
 """
 function time_dependence!(pre::PreModel; autonomous::Bool, replace::Bool=false)
     check_once(pre, :time_dependence, replace, "time_dependence!")
-    pre.time_dependence = autonomous ? Autonomous() : NonAutonomous()
+    pre.time_dependence = autonomous ? Autonomous : NonAutonomous
     return nothing
 end
 

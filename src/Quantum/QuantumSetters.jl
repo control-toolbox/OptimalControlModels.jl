@@ -271,7 +271,7 @@ function initial_state!(pre::PreModel, E; replace::Bool=false)
     issues = initial_issues(V, a)
     isempty(issues) || throw(
         IncorrectArgument(
-            only(issues).reason; suggestion=only(issues).suggestion, context=setter
+            only(issues).msg; suggestion=only(issues).suggestion, context=setter
         ),
     )
     E0 = V.value

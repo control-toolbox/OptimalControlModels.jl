@@ -139,7 +139,7 @@ end
     @test allocs(F, dx, 0.0, x, 5.0, nothing) == 0
     @test length(dynamics_issues(d, 2)) ≥ 1    # piece outside 1:2
     d2 = PartialDynamics([(1:2) => a!])
-    @test occursin("[3]", dynamics_issues(d2, 3)[1].reason)
+    @test occursin("[3]", dynamics_issues(d2, 3)[1].msg)
     @test assemble_dynamics(FullDynamics(a!), 3) === a!
     @test dynamics_parts(FullDynamics(a!), 3) == [(1:3) => a!]
 end
@@ -163,10 +163,10 @@ end
     pre = PreModel()
     @test_throws UndefKeywordError time_dependence!(pre)
     time_dependence!(pre; autonomous=true)
-    @test time_dependence(pre) === Autonomous()
+    @test time_dependence(pre) === Autonomous
     @test_throws PreconditionError time_dependence!(pre; autonomous=false)
     time_dependence!(pre; autonomous=false, replace=true)
-    @test time_dependence(pre) === NonAutonomous()
+    @test time_dependence(pre) === NonAutonomous
     @test definition(pre) isa EmptyDefinition
     @test isnothing(definition!(pre, BlockDefinition(:(x = 1))))
     @test definition(pre) == BlockDefinition(:(x = 1)) && is_declared(pre, :definition)
@@ -219,7 +219,7 @@ end
     @test isempty(dynamics_issues(dynamics_declaration(pre), 2))
     @test occursin(
         "empty range",
-        dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].reason,
+        dynamics_issues(PartialDynamics([(1:2) => a!, (2:1) => a!]), 2)[1].msg,
     )
 end
 

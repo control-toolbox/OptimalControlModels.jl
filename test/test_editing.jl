@@ -55,7 +55,7 @@ end
     constraint!(pre, :state; lb=[1, 0, 0], label=:all)
     state!(pre, 4; replace=true)
     issues = validate(pre)
-    @test any(occursin(":all", i.reason) for i in issues)
+    @test any(occursin(":all", i.msg) for i in issues)
     @test_throws InconsistentModel build(pre)
     state!(pre, 3, "x", ["r", "v", "m"]; replace=true)
     @test isempty(validate(pre))

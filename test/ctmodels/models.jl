@@ -82,9 +82,9 @@ end
         ocp = build(pre)
         @test has_control(ocp) === (m > 0)
         @test is_control_free(ocp) === (m == 0)
-        @test control_dependence(ocp) === (m > 0 ? WithControl() : ControlFree())
+        @test control_dependence(ocp) === (m > 0 ? WithControl : ControlFree)
         @test has_variable(ocp) === (q > 0)
-        @test variable_dependence(ocp) === (q > 0 ? WithVariable() : NoVariable())
+        @test variable_dependence(ocp) === (q > 0 ? WithVariable : NoVariable)
         @test is_autonomous(ocp) === autonomous
         @test is_nonautonomous(ocp) === !autonomous
         @test has_abstract_definition(ocp) === def

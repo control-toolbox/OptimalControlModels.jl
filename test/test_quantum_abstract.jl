@@ -22,9 +22,9 @@ squeezed(s) = replace(s, " " => "")
 # whether one error is thrown, whose reason and suggestion contain these texts, spaces aside
 function says(f, texts...)
     e = thrown(f)
-    (e isa OCMException && length(issues(e)) == 1) || return false
+    (e isa CTException && length(issues(e)) == 1) || return false
     i = only(issues(e))
-    all_text = squeezed(string(i.reason, " ", i.suggestion))
+    all_text = squeezed(string(i.msg, " ", i.suggestion))
     return all(t -> occursin(squeezed(t), all_text), texts)
 end
 
@@ -483,7 +483,7 @@ end
     q = @qubit C² (v₂ ≥ 0) (ψ(5)' * P₁ * ψ(5) → min)
     e = thrown(() -> mayer(q)(q₀, qf, v))
     @test e isa IncorrectArgument &&
-        e.reason == "`(ψ(5))' * P₁ * ψ(5) → min`: the value is complex"
+        e.msg == "`(ψ(5))' * P₁ * ψ(5) → min`: the value is complex"
     q = @qubit C² (v₂ ≥ 0) (real(ψ(5)' * P₁ * ψ(5)) → min)
     @test mayer(q)(q₀, qf, v) ≈ 0.36
     @test says(() -> @qubit(C², v₂ ≥ 0, (abs2(ψ₁(2)) → min)), "interior time")
@@ -628,7 +628,7 @@ end
     end
     e = thrown(() -> hamiltonian_matrix(complex_one, 0.1, [0.3, 0.4], nothing))
     @test e isa IncorrectArgument &&
-        e.reason ==
+        e.msg ==
           "the coefficient, with `exp(im * t)`, of a term is a ComplexF64, not a real number"
     Hfull = diagm(ones(4))
     @test says(() -> @terms([2, 2], Hfull + X₁), "as in `W[1, 2]`")
@@ -691,7 +691,7 @@ end
     ref = hamiltonian_terms(from(spin_matrices))
     @test hamiltonian_terms(from(σ)) == ref == hamiltonian_terms(from(collect(σ)))
     e = thrown(() -> from(σ[1:2]))
-    @test e isa IncorrectArgument && occursin("3 names are given for 2 matrices", e.reason)
+    @test e isa IncorrectArgument && occursin("3 names are given for 2 matrices", e.msg)
     @test thrown(() -> from((σ[1], σ[2], ones(2, 3)))) isa IncorrectArgument
     # a name that is also a value of the user
     both(f) = says(f, "and also a value defined outside the block", "for the operator")
@@ -797,7 +797,7 @@ end
             abs2(U[1, 1](1)) → min
         end
     end
-    @test e isa ParsingError && occursin("is an operator", only(e.issues).reason)
+    @test e isa ParsingError && occursin("is an operator", only(e.issues).msg)
     e = thrown(() -> @qubit(
         C²,
         begin
@@ -1028,7 +1028,7 @@ end
         () -> @pair(sum(expectation(ψ(1), Z[k]) for k in 1:2) → min), "with the sums inside"
     )
     err = thrown(() -> @pair(2expectation(ψ(1), a₁) → min))
-    @test err isa IncorrectArgument && occursin("not Hermitian", err.reason)
+    @test err isa IncorrectArgument && occursin("not Hermitian", err.msg)
     # updates: what is written with an operator that changes
     q = @pair((2expectation(ψ(1), Y₁) ≤ 0.1, bound), (expectation(ψ(1), Y₂) → min))
     new = [0 1; 1 0]
@@ -1042,7 +1042,7 @@ end
     # the sites change, with the same dimension
     pre = PreModel(@pair(2expectation(ψ(1), Y₁) → min))
     quantum_state!(pre, [4], :state, "ψ"; replace=true)
-    @test any(i -> occursin("on sites of dimensions (2, 2)", i.reason), validate(pre))
+    @test any(i -> occursin("on sites of dimensions (2, 2)", i.msg), validate(pre))
 end
 
 @testset "initial time, time and variable" begin

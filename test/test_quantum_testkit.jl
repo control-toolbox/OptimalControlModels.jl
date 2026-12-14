@@ -12,7 +12,7 @@ const OCM = OptimalControlModels
     for p in problems()
         issues = check_problem(problem(p))
         @test isempty(issues)
-        isempty(issues) || foreach(i -> @info(p, i.reason), issues)
+        isempty(issues) || foreach(i -> @info(p, i.msg), issues)
         # the dynamics is that of the matrix of the Hamiltonian
         qu = build(problem(p).pre)
         q, m = initial_state(qu), control_dimension(qu)
@@ -65,11 +65,11 @@ end
     qu = build(problem(:two_spin_gate).pre)
     issues = check_getters(qu, (site_count=3, nope_getter=1, (quantum_state!)=1))
     @test length(issues) == 3
-    @test occursin("site_count returned 2, expected 3", issues[1].reason)
+    @test occursin("site_count returned 2, expected 3", issues[1].msg)
     pre = PreModel(qu)
     hamiltonian_term!(pre, 1, [0 1; 1 0], (t, u, v) -> im * u[1]; uses=:control, label=:c)
     issues = check_conventions(build(pre))
-    @test length(issues) == 1 && occursin(":c does not return a real", issues[1].reason)
+    @test length(issues) == 1 && occursin(":c does not return a real", issues[1].msg)
     # the getters of a quantum model are not those of a model
     ocp = build(OptimalControlModels.TestKit.problem(:control_free).pre)
     @test length(check_getters(ocp, (site_count=1,))) == 1

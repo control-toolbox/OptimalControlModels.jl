@@ -150,7 +150,7 @@ they are, with a type of its own and these methods:
 2. `Trajectories.domain(X)`, the interval `(a, b)` where it is defined (by default the
    field `domain`), and `Trajectories.with_domain(X, (t0, tf))`, a copy on
    ``[t_0, t_f]``, called by `Solution`; it throws an `IncorrectArgument`, whose
-   reason is reported, for a domain that its data do not cover (another exception is
+   message is reported, for a domain that its data do not cover (another exception is
    reported with its message);
 3. optionally `Trajectories.time_grid(X)`, its grid (by default `nothing`), used as the
    default grid of `computed_violation` and of `TestKit.check_solution`.
@@ -186,7 +186,7 @@ when declared, so models without them are unaffected. A model holds them in a
 `NamedTuple` (`extension_arguments(ocp)`, `argument(ocp, key)`), so `arguments(ocp)` is
 type-stable; `TestKit.check_conventions` passes one sample per extension argument
 (a scalar or a vector, from its dimension). The steps are: the argument type, with `parameter_dependence(::Parameter) =
-WithParameter()` (the trait of the model follows) and `is_time_dependent` left to its
+WithParameter` (the type, without parentheses) (the trait of the model follows) and `is_time_dependent` left to its
 default `false` (the display writes `λ`, not `λ(t)`); its setter `parameter!`, a call
 to `argument!`, after which callbacks take `(t, x, u, v, λ)` and `(x0, xf, v, λ)`; and
 `fix_parameter(ocp, λ̄)`, which returns the same problem with the callbacks closed over

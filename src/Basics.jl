@@ -1,13 +1,30 @@
 """
-Aliases, exceptions, traits and their predicates, and the generic functions that other
+Exceptions, traits and their predicates (those of CTBase, and a few more), and the generic functions that other
 submodules extend.
 """
 module Basics
 
+using CTBase: Exceptions, Traits
+using .Exceptions:
+    CTException, IncorrectArgument, PreconditionError, NotImplemented, ParsingError, Issue
+using .Traits:
+    TimeDependence,
+    Autonomous,
+    NonAutonomous,
+    ControlDependence,
+    WithControl,
+    ControlFree,
+    VariableDependence,
+    WithVariable,
+    NoVariable
+using .Traits: time_dependence, control_dependence, variable_dependence
+using .Traits: is_autonomous, is_nonautonomous, has_control, is_control_free, has_variable
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Compat: @compat
 
-export OCMException,
+# The exceptions and the traits of the time, the control and the variable are those of CTBase:
+# one owner for each name. OCM adds its methods to them, and exports them again.
+export CTException,
     IncorrectArgument,
     PreconditionError,
     NotImplemented,
@@ -19,6 +36,7 @@ export TimeDependence, Autonomous, NonAutonomous
 export ControlDependence, WithControl, ControlFree
 export VariableDependence, WithVariable, NoVariable
 export ParameterDependence, WithParameter, NoParameter
+export time_dependence, control_dependence, variable_dependence
 export is_autonomous,
     is_nonautonomous, has_control, is_control_free, has_variable, has_parameter
 export name, dimension, components
@@ -27,107 +45,8 @@ export name, dimension, components
 # Exceptions
 # ---------------------------------------------------------------------------------------
 
-"""
-$(TYPEDEF)
-
-Abstract type of the exceptions thrown by OptimalControlModels. Every subtype has the
-fields `reason` (what is wrong), `suggestion` (how to fix it) and `context` (where it
-was detected).
-"""
-abstract type OCMException <: Exception end
-
-"""
-$(TYPEDEF)
-
-A setter or a getter received an invalid value. `got` and `expected`, when set, say
-what was received and what was expected.
-
-$(TYPEDFIELDS)
-"""
-struct IncorrectArgument <: OCMException
-    "what is wrong"
-    reason::String
-    "what was received (empty if not given)"
-    got::String
-    "what was expected (empty if not given)"
-    expected::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
-end
-function IncorrectArgument(
-    reason::AbstractString; got="", expected="", suggestion="", context=""
-)
-    return IncorrectArgument(
-        string(reason), string(got), string(expected), string(suggestion), string(context)
-    )
-end
-
-"""
-$(TYPEDEF)
-
-A call came at the wrong moment: a second call of a setter without `replace=true`, a
-requirement not declared, an unknown label, and so on.
-
-$(TYPEDFIELDS)
-"""
-struct PreconditionError <: OCMException
-    "what is wrong"
-    reason::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
-end
-function PreconditionError(reason::AbstractString; suggestion="", context="")
-    return PreconditionError(string(reason), string(suggestion), string(context))
-end
-
-"""
-$(TYPEDEF)
-
-A method that an extension type must define is missing: a fallback of an extension
-interface (a dynamics form, an objective term, a constraint kind or declaration) was
-reached. `required_method` names the method to add.
-
-$(TYPEDFIELDS)
-"""
-struct NotImplemented <: OCMException
-    "what is wrong"
-    reason::String
-    "the method to define"
-    required_method::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
-end
-function NotImplemented(
-    reason::AbstractString; required_method="", suggestion="", context=""
-)
-    return NotImplemented(
-        string(reason), string(required_method), string(suggestion), string(context)
-    )
-end
-
-"""
-$(TYPEDEF)
-
-One problem found by `build` or `validate`.
-
-$(TYPEDFIELDS)
-"""
-struct Issue
-    "what is wrong"
-    reason::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
-end
-function Issue(reason::AbstractString; suggestion="", context="")
-    return Issue(string(reason), string(suggestion), string(context))
+function _count_text(issues)
+    return length(issues) == 1 ? "1 inconsistency" : "$(length(issues)) inconsistencies"
 end
 
 """
@@ -137,21 +56,19 @@ $(TYPEDEF)
 
 $(TYPEDFIELDS)
 """
-struct InconsistentModel <: OCMException
+struct InconsistentModel <: CTException
     "summary of what is wrong"
-    reason::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
+    msg::String
+    "how to fix it, or `nothing`"
+    suggestion::Union{String,Nothing}
+    "where it was detected, or `nothing`"
+    context::Union{String,Nothing}
     "every problem found"
     issues::Vector{Issue}
 end
 function InconsistentModel(issues::Vector{Issue}; context="build")
-    k = length(issues)
-    reason = k == 1 ? "1 inconsistency found" : "$k inconsistencies found"
     return InconsistentModel(
-        reason, "fix every issue listed below", string(context), issues
+        "$(_count_text(issues)) found", "fix every issue listed below", context, issues
     )
 end
 
@@ -163,128 +80,70 @@ found.
 
 $(TYPEDFIELDS)
 """
-struct InconsistentSolution <: OCMException
+struct InconsistentSolution <: CTException
     "summary of what is wrong"
-    reason::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
+    msg::String
+    "how to fix it, or `nothing`"
+    suggestion::Union{String,Nothing}
+    "where it was detected, or `nothing`"
+    context::Union{String,Nothing}
     "every problem found"
     issues::Vector{Issue}
 end
 function InconsistentSolution(issues::Vector{Issue}; context="Solution")
-    k = length(issues)
-    reason = k == 1 ? "1 inconsistency found" : "$k inconsistencies found"
     return InconsistentSolution(
-        reason, "fix every issue listed below", string(context), issues
+        "$(_count_text(issues)) found", "fix every issue listed below", context, issues
     )
 end
 
-"""
-$(TYPEDEF)
-
-Statements of a block (`@def`, `@update`, `@update!`) are not understood; `issues` holds
-every problem found, each with its statement, its file and its line.
-
-$(TYPEDFIELDS)
-"""
-struct ParsingError <: OCMException
-    "summary of what is wrong"
-    reason::String
-    "how to fix it"
-    suggestion::String
-    "where it was detected"
-    context::String
-    "every problem found"
-    issues::Vector{Issue}
-end
-function ParsingError(issues::Vector{Issue}; context="")
+# The statements of a block (`@def`, `@update`, `@update!`) that are not understood, each with
+# its statement, its file and its line. The suggestions are those of the issues.
+function parsing_error(issues::Vector{Issue})
     k = length(issues)
-    reason = k == 1 ? "1 statement is not understood" : "$k statements are not understood"
-    suggestion = k == 1 ? only(issues).suggestion : "fix every issue listed below"
-    return ParsingError(reason, suggestion, string(context), issues)
-end
-
-function _show_fields(io::IO, e)
-    isempty(e.suggestion) || print(io, "\n  suggestion: ", e.suggestion)
-    isempty(e.context) || print(io, "\n  context: ", e.context)
-    return nothing
-end
-
-function Base.showerror(io::IO, e::PreconditionError)
-    print(io, nameof(typeof(e)), ": ", e.reason)
-    return _show_fields(io, e)
-end
-
-function Base.showerror(io::IO, e::IncorrectArgument)
-    print(io, nameof(typeof(e)), ": ", e.reason)
-    isempty(e.got) || print(io, "\n  got: ", e.got)
-    isempty(e.expected) || print(io, "\n  expected: ", e.expected)
-    return _show_fields(io, e)
-end
-
-function Base.showerror(io::IO, e::NotImplemented)
-    print(io, nameof(typeof(e)), ": ", e.reason)
-    isempty(e.required_method) || print(io, "\n  required method: ", e.required_method)
-    return _show_fields(io, e)
+    msg = k == 1 ? "1 statement is not understood" : "$k statements are not understood"
+    return ParsingError(msg; issues)
 end
 
 # The same exception with another suggestion or context, every other field kept: for an
 # error rethrown where more is known of where it happened.
 function amend(e::IncorrectArgument; suggestion=e.suggestion, context=e.context)
-    return IncorrectArgument(e.reason; e.got, e.expected, suggestion, context)
+    return IncorrectArgument(e.msg; e.got, e.expected, suggestion, context)
 end
 function amend(e::PreconditionError; suggestion=e.suggestion, context=e.context)
-    return PreconditionError(e.reason; suggestion, context)
+    return PreconditionError(e.msg; e.reason, suggestion, context)
 end
 function amend(e::NotImplemented; suggestion=e.suggestion, context=e.context)
-    return NotImplemented(e.reason; e.required_method, suggestion, context)
+    return NotImplemented(e.msg; e.required_method, suggestion, context)
 end
 
-function Base.show(io::IO, ::MIME"text/plain", i::Issue)
-    print(io, i.reason)
-    isempty(i.suggestion) || print(io, " (", i.suggestion, ")")
-    isempty(i.context) || print(io, " [", i.context, "]")
-    return nothing
-end
-
-function Base.showerror(
-    io::IO, e::Union{InconsistentModel,InconsistentSolution,ParsingError}
-)
-    print(io, nameof(typeof(e)), ": ", e.reason)
-    for (k, i) in enumerate(e.issues)
-        print(io, "\n  ", k, ". ")
-        show(io, MIME"text/plain"(), i)
+# An error as a part of a message: the exceptions of CTBase are displayed in a frame of several
+# lines, which has no place there.
+error_text(e) = sprint(showerror, e)
+error_text(e::Union{InconsistentModel,InconsistentSolution}) = sprint(showerror, e)
+function error_text(e::CTException)
+    said = String[e.msg]
+    for f in (:reason, :got, :expected, :required_method, :suggestion, :context)
+        x = hasfield(typeof(e), f) ? getfield(e, f) : nothing
+        isnothing(x) || push!(said, "$(replace(string(f), '_' => ' ')): $x")
     end
-    isempty(e.context) || print(io, "\n  context: ", e.context)
+    e isa ParsingError && append!(said, (i.msg for i in e.issues))
+    return string(nameof(typeof(e)), ": ", join(said, "; "))
+end
+
+function Base.showerror(io::IO, e::Union{InconsistentModel,InconsistentSolution})
+    print(io, nameof(typeof(e)), ": ", e.msg)
+    for (k, i) in enumerate(e.issues)
+        print(io, "\n  ", k, ". ", i.msg)
+        isnothing(i.suggestion) || print(io, " (", i.suggestion, ")")
+        isnothing(i.context) || print(io, " [", i.context, "]")
+    end
+    isnothing(e.context) || print(io, "\n  context: ", e.context)
     return nothing
 end
 
 # ---------------------------------------------------------------------------------------
 # Traits
 # ---------------------------------------------------------------------------------------
-
-"Time dependence of a problem: `Autonomous` or `NonAutonomous`."
-abstract type TimeDependence end
-"The functions of the problem do not depend on the time explicitly."
-struct Autonomous <: TimeDependence end
-"The functions of the problem may depend on the time explicitly."
-struct NonAutonomous <: TimeDependence end
-
-"Control dependence of a problem: `WithControl` or `ControlFree`."
-abstract type ControlDependence end
-"The problem has a control."
-struct WithControl <: ControlDependence end
-"The problem has no control."
-struct ControlFree <: ControlDependence end
-
-"Variable dependence of a problem: `WithVariable` or `NoVariable`."
-abstract type VariableDependence end
-"The problem has an optimisation variable."
-struct WithVariable <: VariableDependence end
-"The problem has no optimisation variable."
-struct NoVariable <: VariableDependence end
 
 "Parameter dependence of a problem: `WithParameter` or `NoParameter`."
 abstract type ParameterDependence end
@@ -296,46 +155,8 @@ struct NoParameter <: ParameterDependence end
 """
 $(TYPEDSIGNATURES)
 
-Whether the problem is autonomous. Methods on trait values here; on models in `Models`.
-"""
-is_autonomous(::Autonomous) = true
-is_autonomous(::NonAutonomous) = false
-
-"""
-$(TYPEDSIGNATURES)
-
-Whether the problem is non-autonomous.
-"""
-is_nonautonomous(x) = !is_autonomous(x)
-
-"""
-$(TYPEDSIGNATURES)
-
-Whether the problem has a control.
-"""
-has_control(::WithControl) = true
-has_control(::ControlFree) = false
-
-"""
-$(TYPEDSIGNATURES)
-
-Whether the problem has no control.
-"""
-is_control_free(x) = !has_control(x)
-
-"""
-$(TYPEDSIGNATURES)
-
-Whether the problem has an optimisation variable.
-"""
-has_variable(::WithVariable) = true
-has_variable(::NoVariable) = false
-
-"""
-$(TYPEDSIGNATURES)
-
 Whether the problem has a parameter: an extension argument whose
-`parameter_dependence` is `WithParameter()` (none of the arguments of v0.1 is one).
+`parameter_dependence` is `WithParameter` (none of the arguments of v0.1 is one).
 """
 has_parameter(::WithParameter) = true
 has_parameter(::NoParameter) = false

@@ -7,6 +7,7 @@ module Abstract
 using DocStringExtensions: TYPEDSIGNATURES
 using Unicode: Unicode
 using ..Basics
+using ..Basics: Basics
 using ..Arguments
 using ..Times: interior_points, _ordered
 using ..Dynamics
@@ -70,7 +71,7 @@ end
 function _misuse(reason, suggestion, source)
     context = string(source.file, ":", source.line)
     issue = Issue(reason; suggestion, context)
-    return :(throw($(ParsingError([issue]))))
+    return :(throw($(Basics.parsing_error([issue]))))
 end
 
 function _code(f, e, mod, source, args...)
@@ -153,13 +154,15 @@ missing_statement(::Val{:objective!}) = "add `… → min`"
 
 function _in_statements(i::Issue)
     suggestion = i.suggestion
-    if startswith(suggestion, "add pieces with dynamics!")
+    if isnothing(suggestion)
+        # nothing to rewrite
+    elseif startswith(suggestion, "add pieces with dynamics!")
         suggestion = "add `∂(x[i])(t) == …` for each of them"
     elseif startswith(suggestion, "call ")
         setter = Symbol(chopprefix(suggestion, "call "))
         suggestion = something(missing_statement(Val(setter)), suggestion)
     end
-    return Issue(i.reason; suggestion, context=i.context)
+    return Issue(i.msg; suggestion, context=i.context)
 end
 
 "A new model, with the statements applied."
@@ -224,11 +227,12 @@ end
 
 function _issue(f::Failure)
     e = f.error
-    return Issue(e.reason; suggestion=_suggestion(e), context=_where(f.statement))
+    return Issue(e.msg; suggestion=_suggestion(e), context=_where(f.statement))
 end
 
 # the setters suggest their keyword; in a block, it is a word
 function _suggestion(e)
+    isnothing(e.suggestion) && return nothing
     occursin(r"^call .*with replace=true", e.suggestion) || return e.suggestion
     return "to replace it, end the statement with `, replace`"
 end
@@ -239,11 +243,11 @@ function _throw(failures)
     if length(failures) == 1
         (; statement, error) = only(failures)
         if error isa Union{IncorrectArgument,PreconditionError,NotImplemented}
-            context = string(error.context, ", in ", _where(statement))
+            context = join(filter(!isnothing, [error.context, _where(statement)]), ", in ")
             throw(Basics.amend(error; suggestion=_suggestion(error), context))
         end
     end
-    return throw(ParsingError(map(_issue, failures)))
+    return throw(Basics.parsing_error(map(_issue, failures)))
 end
 
 function _attempt(f, failures, s::Statement)
@@ -256,7 +260,7 @@ function _attempt(f, failures, s::Statement)
             Union{ResolutionFailure,IncorrectArgument,PreconditionError,NotImplemented}
         )
             # a value that a setter does not take
-            e = ResolutionFailure("not accepted: $(sprint(showerror, e))", "")
+            e = ResolutionFailure("not accepted: $(Basics.error_text(e))", nothing)
         end
         push!(failures, Failure(s, e))
     end
@@ -926,7 +930,7 @@ function _hidden(tab::NameTable, e)
         meaning_of(tab, n)[1] in (:state, :control) &&
             return "`$n` is a local name here, not the one of the problem: rename it"
     end
-    return ""
+    return nothing
 end
 
 # returns the label; not specialised on `kw`, which holds a function of its own for each statement

@@ -69,7 +69,7 @@ using .Display:
     component_names
 
 # User API
-export OCMException,
+export CTException,
     IncorrectArgument,
     PreconditionError,
     NotImplemented,

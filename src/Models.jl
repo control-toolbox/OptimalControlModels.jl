@@ -7,7 +7,7 @@ module Models
 using DocStringExtensions: TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using OrderedCollections: OrderedDict
 using ..Basics
-using ..Basics: Basics, is_autonomous, has_control, has_variable, has_parameter
+using ..Basics: Basics, Traits, has_parameter
 using ..Basics: reads_time, obsolete_reason, unfit_reason
 using ..Arguments
 using ..Arguments: is_complex
@@ -86,7 +86,7 @@ dependence, `VD` variable dependence, `PD` parameter dependence), so the predica
 resolved at compile time. Read it with the getters; reopen it with `PreModel(ocp)`.
 
 The type parameters are not part of the API: their number and order may change in any
-release. Dispatch on the trait values (`time_dependence(ocp)`, …) or use the predicates.
+release. Dispatch on the traits (`time_dependence(ocp)`, …, which are types) or use the predicates.
 
 $(TYPEDFIELDS)
 """
@@ -131,7 +131,7 @@ struct Model{
     "labels given by default, not by the user"
     default_labels::Set{Symbol}
     "time dependence declared (`nothing` when it is inferred), kept for reopening"
-    declared_time_dependence::Union{Nothing,TimeDependence}
+    declared_time_dependence::Union{Nothing,Type{<:TimeDependence}}
     "abstract definition"
     definition::DEF
 end
@@ -187,7 +187,7 @@ function _known_time_dependence(pre::PreModel)
     # a dynamics without any function does not depend on the time
     some = !isempty(known) || !isnothing(pre.dynamics)
     complete = some && !any(isnothing, known)
-    return (any(k -> k === true, known) ? NonAutonomous() : Autonomous()), complete
+    return (any(k -> k === true, known) ? NonAutonomous : Autonomous), complete
 end
 
 function _dimensions(pre::PreModel)
@@ -255,7 +255,19 @@ function validate(pre::PreModel)
             append!(issues, term_issues(t, st))
         end
     end
-    append!(issues, state_issues(st, pre, time_dependence(pre) === Autonomous()))
+    append!(issues, state_issues(st, pre, time_dependence(pre) === Autonomous))
+    # a value, `WithParameter()`, would count as no parameter
+    for (key, a) in pre.extensions
+        d = parameter_dependence(a)
+        d isa Type{<:ParameterDependence} || push!(
+            issues,
+            Issue(
+                "parameter_dependence of the argument :$key is $(repr(d)), not a type";
+                suggestion="return WithParameter or NoParameter, without parentheses",
+                context="build",
+            ),
+        )
+    end
     if !isnothing(tm)
         q = isnothing(va) ? 0 : dimension(va)
         p0, pf = initial_point(tm), final_point(tm)
@@ -331,9 +343,6 @@ function validate(pre::PreModel)
     return issues
 end
 
-_dependence(::Nothing, ::Type{A}, ::Type{B}) where {A,B} = B()
-_dependence(_, ::Type{A}, ::Type{B}) where {A,B} = A()
-
 """
 $(TYPEDSIGNATURES)
 
@@ -345,11 +354,11 @@ constraints are reported by a warning; the editing functions on models (`rebuild
 function build(pre::PreModel; warn::Bool=true)
     issues = validate(pre)
     isempty(issues) || throw(InconsistentModel(issues))
-    TD = typeof(time_dependence(pre))
-    CD = typeof(_dependence(pre.control, WithControl, ControlFree))
-    VD = typeof(_dependence(pre.variable, WithVariable, NoVariable))
+    TD = time_dependence(pre)
+    CD = isnothing(pre.control) ? ControlFree : WithControl
+    VD = isnothing(pre.variable) ? NoVariable : WithVariable
     ext = NamedTuple{Tuple(keys(pre.extensions))}(Tuple(values(pre.extensions)))
-    PD = if any(a -> parameter_dependence(a) isa WithParameter, values(ext))
+    PD = if any(a -> parameter_dependence(a) === WithParameter, values(ext))
         WithParameter
     else
         NoParameter
@@ -510,25 +519,52 @@ end
 # Traits
 # ---------------------------------------------------------------------------------------
 
-"Time dependence of the model (a trait value)."
-time_dependence(::Model{TD}) where {TD} = TD()
-"Control dependence of the model (a trait value)."
-control_dependence(::Model{TD,CD}) where {TD,CD} = CD()
-"Variable dependence of the model (a trait value)."
-variable_dependence(::Model{TD,CD,VD}) where {TD,CD,VD} = VD()
-"Parameter dependence of the model (a trait value)."
-Arguments.parameter_dependence(::Model{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD()
+"Time dependence of the model: `Autonomous` or `NonAutonomous`, a type."
+Basics.time_dependence(::Model{TD}) where {TD} = TD
+"Control dependence of the model: `WithControl` or `ControlFree`, a type."
+Basics.control_dependence(::Model{TD,CD}) where {TD,CD} = CD
+"Variable dependence of the model: `WithVariable` or `NoVariable`, a type."
+Basics.variable_dependence(::Model{TD,CD,VD}) where {TD,CD,VD} = VD
+"Parameter dependence of the model: `WithParameter` or `NoParameter`, a type."
+Arguments.parameter_dependence(::Model{TD,CD,VD,PD}) where {TD,CD,VD,PD} = PD
 
-time_dependence(::Type{<:Model{TD}}) where {TD} = TD()
-control_dependence(::Type{<:Model{TD,CD}}) where {TD,CD} = CD()
-variable_dependence(::Type{<:Model{TD,CD,VD}}) where {TD,CD,VD} = VD()
-Arguments.parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD()
+Basics.time_dependence(::Type{<:Model{TD}}) where {TD} = TD
+Basics.control_dependence(::Type{<:Model{TD,CD}}) where {TD,CD} = CD
+Basics.variable_dependence(::Type{<:Model{TD,CD,VD}}) where {TD,CD,VD} = VD
+Arguments.parameter_dependence(::Type{<:Model{TD,CD,VD,PD}}) where {TD,CD,VD,PD} = PD
 
+# Every model has the traits of CTBase. The predicates check what the methods of another type of
+# model return: with a value, `Autonomous()`, they would all be false.
 const _ModelOrType = Union{AbstractModel,Type{<:AbstractModel}}
-Basics.is_autonomous(m::_ModelOrType) = is_autonomous(time_dependence(m))
-Basics.has_control(m::_ModelOrType) = has_control(control_dependence(m))
-Basics.has_variable(m::_ModelOrType) = has_variable(variable_dependence(m))
-Basics.has_parameter(m::_ModelOrType) = has_parameter(parameter_dependence(m))
+Traits.has_time_dependence_trait(::_ModelOrType) = true
+Traits.has_control_dependence_trait(::_ModelOrType) = true
+Traits.has_variable_dependence_trait(::_ModelOrType) = true
+@inline function _trait(accessor::A, m, ::Type{F}) where {A,F}
+    d = accessor(m)
+    d isa Type{<:F} || _not_a_trait(accessor, m, d)
+    return d
+end
+@noinline function _not_a_trait(accessor, m, d)
+    T = m isa Type ? m : typeof(m)
+    return throw(
+        IncorrectArgument(
+            "$(nameof(accessor)) of a $(nameof(T)) is not a type";
+            got=repr(d),
+            suggestion="return the type, without parentheses",
+            context="traits of a model",
+        ),
+    )
+end
+for (f, accessor, F, T) in (
+    (:is_autonomous, :time_dependence, :TimeDependence, :Autonomous),
+    (:is_nonautonomous, :time_dependence, :TimeDependence, :NonAutonomous),
+    (:has_control, :control_dependence, :ControlDependence, :WithControl),
+    (:is_control_free, :control_dependence, :ControlDependence, :ControlFree),
+    (:has_variable, :variable_dependence, :VariableDependence, :WithVariable),
+    (:has_parameter, :parameter_dependence, :ParameterDependence, :WithParameter),
+)
+    @eval Basics.$f(m::_ModelOrType) = _trait($accessor, m, $F) === $T
+end
 
 # ---------------------------------------------------------------------------------------
 # Arguments
@@ -900,7 +936,7 @@ function check_supported(
     return throw(
         IncorrectArgument(
             "the model has members this consumer does not handle: " *
-            join((i.reason for i in issues), "; ");
+            join((i.msg for i in issues), "; ");
             suggestion="handle them, or refuse the model",
             context="check_supported",
         ),
@@ -1192,9 +1228,9 @@ Time dependence of the pre-model: non-autonomous when a statement contains the t
 otherwise the one declared, otherwise autonomous when all the functions that could depend on
 the time come from statements, otherwise `nothing`.
 """
-function time_dependence(pre::PreModel)::Union{Nothing,TimeDependence}
+function Basics.time_dependence(pre::PreModel)::Union{Nothing,Type{<:TimeDependence}}
     known, complete = _known_time_dependence(pre)
-    known === NonAutonomous() && return known
+    known === NonAutonomous && return known
     td = pre.time_dependence
     return isnothing(td) && complete ? known : td
 end

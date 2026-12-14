@@ -46,7 +46,7 @@ end
         e
     end
     @test err isa InconsistentModel
-    rs = [i.reason for i in err.issues]
+    rs = [i.msg for i in err.issues]
     @test any(occursin("time is not declared", r) for r in rs)
     @test any(occursin("objective is not declared", r) for r in rs)
     @test any(occursin("time_dependence is not declared", r) for r in rs)
@@ -61,14 +61,14 @@ end
     variable!(pre, 1, "w"; replace=true)
     @test isempty(validate(pre))
     remove_variable!(pre)    # simulate a removal
-    @test any(occursin("free but no variable", i.reason) for i in validate(pre))
+    @test any(occursin("free but no variable", i.msg) for i in validate(pre))
     pre = problem(:free_times).pre
     variable!(pre, 1, "T"; replace=true)    # index 2 is now outside
-    @test any(occursin("outside the variable", i.reason) for i in validate(pre))
+    @test any(occursin("outside the variable", i.msg) for i in validate(pre))
     @test_throws InconsistentModel build(pre)
     pre = problem(:partial_dynamics).pre
     state!(pre, 4; replace=true)
-    @test any(occursin("rows [4]", i.reason) for i in validate(pre))
+    @test any(occursin("rows [4]", i.msg) for i in validate(pre))
 end
 
 @testset "getters: values" begin
@@ -103,9 +103,9 @@ end
         has_control(typeof(ocp)) &&
         has_variable(typeof(ocp))
     @test !has_parameter(ocp)
-    @test time_dependence(ocp) === Autonomous()
-    @test control_dependence(ocp) === WithControl()
-    @test variable_dependence(ocp) === WithVariable()
+    @test time_dependence(ocp) === Autonomous
+    @test control_dependence(ocp) === WithControl
+    @test variable_dependence(ocp) === WithVariable
     # merging aliases
     ocp = build_quiet(problem(:all_constraints).pre)
     blk = state_constraints_box(ocp)

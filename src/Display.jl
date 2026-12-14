@@ -109,7 +109,7 @@ function _names(
 end
 function _names(pre::PreModel)
     fs = formulas(definition(pre))
-    autonomous = time_dependence(pre) isa Autonomous
+    autonomous = time_dependence(pre) === Autonomous
     return _names(
         pre.time,
         pre.times,
@@ -122,7 +122,14 @@ function _names(pre::PreModel)
     )
 end
 # a model type without its traits is shown with the time
-_is_autonomous(ocp) = hasmethod(time_dependence, Tuple{typeof(ocp)}) && is_autonomous(ocp)
+function _is_autonomous(ocp)
+    return try
+        is_autonomous(ocp)
+    catch e
+        e isa NotImplemented || rethrow()
+        false
+    end
+end
 function _names(ocp::AbstractModel)
     fs = formulas(ocp.definition)
     return _names(
@@ -506,8 +513,8 @@ function _definition_line(io, d)
 end
 
 _td(::Nothing) = "time dependence not declared"
-_td(::Autonomous) = "autonomous"
-_td(::NonAutonomous) = "non-autonomous"
+_td(::Type{Autonomous}) = "autonomous"
+_td(::Type{NonAutonomous}) = "non-autonomous"
 
 # ---------------------------------------------------------------------------------------
 # show

@@ -144,7 +144,7 @@ end
         e
     end
     @test e isa InconsistentSolution
-    reasons = [i.reason for i in e.issues]
+    reasons = [i.msg for i in e.issues]
     @test any(contains("cost is missing"), reasons)
     @test any(contains("succeeded is missing"), reasons)
     @test any(contains("has no variable"), reasons)
@@ -353,7 +353,7 @@ end
         e
     end
     @test e isa InconsistentSolution
-    reasons = [i.reason for i in e.issues]
+    reasons = [i.msg for i in e.issues]
     @test any(contains("lower multipliers of :boundary are not zero"), reasons)
     @test any(contains("equality multipliers of :path are not zero"), reasons)
     @test any(contains("multipliers of :variable have the wrong shape"), reasons)
@@ -447,7 +447,7 @@ const TK = OCM.TestKit
         successful=true,
         multipliers=(boundary=multipliers(S, :boundary),),
     )
-    reasons = [i.reason for i in TK.check_solution(bad; grid=g)]
+    reasons = [i.msg for i in TK.check_solution(bad; grid=g)]
     @test any(contains("stationarity"), reasons)
     @test any(contains("transversality"), reasons)
     L = TK.exact_solution(:linear_max)
@@ -460,14 +460,14 @@ const TK = OCM.TestKit
         successful=true,
         multipliers=(boundary=(equality=-1.0,), control=(lower=t -> 1.0,)),
     )
-    reasons = [i.reason for i in TK.check_solution(flip; grid=range(0, 1; length=11))]
+    reasons = [i.msg for i in TK.check_solution(flip; grid=range(0, 1; length=11))]
     @test any(contains("complementarity of :u_box"), reasons)
     @test any(contains("stationarity"), reasons)
     # a wrong state: the dynamics and the constraints
     wrong = Solution(
         model(L); state=t -> 2t, control=control(L), objective=1.0, successful=true
     )
-    reasons = [i.reason for i in TK.check_solution(wrong; grid=range(0, 1; length=11))]
+    reasons = [i.msg for i in TK.check_solution(wrong; grid=range(0, 1; length=11))]
     @test any(contains("the dynamics"), reasons)
     # no grid
     @test !isempty(TK.check_solution(L))
@@ -503,7 +503,7 @@ OCM.Trajectories.with_domain(X::Affine, d) = Affine(X.a, X.b, Float64.(d))
     @test_throws DomainError state(sol)(2.0)
 end
 
-fails(sol; kw...) = [i.reason for i in TK.check_solution(sol; kw...)]
+fails(sol; kw...) = [i.msg for i in TK.check_solution(sol; kw...)]
 has(rs, what) = any(contains(what), rs)
 
 # the solution `s` with some of its parts changed
@@ -831,7 +831,7 @@ end
             String[]
         catch e
             e isa InconsistentSolution || rethrow()
-            [i.reason for i in e.issues]
+            [i.msg for i in e.issues]
         end
     @test isempty(reported())
     @test has(reported(; state=t -> t + 0im), "the state are not real")
@@ -852,6 +852,13 @@ end
     @test_throws MethodError constraints_violation(bad; grid=[0.5])
 end
 
+# a trajectory whose domain cannot be read
+struct BadDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
+OCM.Trajectories.domain(::BadDomain) = throw(IncorrectArgument("no grid"; got="0 points"))
+# a trajectory that cannot be put on [t0, tf], with an error of its own
+struct FixedDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
+OCM.Trajectories.domain(::FixedDomain) = (-1.0, 2.0)
+OCM.Trajectories.with_domain(::FixedDomain, d) = error("no restriction")
 struct NoDomain <: OCM.Trajectories.AbstractTrajectory{(2,)} end
 OCM.Trajectories.value_at(::NoDomain, t) = [0.0, 0.0]
 struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
@@ -866,16 +873,20 @@ struct OldSize <: OCM.Trajectories.AbstractTrajectory{2} end
             e isa InconsistentSolution || rethrow()
             only(e.issues)
         end
-    @test contains(only_issue(; iterations=big(10)^30).reason, "number of iterations")
-    @test contains(only_issue(; state=NoDomain()).reason, "does not define domain(X)")
+    @test contains(only_issue(; iterations=big(10)^30).msg, "number of iterations")
+    @test contains(only_issue(; state=NoDomain()).msg, "does not define domain(X)")
+    @test only_issue(; state=BadDomain()).msg ==
+        "the domain of the state cannot be read: IncorrectArgument: no grid; got: 0 points"
+    i = only_issue(; state=FixedDomain())
+    @test contains(i.msg, "is not defined on [t0, tf]") && i.suggestion == "no restriction"
     @test contains(only_issue(; state=OldSize()).suggestion, "AbstractTrajectory{(2,)}")
     @test only_issue(; costate_normalisation=-1.0) === nothing      # a real number is taken
     i = only_issue(; costate_normalisation=-2)
-    @test contains(i.reason, "is not 0 or -1") && contains(i.suggestion, "divide")
-    @test contains(only_issue(; costate_normalisation="n").reason, "is not 0 or -1")
+    @test contains(i.msg, "is not 0 or -1") && contains(i.suggestion, "divide")
+    @test contains(only_issue(; costate_normalisation="n").msg, "is not 0 or -1")
     # a function that throws its own DomainError is not a question of domain
     i = only_issue(; state=t -> [sqrt(t - 0.5), 0.0])
-    @test contains(i.reason, "cannot be evaluated at t0") && contains(i.reason, "sqrt")
+    @test contains(i.msg, "cannot be evaluated at t0") && contains(i.msg, "sqrt")
 end
 
 @testset "the rows of a producer's trajectory of one row" begin
@@ -904,9 +915,9 @@ end
             end
         e = error_of([0.0, 1.2, 0.5, 1.5])
         @test e isa IncorrectArgument && e.got == "1.2, 1.5" && e.context == ctx
-        @test e.reason == "2 points of the grid are outside [t0, tf] = [0.0, 1.0]"
+        @test e.msg == "2 points of the grid are outside [t0, tf] = [0.0, 1.0]"
         @test contains(e.suggestion, "range(0.0, 1.0; length=101)")
-        @test startswith(error_of([-0.1]).reason, "1 point of the grid is outside")
+        @test startswith(error_of([-0.1]).msg, "1 point of the grid is outside")
         @test error_of(2:0.5:9).got == "2.0, 2.5, 3.0, 3.5, 4.0, …"
         @test error_of([NaN]) isa IncorrectArgument
         # outside by rounding: accepted, as by the trajectories
@@ -938,9 +949,9 @@ end
             e
         end
     e = error_of(:nonsense)
-    @test e isa IncorrectArgument && contains(e.reason, "unknown constraint kind :nonsense")
+    @test e isa IncorrectArgument && contains(e.msg, "unknown constraint kind :nonsense")
     e = error_of(l)
-    @test e isa IncorrectArgument && contains(e.reason, ":$l is the label of a constraint")
+    @test e isa IncorrectArgument && contains(e.msg, ":$l is the label of a constraint")
     @test contains(e.suggestion, "multiplier(sol, :$l)")
     # a kind of the package that the model does not have
     @test !has_constraints(model(s), :path) && error_of(:path) isa PreconditionError
