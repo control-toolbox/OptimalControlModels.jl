@@ -939,9 +939,7 @@ function _values_of_rows(b::BoxBlock{K,T,R}, ocp) where {K,T,R}
     return Models._Components(position, R == 1 ? b.indices[1] : b.indices)
 end
 # among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
-box_position(::StateBox) = 2
-box_position(::ControlBox) = 3
-box_position(::VariableBox) = 3
+box_position(kind::AbstractBoxKind) = kind isa StateBox ? 2 : 3
 
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)

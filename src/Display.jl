@@ -693,8 +693,9 @@ function Base.show(io::IO, ts::TimeRegistry)
 end
 
 # a trajectory: the size of its values, then what it is made of
-_size_text(::AbstractTrajectory{()}) = "number"
-_size_text(X::AbstractTrajectory) = string(join(value_size(X), " × "), " values")
+function _size_text(X::AbstractTrajectory{N}) where {N}
+    return N === () ? "number" : string(join(value_size(X), " × "), " values")
+end
 function Base.show(io::IO, X::AbstractTrajectory)
     print(io, nameof(typeof(X)), "(", _size_text(X))
     grid = time_grid(X)

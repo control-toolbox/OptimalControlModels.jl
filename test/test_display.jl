@@ -110,5 +110,10 @@ end
         "SelectedTrajectory(number, 3 nodes on [0.0, 2.0])"
     @test repr(T.ConstantTrajectory(1.0)) == "ConstantTrajectory(number)"
     @test repr(T.FunctionTrajectory(t -> [t, t], 2)) == "FunctionTrajectory(2 values)"
+    # the trajectories made complex
+    @test T.to_complex(T.ConstantTrajectory(1.0))(0.5) === 1.0 + 0im
+    Z = T.to_complex(T.SelectedTrajectory(X, 1:1))
+    @test T.to_complex(Z) === Z && Z(1.0) === 2.0 + 0im
+    @test repr(Z) == "ComplexTrajectory(number, 3 nodes on [0.0, 2.0])"
     @test repr(T.ConstantTrajectory(zeros(2, 3))) == "ConstantTrajectory(2 × 3 values)"
 end
