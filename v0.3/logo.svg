@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 443.293 443.293">
+<title>OptimalControlModels.jl</title>
+<!-- Logo of OptimalControlModels.jl. Derived from the Julia logo, Copyright (c) 2012-2022 Stefan
+Karpinski (https://github.com/JuliaLang/julia-logo-graphics): its colours and its three dots, with
+braces and a circle added. Licence: CC BY-NC-SA 4.0, see LICENSE-LOGO.txt in this folder. -->
+<circle cx="221.646" cy="221.646" r="215.15" fill="#fff"/>
+<path d="M 133.646 103.646 C 99.646 103.646 93.646 117.646 93.646 145.646 L 93.646 179.646 C 93.646 205.646 81.646 221.646 59.646 221.646 C 81.646 221.646 93.646 237.646 93.646 263.646 L 93.646 297.646 C 93.646 325.646 99.646 339.646 133.646 339.646" fill="none" stroke="#4063d8" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 309.646 103.646 C 343.646 103.646 349.646 117.646 349.646 145.646 L 349.646 179.646 C 349.646 205.646 361.646 221.646 383.646 221.646 C 361.646 221.646 349.646 237.646 349.646 263.646 L 349.646 297.646 C 349.646 325.646 343.646 339.646 309.646 339.646" fill="none" stroke="#4063d8" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="221.65" cy="161.60" r="42" fill="#389826"/>
+<circle cx="169.65" cy="251.67" r="42" fill="#cb3c33"/>
+<circle cx="273.65" cy="251.67" r="42" fill="#9558b2"/>
+<circle cx="221.646" cy="221.646" r="215.15" fill="none" stroke="#4063d8" stroke-width="13"/>
+</svg>
