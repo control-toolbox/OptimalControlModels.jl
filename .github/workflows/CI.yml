@@ -61,6 +61,8 @@ jobs:
   # No `--verbose`: JuliaC then prints the whole environment of the job.
   trim:
     name: Trim - Julia 1
+    # not on a release PR: its tool wants all the jobs that ran to pass
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: true
@@ -75,10 +77,14 @@ jobs:
       - uses: julia-actions/cache@v2
       - name: Environments
         run: |
-          julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+          julia --project=@juliac -e 'using Pkg; Pkg.add(name="JuliaC", version="0.3.12")'
           julia --project=trim -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.add("LinearAlgebra"); Pkg.instantiate()'
       - name: Compile
-        run: julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- --output-exe consumer --project trim --trim=safe --experimental test/trim/consumer.jl
+        # the exit status does not say all: JuliaC can link a program with refused calls in it
+        run: |
+          set -o pipefail
+          julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- --output-exe consumer --project trim --trim=safe --experimental test/trim/consumer.jl 2>&1 | tee trim.log
+          if grep -E '^(Verifier error|Error) #' trim.log; then exit 1; fi
       - name: Run
         run: ./consumer
 
