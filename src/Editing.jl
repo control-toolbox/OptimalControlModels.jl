@@ -628,7 +628,7 @@ end
 _function(t::MayerTerm) = t.g
 _function(t::LagrangeTerm) = t.f0
 _functions(s::Stacked) = s.fs
-_functions(f) = (f,)
+_functions(f::F) where {F} = (f,)      # a type parameter: a function is specialised
 # the functions that may read the time
 _path_functions(ts::Tuple{}) = ()
 function _path_functions(ts::Tuple)
@@ -674,7 +674,7 @@ function _mapped_block(w::W, b::NonlinearBlock{K,F,T,R}, new, changed) where {W,
 end
 
 # the checks of `validate` on the functions
-function _check_functions(ocp, dyn, decl, obj, blocks)
+function _check_functions(ocp, dyn::F, decl, obj, blocks) where {F}
     dims = (
         state=dimension(ocp.state),
         control=Models.control_dimension(ocp),
