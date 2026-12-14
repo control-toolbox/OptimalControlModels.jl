@@ -161,6 +161,9 @@ const QU = let pre = PreModel()
 end
 propagator(t) = cos(t) * Matrix{ComplexF64}(I, 2, 2)
 
+# the same without the constraint at a time point, which has no static edit
+const QI = remove_constraint(QU, :gate)
+
 function read_quantum()
     H = hamiltonian_matrix(QU, 0.0, 3.0, nothing)
     check("Hamiltonian", H[1, 1] == 2 * SZ[1, 1] && H[1, 2] == 3 * SX[1, 2])
@@ -172,6 +175,12 @@ function read_quantum()
     d = zeros(dimension(block))
     block_function(block, :gate)(d, q, nothing)
     check("constraint at a time point", any(!iszero, d))
+    qi = with_times(with_bounds(QI, :power; ub=9); tf=2)
+    check("edits of a quantum model", final_time(qi) == 2)
+    violated = Solution(
+        QI; state=propagator, control=t -> 3t, objective=1.0, successful=true
+    )
+    check("quantum violation", computed_violation(violated; grid=[0.0, 1.0]) == 5.0)
     sol = Solution(QU; state=propagator, control=t -> 3t, objective=1.0, successful=true)
     check("quantum solution", state(sol)(1.0)[1, 1] == cos(1.0) && control(sol)(1.0) == 3)
     return nothing

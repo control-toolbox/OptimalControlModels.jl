@@ -139,9 +139,12 @@ function static_error_text(@nospecialize(e))
     text === nothing || return text
     m = _what_is_wrong(e)
     e isa ErrorException && !isempty(m) && return m
-    name = String(nameof(typeof(e)::DataType)::Symbol)
+    name = _type_name(typeof(e))
     return isempty(m) ? name : name * ": " * m
 end
+
+# the name of a type that is not known to the compiler: `nameof` would be a dynamic call
+_type_name(@nospecialize(T)) = String((T::DataType).name.name)
 
 function _what_is_wrong(@nospecialize(e))
     if e isa UndefVarError
