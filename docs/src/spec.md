@@ -510,6 +510,13 @@ interpolation as stored, and `nothing` for a trajectory that is not sampled (for
 `SelectedTrajectory`, `values(X)` is `nothing`, and the two others are those of its
 trajectory).
 
+The size of the values is the first type parameter of a trajectory. The constructors read it
+from the data, so that the compiler does not know the type of their result. It can be written
+instead, `()` for numbers and `(n,)` for vectors of length ``n``: `SampledTrajectory{(2,)}(grid,
+values)`, `ConstantTrajectory{(2,)}(value)`, `SelectedTrajectory{()}(X, rows)`. The trajectory is
+the same, its type is known to the compiler, and data of another size are an error.
+`Solution(ocp; …)` takes the sizes from the model, and needs none of this.
+
 **Size of the values.** The parameter of `AbstractTrajectory{N}` is the size of the values,
 always a tuple: `()` for numbers, `(n,)` for vectors, `(n, k)` for matrices.
 
@@ -766,7 +773,7 @@ their getters. A package built on OCM can re-export these names; where a
 name is also exported by another package loaded at the same time, qualify it
 (`OptimalControlModels.Model`).
 
-The type parameters of `Model` are not part of the API: their number and order may
+The type parameters of `Model`, and those of the constraint blocks, are not part of the API: their number and order may
 change in any release. Dispatch on the traits (`time_dependence(ocp)`,
 `control_dependence(ocp)`, …, which are types: `f(::Type{Autonomous})`) or use the predicates, which are compile-time constants.
 

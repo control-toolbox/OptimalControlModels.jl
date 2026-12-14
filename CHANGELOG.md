@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✨ New Features
+
+- **The type of a solution is known to the compiler**: `Solution(ocp; …)`, with the same arguments and the same checks, compiles with `juliac --trim=safe`, and code that uses its result is type-stable. When a function given to it throws an exception that is not one of OptimalControlModels or CTBase, the issue gives the name of its type and its message, or the name alone when it has none (`MethodError`, `BoundsError`).
+- **Trajectories with the size of their values in the type**: `SampledTrajectory{(2,)}(grid, values)`, `ConstantTrajectory{(2,)}(value)` and `SelectedTrajectory{()}(X, rows)`, for which the compiler knows the type of the result.
+
 ### 🐛 Bug Fixes
 
 - **Dynamics and constraints of `@def` take any type of scalar**, as the costs do: a value that is not a number, an array nor a tuple is a collection if it has a length, and a scalar if not. A type of number that is not a subtype of `Number` can then be given to the functions of a problem.
 - **Four places that `juliac --trim=safe` refused now compile**, with the same results and the same messages: `constraint_rows(ocp, label)` and `constraint_bounds(ocp, label)`, whose results have a type known to the compiler; `gate_infidelity`, which no compiled program could call; the error of a part of a problem declared twice; the error of `SelectedTrajectory` for rows that are not components of the trajectory (an empty selection is now written `[]` in it, instead of `Int64[]`).
+
+### 🔄 Refactoring
+
+- **The number of rows is the last type parameter of `BoxBlock` and `NonlinearBlock`** (developer API). Signatures and tests with the former parameters, as `BoxBlock{K,T}`, and the constructors without parameters are unchanged; only a constructor call that writes all the parameters has to add it.
 
 ## [0.3.0] - 2026-12-14
 

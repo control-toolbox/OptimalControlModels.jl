@@ -776,16 +776,16 @@ struct NonlinearBlock{K<:AbstractNonlinearKind,F,T<:Real,R} <: AbstractConstrain
 end
 
 # The number of rows `R` is in the type of a block, so that the size of its multipliers is
-# known to the compiler. It is that of the bounds; a caller that knows it gives it as `Val(R)`.
+# known to the compiler. It is that of the bounds.
 function BoxBlock(
-    kind::K, indices, lb::Vector{T}, ub, labels, rows, ::Val{R}=Val(length(lb))
-) where {K<:AbstractBoxKind,T<:Real,R}
-    return BoxBlock{K,T,R}(kind, indices, lb, ub, labels, rows)
+    kind::K, indices, lb::Vector{T}, ub, labels, rows
+) where {K<:AbstractBoxKind,T<:Real}
+    return BoxBlock{K,T,length(lb)}(kind, indices, lb, ub, labels, rows)
 end
 function NonlinearBlock(
-    kind::K, f!::F, lb::Vector{T}, ub, labels, rows, ::Val{R}=Val(length(lb))
-) where {K<:AbstractNonlinearKind,F,T<:Real,R}
-    return NonlinearBlock{K,F,T,R}(kind, f!, lb, ub, labels, rows)
+    kind::K, f!::F, lb::Vector{T}, ub, labels, rows
+) where {K<:AbstractNonlinearKind,F,T<:Real}
+    return NonlinearBlock{K,F,T,length(lb)}(kind, f!, lb, ub, labels, rows)
 end
 
 # Reading a block: the fields are internal. The defaults read the fields `lb`, `ub`,
@@ -874,25 +874,14 @@ model without this kind.
 """
 empty_block(kind::AbstractConstraintKind) = _missing_method(:empty_block, kind)
 function empty_block(kind::AbstractBoxKind)
-    return BoxBlock(
-        kind,
-        Int[],
-        Float64[],
-        Float64[],
-        Vector{Symbol}[],
-        Dict{Symbol,Vector{Int}}(),
-        Val(0),
+    return BoxBlock{typeof(kind),Float64,0}(
+        kind, Int[], Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
     )
 end
 function empty_block(kind::AbstractNonlinearKind)
-    return NonlinearBlock(
-        kind,
-        Stacked((), ()),
-        Float64[],
-        Float64[],
-        Vector{Symbol}[],
-        Dict{Symbol,Vector{Int}}(),
-        Val(0),
+    f! = Stacked((), ())
+    return NonlinearBlock{typeof(kind),typeof(f!),Float64,0}(
+        kind, f!, Float64[], Float64[], Vector{Symbol}[], Dict{Symbol,Vector{Int}}()
     )
 end
 

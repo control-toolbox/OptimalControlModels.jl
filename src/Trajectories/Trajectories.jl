@@ -221,12 +221,17 @@ end
     return throw(
         IncorrectArgument(
             "the values do not have the size given in the type";
-            got="($(join(given, ", ")))",
-            expected="($(join(N, ", ")))",
+            got=_tuple_text(given),
+            expected=_tuple_text(N),
             context=context,
         ),
     )
 end
+
+# a size as Julia writes it (`join` of an empty tuple is refused by `juliac --trim=safe`)
+_tuple_text(::Tuple{}) = "()"
+_tuple_text(t::Tuple{Int}) = "($(t[1]),)"
+_tuple_text(t::Tuple) = "($(join(t, ", ")))"
 
 """
 $(TYPEDEF)

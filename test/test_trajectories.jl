@@ -365,4 +365,10 @@ end
     )
         @test_throws IncorrectArgument f()
     end
+    e = try
+        ConstantTrajectory{()}([1, 2])
+    catch err
+        err
+    end
+    @test (e.got, e.expected) == ("(2,)", "()")
 end
