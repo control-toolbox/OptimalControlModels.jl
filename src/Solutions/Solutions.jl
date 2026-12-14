@@ -44,12 +44,17 @@ using ..Constraints:
     upper_bounds,
     signature,
     AbstractBoxKind,
+    BoxBlock,
+    NonlinearBlock,
+    box_argument,
+    component_indices,
     rows,
     declaration_kind
 using ..Constraints: AbstractShape
 using ..Times: find_point, time_value
 using ..Arguments: is_complex
 using ..Models: Models, AbstractModel
+using ..Editing: has_plain_bounds
 
 export AbstractSolution, Solution
 export model, costate, costate_normalisation
@@ -728,12 +733,15 @@ function multipliers(sol::AbstractSolution, kind::Symbol)
     return sol.multipliers[kind]
 end
 
-# throws for a symbol that is not a kind, and for a label, which is that of `multiplier`
+# Throws for a symbol that is not a kind, and for a label, which is that of `multiplier`. The
+# kinds are those of the package and of the model: the methods of `constraint_kind`, with those
+# of the extensions, cannot be asked in a compiled program.
 function _check_kind(sol, kind)
     ocp = model(sol)
-    kind in Constraints.known_kinds() && return nothing
+    kind in Constraints.KINDS && return nothing
+    any(b -> kind_symbol(block_kind(b)) === kind, values(ocp.constraints)) && return nothing
     if kind in Models.constraint_labels(ocp)
-        k = kind_symbol(declaration_kind(Models.constraint(ocp, kind)))
+        k = first(Models.constraint_rows(ocp, kind))
         throw(
             IncorrectArgument(
                 ":$kind is the label of a constraint, not a kind";
@@ -744,8 +752,13 @@ function _check_kind(sol, kind)
             ),
         )
     end
-    Constraints.constraint_kind(kind)       # unknown: throws, with the known kinds
-    return nothing
+    return throw(
+        IncorrectArgument(
+            "the model has no constraint of kind :$kind";
+            suggestion=Constraints.KINDS_TEXT,
+            context="multipliers",
+        ),
+    )
 end
 
 """
@@ -826,6 +839,8 @@ rounding that the trajectories accept, is an error.
 """
 function computed_violation(sol::AbstractSolution; grid=nothing)
     check_grid(sol, grid, "computed_violation")
+    viol = _violation_of_blocks(sol, grid === nothing ? time_grid(sol) : grid)
+    viol === nothing || return viol
     return mapreduce(max, Models.constraint_labels(model(sol)); init=0.0) do l
         return something(_computed_violation(sol, l, grid), 0.0)
     end
@@ -864,6 +879,44 @@ function check_grid(sol, grid, context)
         ),
     )
 end
+
+# The violation of all the constraints, block by block: the types of the blocks are known, so
+# that this compiles, when the labels say nothing to the compiler. `nothing` when it has to be
+# computed label by label: no grid, extension arguments, a kind with declarations of its own.
+function _violation_of_blocks(sol, grid)
+    ocp = model(sol)
+    blocks = values(ocp.constraints)
+    grid === nothing && return nothing
+    isempty(Models.extension_arguments(ocp)) || return nothing
+    all(b -> has_plain_bounds(block_kind(b)), blocks) || return nothing
+    return max(0.0, map(b -> _block_violation(sol, b, grid), blocks)...)
+end
+function _block_violation(sol, b, grid)
+    shape = multiplier_shape(block_kind(b))
+    f = _values_of_rows(b, model(sol))
+    lb, ub = lower_bounds(b), upper_bounds(b)
+    x, u, v = Models.state(sol), Models.control(sol), Models.variable(sol)
+    t0, tf = Models.initial_time(sol), Models.final_time(sol)
+    ends = arguments_at_ends(shape, nothing, x(t0), x(tf), v, nothing)
+    ends === nothing || return _violation(f(ends...), lb, ub)
+    return mapreduce(max, grid; init=0.0) do t
+        args = arguments_along(shape, t, x(t), u === nothing ? nothing : u(t), v)
+        return _violation(f(args...), lb, ub)
+    end
+end
+# the values of all the rows of a block
+function _values_of_rows(b::NonlinearBlock{K,F,T,R}, ocp) where {K,F,T,R}
+    return Models._Value{R,is_complex(ocp.state),F}(b.f!)
+end
+function _values_of_rows(b::BoxBlock{K,T,R}, ocp) where {K,T,R}
+    position = box_position(Val(box_argument(b.kind)))
+    # a number for one row, which also reads an argument of dimension 1
+    return Models._Components(position, R == 1 ? b.indices[1] : b.indices)
+end
+# among the arguments of the shape: `(t, x, u, v)`, or `(x0, xf, v)` for the variable
+box_position(::Val{:state}) = 2
+box_position(::Val{:control}) = 3
+box_position(::Val{:variable}) = 3
 
 # the violation of one constraint, nothing when the shape of its callback is not known
 function _computed_violation(sol, label, grid)

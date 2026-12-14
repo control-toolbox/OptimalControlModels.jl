@@ -16,7 +16,8 @@ using ..Models
 using ..Definitions
 using ..Definitions: formulas
 using ..Solutions
-using ..Trajectories: Trajectories, time_grid
+using ..Trajectories: Trajectories, AbstractTrajectory, time_grid
+using ..Basics: value_size
 
 @compat public show_math, term_text, declaration_text, dynamics_text, definition_text
 @compat public DisplayNames,
@@ -248,7 +249,7 @@ function bounds_text(lb, ub, formula)
     return lo * expr * hi
 end
 
-count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
+@noinline count_text(k, what) = k == 1 ? "1 $what" : "$k $(what)s"
 
 rows_text(r) = length(r) == 1 ? string(first(r)) : string(r)
 
@@ -687,6 +688,26 @@ end
 function Base.show(io::IO, ts::TimeRegistry)
     points = (initial_point(ts), final_point(ts), interior_points(ts)...)
     print(io, "TimeRegistry(", join(map(_point_text, points), ", "), ")")
+    return nothing
+end
+
+# a trajectory: the size of its values, then what it is made of
+_size_text(::AbstractTrajectory{()}) = "number"
+_size_text(X::AbstractTrajectory) = string(join(value_size(X), " × "), " values")
+function Base.show(io::IO, X::AbstractTrajectory)
+    print(io, nameof(typeof(X)), "(", _size_text(X))
+    grid = time_grid(X)
+    grid === nothing || print(
+        io,
+        ", ",
+        count_text(length(grid), "node"),
+        " on [",
+        first(grid),
+        ", ",
+        last(grid),
+        "]",
+    )
+    print(io, ")")
     return nothing
 end
 

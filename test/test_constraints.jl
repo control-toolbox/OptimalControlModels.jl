@@ -42,6 +42,11 @@ b!(val, x0, xf, v) = (val[1]=x0[1]; val[2]=xf[1]; nothing)
     @test constraint_kind(:boundary) === BoundaryConstraint()
     # the five kinds of v0.1 (kinds of the test extensions may be loaded too)
     @test [:boundary, :control, :path, :state, :variable] ⊆ known_kinds()
+    # the constant text names the kinds of the package, and they are all registered
+    @test OptimalControlModels.Constraints.KINDS ⊆ known_kinds()
+    @test all(OptimalControlModels.Constraints.KINDS) do k
+        return occursin(":$k", OptimalControlModels.Constraints.KINDS_TEXT)
+    end
     err = try
         constraint_kind(:mixed)
     catch e

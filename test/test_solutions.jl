@@ -957,7 +957,8 @@ end
             e
         end
     e = error_of(:nonsense)
-    @test e isa IncorrectArgument && contains(e.msg, "unknown constraint kind :nonsense")
+    @test e isa IncorrectArgument &&
+        contains(e.msg, "the model has no constraint of kind :nonsense")
     e = error_of(l)
     @test e isa IncorrectArgument && contains(e.msg, ":$l is the label of a constraint")
     @test contains(e.suggestion, "multiplier(sol, :$l)")
