@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🧪 Testing
 
-- **The check with `juliac --trim=safe` is the shared workflow `trim.yml` of CTActions** ([#NUM](https://github.com/control-toolbox/OptimalControlModels.jl/pull/NUM)): the workflow `Trim` replaces the job of the same name, compiles the same program, and now also compares its output with that of `julia`.
+- **The check with `juliac --trim=safe` is the shared workflow `trim.yml` of CTActions** ([#107](https://github.com/control-toolbox/OptimalControlModels.jl/pull/107)): the workflow `Trim` replaces the job of the same name, compiles the same program, and now also compares its output with that of `julia`.
 
 ## [0.3.2] - 2026-12-14
 
