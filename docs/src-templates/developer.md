@@ -249,7 +249,7 @@ definitions.
 A *domain submodule* adds a new kind of problem, with its own state, model type and
 statements of `@def`: `OptimalControlModels.Quantum` is one, for closed quantum systems.
 Unlike the extensions above, it lives in the package, in `src/<Domain>/`, and is proposed
-from a fork of the repository (see `CONTRIBUTING.md`: an issue first, then a pull request).
+from a fork of the repository (see [Proposing a domain submodule](@ref)).
 
 A domain uses the public API and the **domain interface**, the internal names of the core
 listed in `OptimalControlModels.DOMAIN_INTERFACE`: *hooks*, functions to which a domain adds
@@ -305,6 +305,19 @@ domain interface only, and tested with the rest. Copy it to start a domain:
 ```julia
 <!-- MATRIX_DOMAIN_CODE -->
 ```
+
+### Proposing a domain submodule
+
+Proposals are welcome, from a fork of the repository:
+
+1. Open an issue first, describing the problems covered, the state and the syntax.
+2. Start from the minimal domain above, `test/domains/MatrixDomain.jl`.
+3. Open a pull request from your fork, with the submodule in `src/<Domain>/`, its tests and
+   its documentation page. The submodule uses the public API and the domain interface only.
+4. Expect a review of the scope (one kind of problem, nothing about solving), of the use of
+   the domain interface (a new internal name it needs is discussed in the pull request, and
+   added to the interface with a note in `CHANGELOG.md` and `BREAKING.md`), and of the tests
+   and documentation.
 
 ### The domain interface
 
