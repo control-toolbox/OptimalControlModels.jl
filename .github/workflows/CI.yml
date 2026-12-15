@@ -55,39 +55,6 @@ jobs:
       - name: JET
         run: julia -e 'using Pkg; Pkg.activate(temp=true); Pkg.develop(path=pwd()); Pkg.add("JET"); include("test/jet.jl")'
 
-  # What a consumer reads compiles with `juliac --trim=safe`, and gives the right result (rule
-  # "Static reading" of AGENTS.md). Not required for a merge: JuliaC and the compiler are
-  # experimental, and can refuse a program after a release of Julia.
-  # No `--verbose`: JuliaC then prints the whole environment of the job.
-  trim:
-    name: Trim - Julia 1
-    # not on a release PR: its tool wants all the jobs that ran to pass
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: julia-actions/setup-julia@v2
-        with:
-          version: '1'
-      - uses: julia-actions/cache@v2
-      - name: Environments
-        run: |
-          julia --project=@juliac -e 'using Pkg; Pkg.add(name="JuliaC", version="0.3.12")'
-          julia --project=trim -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.add("LinearAlgebra"); Pkg.instantiate()'
-      - name: Compile
-        # the exit status does not say all: JuliaC can link a program with refused calls in it
-        run: |
-          set -o pipefail
-          julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- --output-exe consumer --project trim --trim=safe --experimental test/trim/consumer.jl 2>&1 | tee trim.log
-          if grep -E '^(Verifier error|Error) #' trim.log; then exit 1; fi
-      - name: Run
-        run: ./consumer
-
   format:
     name: Code style (Blue)
     runs-on: ubuntu-latest

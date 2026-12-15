@@ -84,7 +84,7 @@ end
 end
 
 # What a consumer reads, changes and builds has a type known to the compiler (the same program
-# as that of the job "Trim"; here the check names the dynamic call).
+# as that of the workflow "Trim"; here the check names the dynamic call).
 module Consumer
 include(joinpath(@__DIR__, "trim", "consumer.jl"))
 end
