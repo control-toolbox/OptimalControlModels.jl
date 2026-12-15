@@ -1,0 +1,21 @@
+name: Trim
+
+# What a consumer reads compiles with `juliac --trim=safe`, and gives the right result (rule
+# "Static reading" of AGENTS.md): test/trim/consumer.jl is compiled, run, and compared with
+# `julia`. Not required for a merge, and not run on a release PR:
+# https://github.com/control-toolbox/CTActions/blob/main/docs/workflows/trim.md
+
+on:
+  push:
+    branches:
+      - main
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    uses: control-toolbox/CTActions/.github/workflows/trim.yml@main

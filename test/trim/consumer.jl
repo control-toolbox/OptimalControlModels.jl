@@ -1,7 +1,7 @@
 # What a program compiled with `juliac --trim=safe` can do with OptimalControlModels (rule
 # "Static reading" of AGENTS.md): read a model, call its functions, change its numbers, build
-# and read a solution, meet an error. The CI job "Trim" compiles this file, then runs it; it
-# is also a correct program under `julia`:
+# and read a solution, meet an error. The workflow "Trim" compiles this file, runs it,
+# and compares its text with that of `julia`; it is also a correct program under `julia`:
 #   julia --project test/trim/consumer.jl
 # The models are constants: they are built when the program is compiled, with `@def` or the
 # functional API. A getter added to the package is added here in the same pull request.

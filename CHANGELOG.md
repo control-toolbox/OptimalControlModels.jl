@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Download counters**: the README shows the monthly and the total downloads, as that of OptimalControl.jl.
 - **Dependencies**: the README says that the package depends on CTBase.jl, as it does since 0.3.0.
 
+### 🧪 Testing
+
+- **The check with `juliac --trim=safe` is the shared workflow `trim.yml` of CTActions** ([#NUM](https://github.com/control-toolbox/OptimalControlModels.jl/pull/NUM)): the workflow `Trim` replaces the job of the same name, compiles the same program, and now also compares its output with that of `julia`.
+
 ## [0.3.2] - 2026-12-14
 
 ### 🐛 Bug Fixes
