@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Download counters**: the README shows the monthly and the total downloads, as that of OptimalControl.jl.
 - **Dependencies**: the README says that the package depends on CTBase.jl, as it does since 0.3.0.
+- **README kept up to date by a workflow**: `README.md` is generated from `README.template.md` and from the texts shared by the packages of control-toolbox, as for OptimalControl.jl (`UpdateReadme.yml`, every Monday). Edit the template, not `README.md`.
+- **Contributing**: `CONTRIBUTING.md` is now the text shared by the packages; how to propose a domain submodule is in the developer guide.
 
 ### 🧪 Testing
 
