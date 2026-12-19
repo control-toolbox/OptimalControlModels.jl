@@ -259,9 +259,7 @@ end
 @testset "the multipliers of an extension kind, with one method" begin
     ocp = build(interior_pre())
     r = dim_constraints(ocp, :interior)
-    b = constraint_block(ocp, :interior)
-    eq = lower_bounds(b) .== upper_bounds(b)
-    λ = [e ? 1.0 : 0.0 for e in eq]
+    λ = r == 1 ? 1.0 : ones(r)
     sol = Solution(
         ocp;
         state=t -> [0.0, 0.0],
@@ -269,9 +267,9 @@ end
         variable=[2.0, 1.0],
         objective=2.0,
         successful=true,
-        multipliers=(interior=(equality=λ,),),
+        multipliers=(interior=λ,),
     )
-    @test multipliers(sol, :interior).equality == λ && length(λ) == r
+    @test multipliers(sol, :interior) == λ
 end
 
 @testset "the violation of an extension kind of unknown shape is not computed" begin

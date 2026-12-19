@@ -237,7 +237,7 @@ function _exact_spin_flip()
         costate=t -> [-2π * sin(π * t / 2) + 0im, -2π * im * cos(π * t / 2)],
         objective=π^2 / 2,
         successful=true,
-        multipliers=(point=(equality=[-2π, 0.0, 0.0, 0.0],),),
+        multipliers=(point=[2π, 0.0, 0.0, 0.0],),
     )
 end
 

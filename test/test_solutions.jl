@@ -294,46 +294,58 @@ end
     @test C.multiplier_shape(C.VariableBox()) isa C.EndpointShape
 end
 
-@testset "multipliers by kind and by label, zero where not given" begin
+@testset "multipliers by kind and by label" begin
     nb = dim_constraints(CK, :boundary)
-    lb, ub = lower_bounds(constraint_block(CK, :boundary)),
-    upper_bounds(constraint_block(CK, :boundary))
-    eqb = lb .== ub
-    λ = [eqb[i] ? Float64(i) : 0.0 for i in 1:nb]
-    μ = [!eqb[i] && isfinite(ub[i]) ? 0.5 : 0.0 for i in 1:nb]
-    sol = ck(;
-        multipliers=(
-            boundary=(upper=μ, equality=λ), path=(upper=t -> 3.0,), variable=(lower=0.25,)
-        ),
-    )
+    start, stop = (rows(constraint_block(CK, :boundary), l) for l in (:start, :stop))
+    ν = zeros(nb)
+    ν[start] = [1.0, -2.0]
+    ν[stop] .= 0.5
+    sol = ck(; multipliers=(boundary=ν, path=t -> 3.0, variable=-0.25))
     @test has_multipliers(sol, :boundary) && !has_multipliers(sol, :state)
     @test_throws PreconditionError multipliers(sol, :state)
-    B = multipliers(sol, :boundary)
-    @test keys(B) == (:lower, :upper, :equality)
-    @test B.equality == λ && B.upper == μ && B.lower == zeros(nb)
-    P = multipliers(sol, :path)
-    @test P.upper(0.5) == 3.0 && P.lower(0.5) == 0.0
-    @test multipliers(sol, :variable) == (lower=0.25, upper=0.0, equality=0.0)
-    s = multiplier(sol, :start)
-    @test s.equality == λ[rows(constraint_block(CK, :boundary), :start)]
-    @test multiplier(sol, :stop).upper == 0.5
-    @test multiplier(sol, :mixed).upper(0.2) == 3.0
-    @test multiplier(sol, :horizon).lower == 0.25
+    @test multipliers(sol, :boundary) == ν
+    @test multipliers(sol, :path)(0.5) == 3.0
+    @test multipliers(sol, :variable) === -0.25
+    @test multiplier(sol, :start) == [1.0, -2.0]
+    @test multiplier(sol, :stop) == 0.5
+    @test multiplier(sol, :mixed)(0.2) == 3.0
+    @test multiplier(sol, :horizon) == -0.25
     @test_throws PreconditionError multiplier(sol, :push)
 end
 
 @testset "path multipliers on a grid, rows of one label" begin
     g = [0.0, 0.5, 1.0]
-    ns = dim_constraints(CK, :state)
-    sol = ck(;
-        multipliers=(
-            state=(upper=(g, ns == 1 ? [0.0, 1.0, 2.0] : repeat([0.0 1.0 2.0], ns)),),
-        ),
+    sol = ck(; multipliers=(state=(g, [0.0, 1.0, -2.0]),))
+    @test multipliers(sol, :state)(0.75) == 1.0              # piecewise constant
+    @test multiplier(sol, :speed)(0.75) == 1.0 && multiplier(sol, :speed)(1.0) == -2.0
+end
+
+@testset "0 for the multipliers of a kind that are all zero" begin
+    sol = ck(; multipliers=(boundary=0, path=0, variable=0, control=0.0))
+    @test multipliers(sol, :boundary) == zeros(dim_constraints(CK, :boundary))
+    @test multiplier(sol, :start) == [0.0, 0.0] && multiplier(sol, :stop) == 0.0
+    @test multipliers(sol, :path)(0.3) === 0.0 && multipliers(sol, :control)(0.3) === 0.0
+    @test multipliers(sol, :variable) === 0.0
+    # several rows along the time
+    ocp = @def begin
+        t ∈ [0, 1], time
+        x ∈ R², state
+        u ∈ R, control
+        [0, 0] ≤ x(t) ≤ [1, 1], box
+        ẋ(t) == [x₂(t), u(t)]
+        ∫(u(t)^2) → min
+    end
+    zero_box(ocp) = Solution(
+        ocp;
+        state=t -> [0.0, 0.0],
+        control=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=(state=0,),
     )
-    S = multipliers(sol, :state)
-    @test S.upper(0.75) == (ns == 1 ? 1.0 : fill(1.0, ns))   # piecewise constant
-    m = multiplier(sol, :speed)
-    @test m.upper(0.75) == 1.0
+    sol = @inferred zero_box(ocp)
+    @test multipliers(sol, :state)(0.3) == [0.0, 0.0]
+    @test multiplier(sol, :box)(0.3) == [0.0, 0.0]
 end
 
 @testset "wrong multipliers are reported with the other problems" begin
@@ -341,12 +353,12 @@ end
         ck(;
             objective=nothing,
             multipliers=(
-                boundary=(lower=ones(dim_constraints(CK, :boundary)),),  # equality rows
-                path=(equality=t -> 1.0,),                               # inequality row
-                variable=(lower=[1.0, 2.0],),                            # one row
-                state=(upper=1,),                                        # not a trajectory
-                bogus=(lower=1.0,),                                      # no such kind
-                control=(sides=1.0,),                                    # no such part
+                boundary=1.0,                           # a number for several rows
+                path=t -> [1.0, 2.0],                   # one row
+                variable=[1.0, 2.0],                    # one row
+                state=1,                                # not a trajectory
+                bogus=1.0,                              # no such kind
+                control=(upper=t -> 1.0,),              # the parts of v0.3
             ),
         )
     catch e
@@ -354,16 +366,64 @@ end
     end
     @test e isa InconsistentSolution
     reasons = [i.msg for i in e.issues]
-    @test any(contains("lower multipliers of :boundary are not zero"), reasons)
-    @test any(contains("equality multipliers of :path are not zero"), reasons)
+    @test any(contains("multipliers of :boundary have the wrong shape"), reasons)
+    @test any(contains("value of the multipliers of :path at t0 has the wrong"), reasons)
     @test any(contains("multipliers of :variable have the wrong shape"), reasons)
     @test any(contains("multipliers of :state is not a trajectory"), reasons)
     @test any(contains("no constraint of kind :bogus"), reasons)
-    @test any(contains("multipliers of :control are not a NamedTuple"), reasons)
     @test any(contains("cost is not a real"), reasons)
+    k = findfirst(contains("multipliers of :control are a NamedTuple"), reasons)
+    @test k !== nothing && contains(e.issues[k].suggestion, "upper - lower")
     @test_throws InconsistentSolution ck(; multipliers=1)
-    # an infinite bound has a zero multiplier
-    @test_throws InconsistentSolution ck(; multipliers=(path=(lower=t -> 1.0,),))
+    # the former zero
+    @test_throws InconsistentSolution ck(; multipliers=(path=(;),))
+end
+
+# rows of every type: two-sided, upper bound only, equality, free
+const MIXED = let pre = PreModel()
+    time!(pre; t0=0, tf=1)
+    state!(pre, 4)
+    control!(pre, 1)
+    dynamics!(pre, (r, t, x, u, v) -> (r.=0; nothing))
+    objective!(pre, :min; lagrange=(t, x, u, v) -> u^2)
+    constraint!(pre, :state; lb=[0, -Inf, 1, -Inf], ub=[1, 2, 1, Inf], label=:rows)
+    constraint!(
+        pre,
+        :boundary;
+        f=(r, x0, xf, v) -> (r.=x0; nothing),
+        lb=[0, -Inf, 1, -Inf],
+        ub=[1, 2, 1, Inf],
+        label=:ends,
+    )
+    build(pre)
+end
+
+@testset "a row without a finite bound has a zero multiplier" begin
+    mixed(; kw...) = Solution(
+        MIXED;
+        state=t -> [0.0, 0.0, 1.0, 0.0],
+        control=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers=values(kw),
+    )
+    sol = mixed(; state=t -> [-1.0, 2.0, -3.0, 0.0], boundary=[-1, 2, -3, 0])
+    @test multiplier(sol, :rows)(0.5) == [-1.0, 2.0, -3.0, 0.0]
+    @test multiplier(sol, :ends) == [-1.0, 2.0, -3.0, 0.0]
+    g = [0.0, 0.5, 1.0]
+    for bad in (
+        (state=t -> [0.0, 0.0, 0.0, 1.0],),
+        (state=t -> [0.0, 0.0, 0.0, t],),                    # zero at t0 but not later
+        (state=(g, [zeros(3, 3); 0.0 0.0 1.0]),),
+        (boundary=[0.0, 0.0, 0.0, 1.0],),
+    )
+        e = try
+            mixed(; bad...)
+        catch e
+            e
+        end
+        @test e isa InconsistentSolution && has([i.msg for i in e.issues], "not zero where")
+    end
 end
 
 @testset "a selected trajectory gives the rows of its parent" begin
@@ -389,16 +449,14 @@ end
 end
 
 @testset "domains, bad times and zeros are checked as well with multipliers" begin
-    # free final time before t0, with a path kind whose parts are left out: reported
+    # free final time before t0, with a zero path kind: reported
     @test_throws InconsistentSolution ck(;
-        variable=-1.0, multipliers=(path=(upper=t -> 1.0,),)
+        variable=-1.0, multipliers=(path=0, control=t -> 1.0)
     )
     # a trajectory on a domain that does not contain [t0, tf]
     @test_throws InconsistentSolution ck(;
         state=FunctionTrajectory(t -> [0.0, 0.0], 2; domain=(0.0, 0.5))
     )
-    # zero at t0 but not later, where it must be zero (infinite lower bound)
-    @test_throws InconsistentSolution ck(; multipliers=(path=(lower=t -> t,),))
     # the kinds of the quantum models say their shape
     QC = OCM.Quantum.QuantumConstraints
     @test OCM.Constraints.multiplier_shape(QC.InputConstraint()) isa
@@ -496,7 +554,7 @@ const TK = OCM.TestKit
         costate=costate(L),
         objective=1.0,
         successful=true,
-        multipliers=(boundary=(equality=-1.0,), control=(lower=t -> 1.0,)),
+        multipliers=(boundary=1.0, control=t -> -1.0),
     )
     reasons = [i.msg for i in TK.check_solution(flip; grid=range(0, 1; length=11))]
     @test any(contains("complementarity of :u_box"), reasons)
@@ -517,7 +575,7 @@ const TK = OCM.TestKit
         costate=t -> NaN,
         objective=1.0,
         successful=true,
-        multipliers=(boundary=(equality=-1.0,), control=(upper=t -> 1.0,)),
+        multipliers=(boundary=1.0, control=t -> 1.0),
     )
     @test !isempty(TK.check_solution(nan; grid=range(0, 1; length=11)))
 end
@@ -572,7 +630,7 @@ end
         else
             [-0.5 + a * (4(t - 2) - (t^2 - 4) / 2), a * (4 - t)]
         end
-    none = (boundary=(;), control=(;), variable=(;))
+    none = (boundary=0, control=0, variable=0)
     slow = changed(
         s;
         state=x,
@@ -589,11 +647,7 @@ end
     scaled = changed(
         s;
         costate=t -> k * costate(s)(t),
-        multipliers=(
-            boundary=(equality=k * B.equality,),
-            control=(lower=t -> k * C.lower(t), upper=t -> k * C.upper(t)),
-            variable=(;),
-        ),
+        multipliers=(boundary=k * B, control=t -> k * C(t), variable=0),
     )
     @test fails(scaled; grid=g) |>
         rs -> length(rs) == 1 && has(rs, "condition on the variable")
@@ -604,7 +658,7 @@ end
     # p⁰ = 0 and nothing else: any trajectory passes the other conditions
     e = TK.exact_solution(:double_integrator_energy)
     trivial = changed(
-        e; costate_normalisation=0, costate=t -> [0.0, 0.0], multipliers=(boundary=(;),)
+        e; costate_normalisation=0, costate=t -> [0.0, 0.0], multipliers=(boundary=0,)
     )
     rs = fails(trivial; grid=range(0, 1; length=11))
     @test length(rs) == 1 && has(rs, "are all zero")
@@ -633,7 +687,7 @@ end
             costate=t -> p,
             objective=v^2 / 2 + p^2 / 2,
             successful=true,
-            multipliers=(boundary=(equality=[-p, p],),),
+            multipliers=(boundary=[p, -p],),
         )
     end
     g = range(0, 1; length=11)
@@ -658,7 +712,7 @@ end
         costate=t -> 0.0,
         objective=0.0,
         successful=true,
-        multipliers=(boundary=(;),),
+        multipliers=(boundary=0,),
     )
     @test has(fails(w; grid=g), "is not checked: the integral")
     # the latest departure
@@ -681,7 +735,7 @@ end
         costate=t -> p,
         objective=-1.0,
         successful=true,
-        multipliers=(boundary=(equality=[-p, p],), control=(upper=t -> p,)),
+        multipliers=(boundary=[p, -p], control=t -> p),
     )
     @test isempty(fails(depart(1.0); grid=range(-1, 0; length=11)))
     @test has(fails(depart(2.0); grid=range(-1, 0; length=11)), "condition on the variable")
@@ -707,7 +761,7 @@ end
             costate=t -> p,
             objective=p / 2,
             successful=true,
-            multipliers=(boundary=(equality=[-p, p],),),
+            multipliers=(boundary=[p, -p],),
         )
     end
     for (a, b) in ((0.0, 1.0), (0.0, 1e-6), (0.0, 1e6), (1e6, 1e6 + 1), (-1e-9, 1e-9))
@@ -734,9 +788,159 @@ end
         costate=t -> 0.0,
         objective=0.0,
         successful=true,
-        multipliers=(boundary=(;),),
+        multipliers=(boundary=0,),
     )
     @test isempty(fails(s; grid=range(0, 1e-4; length=21)))
+end
+
+# each problem is solved by u = 1 or u = 0, and its multipliers are known by hand
+@testset "the checker: the sign of the multipliers, for each type of row" begin
+    g = range(0, 1; length=11)
+    solved(ocp, u, p, multipliers) = Solution(
+        ocp;
+        state=t -> u * t,
+        control=t -> u,
+        costate=t -> p,
+        objective=0.0,
+        successful=true,
+        multipliers,
+    )
+    # an equality and a constraint at the final time, active, for both criteria
+    least = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        x(1) ≥ 1, stop
+        ẋ(t) == u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    most = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        x(1) ≥ 1, stop
+        ẋ(t) == u(t)
+        -∫(0.5u(t)^2) → max
+    end
+    for ocp in (least, most)
+        @test isempty(fails(solved(ocp, 1.0, 1.0, (boundary=[1, 1],)); grid=g))
+        rs = fails(solved(ocp, 1.0, 1.0, (boundary=[-1, 1],)); grid=g)
+        @test length(rs) == 1 && has(rs, "transversality at t0")
+        rs = fails(solved(ocp, 1.0, 1.0, (boundary=[1, -1],)); grid=g)
+        @test has(rs, "sign of the multipliers of :stop") && has(rs, "transversality at tf")
+    end
+    # the same constraint, written with an upper bound: the same multiplier
+    written = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        -x(1) ≤ -1, stop
+        ẋ(t) == u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    @test isempty(fails(solved(written, 1.0, 1.0, (boundary=[1, 1],)); grid=g))
+    # two finite bounds at the final time: the lower one is active, then the upper one
+    above = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        1 ≤ x(1) ≤ 2, stop
+        ẋ(t) == u(t)
+        ∫(0.5u(t)^2) → min
+    end
+    below = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        0 ≤ x(1) ≤ 1, stop
+        ẋ(t) == u(t)
+        -2x(1) + ∫(0.5u(t)^2) → min
+    end
+    for (ocp, y) in ((above, -1), (below, 1))
+        @test isempty(fails(solved(ocp, 1.0, 1.0, (boundary=[1, y],)); grid=g))
+        rs = fails(solved(ocp, 1.0, 1.0, (boundary=[1, -y],)); grid=g)
+        @test has(rs, "complementarity of :stop") && has(rs, "transversality at tf")
+    end
+    # a box and the same constraint written on an expression
+    low = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        0 ≤ u(t) ≤ 1, box
+        ẋ(t) == u(t)
+        ∫(u(t)) → min
+    end
+    high = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        0 ≤ u(t) ≤ 1, box
+        ẋ(t) == u(t)
+        ∫(u(t)) → max
+    end
+    mixed = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        0 ≤ u(t) + 0 * x(t) ≤ 1, box
+        ẋ(t) == u(t)
+        ∫(u(t)) → max
+    end
+    for (ocp, kind, u, y) in
+        ((low, :control, 0.0, -1.0), (high, :control, 1.0, 1.0), (mixed, :path, 1.0, 1.0))
+        with(y) = NamedTuple{(:boundary, kind)}((0, t -> y))
+        @test isempty(fails(solved(ocp, u, 0.0, with(y)); grid=g))
+        rs = fails(solved(ocp, u, 0.0, with(-y)); grid=g)
+        @test has(rs, "complementarity of :box") && has(rs, "stationarity")
+    end
+end
+
+@testset "the checker: boxes of two labels are one row with two bounds" begin
+    merged = @test_logs (:warn,) match_mode = :any @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        u(t) ≥ 0, low
+        u(t) ≤ 1, high
+        ẋ(t) == u(t)
+        ∫(u(t)) → min
+    end
+    apart = @def begin
+        t ∈ [0, 1], time
+        x ∈ R, state
+        u ∈ R, control
+        x(0) == 0, start
+        u(t) + 0 * x(t) ≥ 0, low
+        u(t) + 0 * x(t) ≤ 1, high
+        ẋ(t) == u(t)
+        ∫(u(t)) → min
+    end
+    zero_control(ocp, multipliers) = Solution(
+        ocp;
+        state=t -> 0.0,
+        control=t -> 0.0,
+        costate=t -> 0.0,
+        objective=0.0,
+        successful=true,
+        multipliers,
+    )
+    g = range(0, 1; length=11)
+    s = zero_control(merged, (boundary=0, control=t -> -1.0))
+    @test isempty(fails(s; grid=g))
+    @test multiplier(s, :low)(0.5) == multiplier(s, :high)(0.5) == -1.0
+    # constraints that are not merged: two rows, with non-negative multipliers
+    s = zero_control(apart, (boundary=0, path=t -> [1.0, 0.0]))
+    @test isempty(fails(s; grid=g))
+    @test multiplier(s, :low)(0.5) == 1.0 && multiplier(s, :high)(0.5) == 0.0
 end
 
 # minimise ∫ (u²/2 - x) with x' = u, x(0) = 0 and x ≤ 1: the bound is active from √2 on
@@ -760,7 +964,7 @@ end
         successful=true,
         multipliers,
     )
-    top, start = (upper=t -> t < c ? 0.0 : 1.0,), (equality=-c,)
+    top, start = t -> t < c ? 0.0 : 1.0, c
     g = range(0, 2; length=41)
     @test isempty(fails(active((state=top, boundary=start)); grid=g))
     # not given: said so, and no condition fails
@@ -770,7 +974,7 @@ end
     @test length(rs) == 1 &&
         has(rs, "the multipliers of :boundary were not given: the transv")
     # given as zero: they are checked
-    rs = fails(active((state=(;), boundary=start)); grid=g)
+    rs = fails(active((state=0, boundary=start)); grid=g)
     @test length(rs) == 1 && has(rs, "the costate equation fails")
     # the conditions that do not need them are checked: here the stationarity
     half = changed(active((;)); control=t -> max(c - t, 0.0) / 2)
@@ -796,7 +1000,7 @@ end
         costate=t -> k * costate(s)(t) .* (1 + ϵ),
         objective=6k,
         successful=true,
-        multipliers=(boundary=(equality=k * [-12.0, -6.0, 12.0, -6.0],),),
+        multipliers=(boundary=k * [12.0, 6.0, -12.0, 6.0],),
     )
     g = range(0, 1; length=21)
     @test isempty(fails(big(0); grid=g))
@@ -876,8 +1080,8 @@ end
     @test has(reported(; control=t -> 1.0 + 0im), "the control are not real")
     @test has(reported(; costate=t -> 1.0im), "the costate are not real")
     @test has(reported(; state=([0, 1], [0im, 1])), "the state are not real")
-    @test has(reported(; multipliers=(control=(upper=t -> 1im,),)), "are not real")
-    @test has(reported(; multipliers=(boundary=(equality=1im,),)), "wrong shape")
+    @test has(reported(; multipliers=(control=t -> 1im,)), "are not real")
+    @test has(reported(; multipliers=(boundary=1im,)), "wrong shape")
 end
 
 @testset "the violation reported, and the one computed" begin
@@ -1046,7 +1250,7 @@ end
         costate=t -> 0.0,
         objective=0.0,
         successful=true,
-        multipliers=(boundary=(;),),
+        multipliers=(boundary=0,),
     )
     s = root(t -> t^2)
     @test isempty(fails(s; grid=range(0, 1; length=11)))
@@ -1075,7 +1279,7 @@ end
             costate=t -> 0.0,
             objective=tf + k / tf,
             successful=true,
-            multipliers=(boundary=(;),),
+            multipliers=(boundary=0,),
         )
         @test isempty(fails(stopped(T); grid=range(0, T; length=5)))
         @test has(
@@ -1100,7 +1304,7 @@ end
         costate=t -> 0.0,
         objective=1e-3,
         successful=true,
-        multipliers=(boundary=(;),),
+        multipliers=(boundary=0,),
     )
     @test has(fails(s; grid=range(0, 1e-6; length=5)), "condition on the variable fails")
 end
@@ -1128,12 +1332,12 @@ end
         ocp;
         state=(g, X),
         control=(g, U),
-        multipliers=(path=(lower=(g, U),),),
+        multipliers=(path=(g, U),),
         objective=1.0,
         successful=true,
     )
     sol = @inferred with_multipliers(ocp, g, zeros(2, 3), [0.0, 1.0, 0.0])
-    @test multipliers(sol, :path).lower(0.5) == 1.0
+    @test multipliers(sol, :path)(0.5) == 1.0
 end
 
 @testset "what the constructor of Solution assumes" begin

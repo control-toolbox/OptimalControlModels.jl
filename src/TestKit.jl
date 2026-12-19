@@ -807,7 +807,7 @@ function _exact_energy()
         costate=t -> [12.0, 6 - 12t],
         objective=6.0,
         successful=true,
-        multipliers=(boundary=(equality=[-12.0, -6.0, 12.0, -6.0],),),
+        multipliers=(boundary=[12.0, 6.0, -12.0, 6.0],),
     )
 end
 
@@ -823,9 +823,9 @@ function _exact_time()
         objective=2.0,
         successful=true,
         multipliers=(
-            boundary=(equality=[-1.0, -1.0, 1.0, -1.0],),
-            control=(lower=t -> max(t - 1, 0.0), upper=t -> max(1 - t, 0.0)),
-            variable=(;),       # zero: tf = 2 is above its bound
+            boundary=[1.0, 1.0, -1.0, 1.0],
+            control=t -> 1 - t,
+            variable=0,         # tf = 2 is above its bound
         ),
     )
 end
@@ -839,7 +839,7 @@ function _exact_linear_max()
         costate=t -> 1.0,
         objective=1.0,
         successful=true,
-        multipliers=(boundary=(equality=-1.0,), control=(upper=t -> 1.0,)),
+        multipliers=(boundary=1.0, control=t -> 1.0),
     )
 end
 
@@ -995,20 +995,30 @@ no transversality condition at the initial time.
 """
 known_initial_state(::AbstractModel) = nothing
 
-# the terms of a constraint in H or G: multipliers mv = (lower, upper, equality) at the
-# rows `keep` of the constraint
-function _constraint_terms(e, c, mv)
-    c, l, u, q = _vec(c), _vec(mv.lower), _vec(mv.upper), _vec(mv.equality)
+# The side c ≥ 0 of a row to which its multiplier y belongs, with the non-negative multiplier
+# of that side: y itself for one finite bound; for two, |y| at the upper bound when y ≥ 0 and
+# at the lower one otherwise. `nothing` for a row without a finite bound.
+function _side(y, c, lb, ub)
+    if isfinite(lb) && isfinite(ub)
+        return y < 0 ? (-y, c - lb) : (y, ub - c)
+    end
+    isfinite(lb) && return (y, c - lb)
+    isfinite(ub) && return (y, ub - c)
+    return nothing
+end
+
+# the terms of a constraint in H or G, with its multipliers y, at its rows `keep`
+function _constraint_terms(e, c, y)
+    c, y = _vec(c), _vec(y)
     out = Float64[]
     for i in e.keep
-        isfinite(e.lb[i]) && push!(out, l[i] * (c[i] - e.lb[i]))
-        isfinite(e.ub[i]) && push!(out, u[i] * (e.ub[i] - c[i]))
-        e.lb[i] == e.ub[i] && push!(out, q[i] * (c[i] - e.lb[i]))
+        side = _side(y[i], c[i], e.lb[i], e.ub[i])
+        side === nothing || push!(out, side[1] * side[2])
     end
     return out
 end
 
-_at(m::NamedTuple, t) = map(p -> p isa AbstractTrajectory ? p(t) : p, m)
+_at(m, t) = m isa AbstractTrajectory ? m(t) : m
 
 # what cannot be checked without the multipliers of a kind: a box bears on one argument, and
 # another constraint may depend on all of them
@@ -1042,7 +1052,8 @@ state), by finite differences:
    ``\\partial G/\\partial v_k + \\int_{t_0}^{t_f} \\partial H/\\partial v_k\\,\\mathrm{d}t = 0``,
    with the term ``+H(t_f)`` when ``v_k`` is the final time, and ``-H(t_0)`` when it is the
    initial time;
-6. the signs of the multipliers of the inequalities, the complementarity, and that
+6. the sign of the multipliers of the rows with one finite bound, the complementarity
+   (with two finite bounds, at the bound that the sign of the multiplier gives), and that
    ``p^0``, the costate and the multipliers are not all zero;
 7. the constraints.
 
@@ -1058,7 +1069,7 @@ constraints, where they are absolute.
 
 Conditions 2 to 6 need the costate, and are left out without it. They also need the
 multipliers: when those of a kind were not given, the conditions that depend on them are
-reported as not checked; for a kind whose multipliers are zero, give `(kind = (;),)` to
+reported as not checked; for a kind whose multipliers are zero, give `(kind = 0,)` to
 `Solution`. The jump of the costate at an interior time point is reported as not checked when
 a constraint is there.
 
@@ -1178,7 +1189,7 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
                 "the multipliers of :$kind were not given: " *
                 join((_CONDITIONS[c] for c in lost), ", ", " and ") *
                 " not checked";
-                suggestion="give them to Solution, or multipliers = ($kind = (;), …) when " *
+                suggestion="give them to Solution, or multipliers = ($kind = 0, …) when " *
                            "they are zero",
             )
             continue
@@ -1206,21 +1217,16 @@ function check_solution(sol::AbstractSolution; grid=nothing, tol=1e-6)
         return nothing
     end
     largest = Ref(0.0)                  # of the costate and of the multipliers
-    function multipliers_at(e, c, mv, at)
-        largest[] = max(largest[], maximum(_maxabs, mv))
+    function multipliers_at(e, c, y, at)
+        c, y = _vec(c), _vec(y)
+        largest[] = max(largest[], _maxabs(y))
         for i in e.keep
-            l, u, q = _vec(mv.lower)[i], _vec(mv.upper)[i], _vec(c)[i]
-            note("the sign of the multipliers of :$(e.label)", max(-l, -u, 0.0), at)
-            isfinite(e.lb[i]) && note(
-                "the complementarity of :$(e.label)",
-                abs(l * (q - e.lb[i])) / (1 + abs(l)),
-                at,
-            )
-            isfinite(e.ub[i]) && note(
-                "the complementarity of :$(e.label)",
-                abs(u * (e.ub[i] - q)) / (1 + abs(u)),
-                at,
-            )
+            e.lb[i] == e.ub[i] && continue      # an equality: no sign, no side
+            side = _side(y[i], c[i], e.lb[i], e.ub[i])
+            side === nothing && continue
+            μ, gap = side       # μ is negative, or NaN, for a wrong multiplier only
+            note("the sign of the multipliers of :$(e.label)", max(-μ, 0.0), at)
+            note("the complementarity of :$(e.label)", abs(μ * gap) / (1 + abs(μ)), at)
         end
     end
     # the terms of H and of G

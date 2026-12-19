@@ -97,7 +97,7 @@ function read_solution()
         control=(grid, [0.0, 0.5, 3.0]),
         variable=2.0,
         costate=t -> [t, 1.0],
-        multipliers=(path=(upper=(grid, [0.0, 0.5, 0.0]),),),
+        multipliers=(path=(grid, [0.0, 0.5, 0.0]),),
         objective=2.5,
         successful=true,
         iterations=12,
@@ -105,7 +105,7 @@ function read_solution()
     check("state", state(sol)(0.5)[1] == 1.5 && length(time_grid(sol)) == 3)
     check("control", control(sol)(1.0) == 0.5)
     check("costate", costate(sol)(0.5)[1] == 0.5)
-    check("multipliers", multipliers(sol, :path).upper(1.0) == 0.5)
+    check("multipliers", multipliers(sol, :path)(1.0) == 0.5)
     check("report", objective(sol) == 2.5 && successful(sol) && iterations(sol) == 12)
     check("violation", computed_violation(sol) == 4.0)       # 3 + 3² ≤ 8
     # of one constraint, whose label is known at run time only

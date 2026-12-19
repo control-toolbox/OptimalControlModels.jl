@@ -149,8 +149,9 @@ found is reported at once, in an `InconsistentSolution`.
   (default `:unknown`), `message` (default `""`), `iterations` and
   `constraints_violation` (default `nothing`), `infos` (default empty), as reported.
 - `multipliers`: those of the constraints, a `NamedTuple` keyed by kind, as
-  `(path = (lower = …, upper = …), boundary = (equality = …,))`; a part left out is zero,
-  and a kind left out has no multipliers.
+  `(path = t -> …, boundary = […])`, with one value per row of the block, non-negative for
+  a row with one finite bound, signed for a row with two (see `multipliers`). `0` stands
+  for a kind whose multipliers are all zero, and a kind left out has no multipliers.
 - `costate_normalisation`: ``p^0``, `0` or of the sign of the criterion (`-1` for
   `:min`, `+1` for `:max`, the default).
 """
@@ -493,14 +494,12 @@ _size_text(sz::Tuple) = "an array of size $(join(sz, " × "))"
 # ---------------------------------------------------------------------------------------
 # Multipliers
 
-const _PARTS = (:lower, :upper, :equality)
-
-# the multipliers keyed by kind, each a NamedTuple (lower, upper, equality)
+# the multipliers keyed by kind, each with one value per row of the block
 function _multipliers(ocp, multipliers, times, issue)
     if !(multipliers isa NamedTuple)
         issue(
             "the multipliers are not a NamedTuple keyed by constraint kind";
-            suggestion="got $(typeof(multipliers)); give (path = (lower = …, upper = …), …)",
+            suggestion="got $(typeof(multipliers)); give (path = t -> …, boundary = […], …)",
         )
         return nothing
     end
@@ -531,22 +530,20 @@ function _symbols_text(ks::Tuple)
     return "(" * join(map(k -> ":" * String(k), ks), ", ") * (length(ks) == 1 ? ",)" : ")")
 end
 
-_given_text(x::NamedTuple) = _symbols_text(keys(x))
-_given_text(x) = string(typeof(x))
-
 function _kind_multipliers(ocp, ::Val{kind}, given::G, times, issue) where {kind,G}
     what = "multipliers of :$kind"
-    if !(given isa NamedTuple) || !all(k -> k in _PARTS, keys(given))
+    if given isa NamedTuple
         issue(
-            "the $what are not a NamedTuple with the fields lower, upper, equality";
-            suggestion="got $(_given_text(given))",
+            "the $what are a NamedTuple";
+            suggestion="give one value per row, instead of the parts lower, upper and " *
+                       "equality: upper - lower for a row with two finite bounds, " *
+                       "-equality for an equality, the part of the finite bound for " *
+                       "another row; give 0 when they are all zero",
         )
         return nothing
     end
     b = Models.constraint_block(ocp, kind)
-    lb, ub = lower_bounds(b), upper_bounds(b)
     r = Val(dimension(b))       # the number of rows is in the type of the block
-    eq = lb .== ub
     shape = try
         multiplier_shape(block_kind(b))
     catch e
@@ -557,62 +554,42 @@ function _kind_multipliers(ocp, ::Val{kind}, given::G, times, issue) where {kind
         )
         return nothing
     end
-    if !(shape isa PathShape || shape isa EndpointShape)
+    M = if shape isa PathShape
+        _path_multipliers(given, r, times, what, issue)
+    elseif shape isa EndpointShape
+        _endpoint_multipliers(given, r, what, issue)
+    else
         issue(
             "the multipliers of the kind :$kind have the shape $(typeof(shape))";
             suggestion="multiplier_shape gives PathShape() or EndpointShape()",
         )
+        nothing
+    end
+    M === nothing && return nothing
+    free = isinf.(lower_bounds(b)) .& isinf.(upper_bounds(b))
+    if !_zero_where(M, free, times)
+        issue(
+            "the $what are not zero where they must be";
+            suggestion="the multiplier of a row without a finite bound is zero",
+        )
         return nothing
     end
-    # the rows where each part must be zero
-    lower = _part(Val(:lower), given, eq .| isinf.(lb), shape, r, times, what, issue)
-    upper = _part(Val(:upper), given, eq .| isinf.(ub), shape, r, times, what, issue)
-    equality = _part(Val(:equality), given, .!eq, shape, r, times, what, issue)
-    # (a NamedTuple of values that may be `nothing` has no type known to the compiler)
-    lower === nothing && return nothing
-    upper === nothing && return nothing
-    equality === nothing && return nothing
-    return NamedTuple{_PARTS}((lower, upper, equality))
+    return M
 end
 
-# one part of the multipliers of a kind, zero when it is not given
-function _part(::Val{p}, given, zero_rows, shape, r::Val{R}, times, what, issue) where {p,R}
-    x = get(given, p, nothing)
-    P = if shape isa PathShape
-        if x === nothing
-            _zero_trajectory(r, times)
-        else
-            _trajectory(
-                x,
-                Val(vector_size(R)),
-                times,
-                PiecewiseConstant(),
-                "$p $what",
-                issue,
-                Val(false),
-            )
-        end
-    else
-        if x === nothing
-            (R == 1 ? 0.0 : zeros(R))
-        else
-            _endpoint_value(x, r, "$p $what", issue)
-        end
-    end
-    P === nothing && return nothing
-    if !_zero_where(P, zero_rows, times)
-        issue("the $p $what are not zero where they must be"; suggestion=_zero_hint(p))
-        return nothing
-    end
-    return P
+# for a kind of path shape: a trajectory, or 0
+function _path_multipliers(x::Real, r::Val, times, what, issue)
+    iszero(x) && return _zero_trajectory(r, times)
+    issue(
+        "the $what is not a trajectory, a function or a pair (grid, values)";
+        suggestion="got $(_what(x)); only 0 stands for a trajectory",
+    )
+    return nothing
 end
-
-function _zero_hint(p)
-    if p === :equality
-        "the equality part is zero on the inequality rows"
-    else
-        "the $p part is zero on the equality rows and where the $p bound is infinite"
-    end
+function _path_multipliers(x::X0, ::Val{R}, times, what, issue) where {X0,R}
+    return _trajectory(
+        x, Val(vector_size(R)), times, PiecewiseConstant(), what, issue, Val(false)
+    )
 end
 
 function _zero_trajectory(::Val{R}, (t0, tf)) where {R}
@@ -622,8 +599,10 @@ function _zero_trajectory(::Val{R}, (t0, tf)) where {R}
     return ConstantTrajectory{vector_size(R),typeof(z),typeof(t0)}(z, dom)
 end
 
-function _endpoint_value(x, ::Val{R}, what, issue) where {R}
+# for a kind of endpoint shape: a number (one row), a vector, or 0
+function _endpoint_multipliers(x, ::Val{R}, what, issue) where {R}
     R == 1 && x isa Real && return float(x)
+    R ≥ 2 && x isa Real && iszero(x) && return zeros(typeof(float(x)), R)
     if R ≥ 2 && x isa AbstractVector{<:Real} && length(x) == R
         return float.(collect(x))
     end
@@ -632,7 +611,7 @@ function _endpoint_value(x, ::Val{R}, what, issue) where {R}
         suggestion=if R == 1
             "a real number is expected (one row), got $(_what(x))"
         else
-            "a real vector of length $R is expected, got $(_what(x))"
+            "a real vector of length $R is expected, or 0, got $(_what(x))"
         end,
     )
     return nothing
@@ -723,10 +702,17 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The multipliers of the block of `kind`, a `NamedTuple` `(lower, upper, equality)`: ``\\mu^-``
-and ``\\mu^+`` on the inequality rows, ``\\lambda`` on the equality rows, zero elsewhere;
-functions of the time for a kind of path shape, vectors (numbers for one row) for a kind of
-endpoint shape, as stored, not to be changed. A `PreconditionError` when they were not given.
+The multipliers of the block of `kind`, one value per row: a function of the time for a kind
+of path shape, a vector (a number for one row) for a kind of endpoint shape, as stored, not
+to be changed. The bounds of the row, given by `lower_bounds` and `upper_bounds` of the
+block, say how to read it:
+
+- one finite bound: non-negative, for the lower bound as for the upper one;
+- two finite bounds, equalities included: signed, positive when the upper bound is active,
+  negative when the lower one is;
+- no finite bound: zero.
+
+A `PreconditionError` when they were not given.
 """
 function multipliers(sol::AbstractSolution, kind::Symbol)
     has_multipliers(sol, kind) || _check_kind(sol, kind)
@@ -773,13 +759,18 @@ $(TYPEDSIGNATURES)
 
 The multipliers of the rows of the constraint `label`, in the order of its declaration, as
 `multipliers` gives them for its block.
+
+Box constraints on the same component are merged by `build` into one row, whose bounds
+`constraint_bounds(ocp, label)` gives and whose multiplier is shared by their labels. With
+`u(t) ≥ 0` and `u(t) ≤ 1` under two labels, the row is `0 ≤ u(t) ≤ 1`: both labels give
+the same signed multiplier, negative when ``u = 0`` is active. Constraints of another kind
+are not merged: each row has its own multiplier.
 """
 function multiplier(sol::AbstractSolution, label::Symbol)
     ocp = model(sol)
     kind = kind_symbol(declaration_kind(Models.constraint(ocp, label)))
     r = rows(Models.constraint_block(ocp, kind), label)
-    M = multipliers(sol, kind)
-    return map(p -> _select(p, r), M)
+    return _select(multipliers(sol, kind), r)
 end
 
 _select(x::Real, r) = x
