@@ -29,7 +29,7 @@ sol = Solution(
     state=(grid, X),
     control=t -> 6 - 12t,
     costate=t -> [12.0, 6 - 12t],
-    multipliers=(boundary=(equality=[-12.0, -6.0, 12.0, -6.0],),),
+    multipliers=(boundary=[12.0, 6.0, -12.0, 6.0],),
     objective=6.0,
     successful=true,
     status=:first_order,
@@ -77,17 +77,29 @@ costate_normalisation(sol)
 
 ## Multipliers
 
-The multipliers of a block of constraints are `(lower, upper, equality)`, one row per row
-of the block, zero where they do not apply; those of one constraint are read by its
-label:
+The multipliers of a block of constraints have one value per row of the block, and those of one
+constraint are read by its label:
 
 ```@example sol
 multipliers(sol, :boundary)
 ```
 
 ```@example sol
-multiplier(sol, :endpoints).equality
+multiplier(sol, :endpoints)
 ```
+
+The bounds of the row say how to read its multiplier:
+
+- **One finite bound**, as `u(t) ≥ 0` or `u(t) ≤ 1`: it is non-negative, and positive only where the
+  bound is active.
+- **Two finite bounds**, as `0 ≤ u(t) ≤ 1`: it has a sign, positive only where the upper bound is
+  active, negative only where the lower one is. An equality is the case of two equal bounds.
+
+Boxes on the same component are merged into one row: after `u(t) ≥ 0, low` and
+`u(t) ≤ 1, high`, both labels give the signed multiplier of `0 ≤ u(t) ≤ 1`. Constraints that are
+not boxes are not merged: `x(t) + u(t) ≥ 0` and `x(t) + u(t) ≤ 1` keep one non-negative multiplier
+each, and `0 ≤ x(t) + u(t) ≤ 1` has a signed one. The conventions are in the
+[specification](spec.md#Multipliers).
 
 ## Checking a solution
 
@@ -121,7 +133,7 @@ check_solution(exact_solution(:double_integrator_energy); grid=grid)
 
 The conditions on the costate need the multipliers of the constraints. When those of a kind
 are not given, the conditions that depend on them are reported as not checked; when they are
-zero, say so with `multipliers=(path=(;),)`:
+zero, say so with `multipliers=(path=0,)`:
 
 ```@example sol
 partial = Solution(

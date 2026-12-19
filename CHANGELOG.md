@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 💥 Breaking Changes
+
+- **One multiplier per row of the constraints in a `Solution`**, instead of the three parts `lower`, `upper` and `equality`. A row with one finite bound has a non-negative multiplier, as before. A row with two finite bounds has one signed multiplier, positive when the upper bound is active and negative when the lower one is, as the Lagrange multipliers of most solvers of nonlinear programming (ct-conventions, `SGN3`).
+- **The multiplier of an equality changes sign**, so that an equality is a row with two equal bounds.
+- See [BREAKING.md](BREAKING.md) for the code to change.
+
+### ✨ New Features
+
+- **`0` for the multipliers of a kind that are all zero**: `multipliers=(path=0,)`, for any number of rows. It replaces `(path=(;),)`.
+
 ### 📚 Documentation
 
 - **Download counters**: the README shows the monthly and the total downloads, as that of OptimalControl.jl.
@@ -17,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🧪 Testing
 
 - **The check with `juliac --trim=safe` is the shared workflow `trim.yml` of CTActions** ([#107](https://github.com/control-toolbox/OptimalControlModels.jl/pull/107)): the workflow `Trim` replaces the job of the same name, compiles the same program, and now also compares its output with that of `julia`.
+
+### ✅ Compatibility
+
+- **Breaking changes** for the code that builds a `Solution` with multipliers, or reads them. Nothing changes for a problem or a model.
 
 ## [0.3.2] - 2026-12-14
 

@@ -40,7 +40,7 @@ function gate_solution(; criterion=:min, kw...)
         costate=Pq,
         objective=π^2 / 2,
         successful=true,
-        multipliers=(point=(equality=[real(GATE); imag(GATE)],), input=(;), static=(;)),
+        multipliers=(point=-[real(GATE); imag(GATE)], input=0, static=0),
         kw...,
     )
 end
@@ -252,14 +252,14 @@ end
     @test has(reasons(change(; costate=t -> -costate(s)(t))), "stationarity")
     # the conjugate of the costate: the real inner product is not respected
     @test has(reasons(change(; costate=t -> conj(costate(s)(t)))), "costate equation")
-    @test has(reasons(change(; multipliers=(point=(;),))), "transversality at tf")
+    @test has(reasons(change(; multipliers=(point=0,))), "transversality at tf")
     # not given: not checked, and not taken as zero
     @test has(reasons(change(; multipliers=(;))), "multipliers of :point were not given")
     @test !has(reasons(change(; multipliers=(;))), "fails")
     @test has(reasons(change(; state=t -> -state(s)(t))), "the initial state")
     @test has(reasons(change(; control=t -> 0.0)), "the dynamics")
     # no condition at t0, where the state is a datum
-    @test !has(reasons(change(; multipliers=(point=(;),))), "transversality at t0")
+    @test !has(reasons(change(; multipliers=(point=0,))), "transversality at t0")
 end
 
 @testset "a Mayer cost and an integral cost on a complex state" begin
@@ -358,7 +358,7 @@ function flip(T; kw...)
         costate=t -> [-2a * sin(a * t / 2) + 0im, -2a * im * cos(a * t / 2)],
         objective=a^2 * T / 2,
         successful=true,
-        multipliers=(point=(equality=[-2a, 0.0, 0.0, 0.0],),),
+        multipliers=(point=[2a, 0.0, 0.0, 0.0],),
     )
     return Solution(build(pre); merge(parts, values(kw))...)
 end

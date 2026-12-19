@@ -2,6 +2,39 @@
 
 This file lists the breaking changes of OptimalControlModels, with the code to change. The other changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## Breaking changes (0.4.0)
+
+The multipliers of the constraints in a `Solution` have one value per row of the constraint block. A problem and a model are unchanged, and so are the costate and ``p^0``.
+
+| Row | Before | After |
+| :--- | :--- | :--- |
+| `cl ≤ c`, one finite bound | `lower ≥ 0` | the same value |
+| `c ≤ cu`, one finite bound | `upper ≥ 0` | the same value |
+| `cl ≤ c ≤ cu`, two finite bounds | `lower ≥ 0` and `upper ≥ 0` | `upper - lower`: positive at the upper bound, negative at the lower one |
+| `c = cl = cu` | `equality` | `-equality`: **the sign changes** |
+
+- **`multipliers(sol, kind)` and `multiplier(sol, label)` give a trajectory or a vector**, not a `NamedTuple`: `.lower`, `.upper` and `.equality` are to be removed.
+- **`Solution` takes the same form**, and refuses the former one.
+- **`(;)`, for multipliers that are all zero, becomes `0`.**
+
+```julia
+# before
+sol = Solution(ocp; …, multipliers=(
+    control=(lower=t -> max(t - 1, 0.0), upper=t -> max(1 - t, 0.0)),   # -1 ≤ u(t) ≤ 1
+    boundary=(equality=[-1.0, -1.0, 1.0, -1.0],),
+    variable=(;),
+))
+multiplier(sol, :u_box).upper(0.5)      # 0.5
+
+# after
+sol = Solution(ocp; …, multipliers=(
+    control=t -> 1 - t,
+    boundary=[1.0, 1.0, -1.0, 1.0],
+    variable=0,
+))
+multiplier(sol, :u_box)(0.5)            # 0.5
+```
+
 ## Non-breaking note (0.3.2)
 
 - **No migration required.**
