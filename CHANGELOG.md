@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### 💥 Breaking Changes
 
-- **One multiplier per row of the constraints in a `Solution`**, instead of the three parts `lower`, `upper` and `equality`. A row with one finite bound has a non-negative multiplier, as before. A row with two finite bounds has one signed multiplier, positive when the upper bound is active and negative when the lower one is, as the Lagrange multipliers of most solvers of nonlinear programming (ct-conventions, `SGN3`).
+- **One multiplier per row of the constraints in a `Solution`** ([#114](https://github.com/control-toolbox/OptimalControlModels.jl/pull/114)), instead of the three parts `lower`, `upper` and `equality`. A row with one finite bound has a non-negative multiplier, as before. A row with two finite bounds has one signed multiplier, positive when the upper bound is active and negative when the lower one is, as the Lagrange multipliers of most solvers of nonlinear programming (ct-conventions, `SGN3`).
 - **The multiplier of an equality changes sign**, so that an equality is a row with two equal bounds.
 - See [BREAKING.md](BREAKING.md) for the code to change.
 
