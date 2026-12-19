@@ -567,14 +567,18 @@ function _kind_multipliers(ocp, ::Val{kind}, given::G, times, issue) where {kind
     end
     M === nothing && return nothing
     free = isinf.(lower_bounds(b)) .& isinf.(upper_bounds(b))
-    if !_zero_where(M, free, times)
-        issue(
-            "the $what are not zero where they must be";
-            suggestion="the multiplier of a row without a finite bound is zero",
-        )
-        return nothing
-    end
-    return M
+    return _zero_on_free_rows(M, free, times, what, issue)
+end
+
+# the multipliers M, if they are zero on the rows without a finite bound (a function of its own:
+# `juliac --trim=safe` refuses the text of the issue where `what` is built)
+function _zero_on_free_rows(M, free, times, what, issue)
+    _zero_where(M, free, times) && return M
+    issue(
+        "the $what are not zero where they must be";
+        suggestion="the multiplier of a row without a finite bound is zero",
+    )
+    return nothing
 end
 
 # for a kind of path shape: a trajectory, or 0
