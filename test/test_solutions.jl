@@ -386,6 +386,7 @@ const MIXED = let pre = PreModel()
     control!(pre, 1)
     dynamics!(pre, (r, t, x, u, v) -> (r.=0; nothing))
     objective!(pre, :min; lagrange=(t, x, u, v) -> u^2)
+    time_dependence!(pre; autonomous=true)
     constraint!(pre, :state; lb=[0, -Inf, 1, -Inf], ub=[1, 2, 1, Inf], label=:rows)
     constraint!(
         pre,
@@ -422,7 +423,7 @@ end
         catch e
             e
         end
-        @test e isa InconsistentSolution && has([i.msg for i in e.issues], "not zero where")
+        @test e isa InconsistentSolution && contains(only(e.issues).msg, "not zero where")
     end
 end
 
