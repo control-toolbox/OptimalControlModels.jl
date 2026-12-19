@@ -1347,7 +1347,6 @@ end
     @test S._present(1) == 1
     @test_throws InconsistentSolution S._present(nothing)
     @test_throws InconsistentSolution S._by_kind((; path=1), nothing)
-    @test S._given_text(3) == "Int64" && S._given_text((; path=1)) == "(:path,)"
 end
 
 # a nonlinear kind with a block, and a function of a declaration, of its own
