@@ -233,6 +233,7 @@ setter that needs a dimension to check its input requires the argument that carr
    same component. At `build`, their bounds are intersected and a warning is issued
    (`build(pre; warn=false)` silences it; the editing functions on models, which rebuild,
    warn only of the merges that the model did not have); every declaring label is kept, as an alias of the merged row.
+   In a solution, the labels share the multiplier of the merged row ([Multipliers](#Multipliers)). Constraints that are not boxes are never merged.
    `rows(block, label)` follows the order of the declaration of the label. An empty
    intersection (a lower bound above an upper bound) is an inconsistency of the model.
 
@@ -590,33 +591,48 @@ sol = Solution(ocp;
 
 The multipliers follow the conventions of the maximum principle in its maximisation
 form. In the normal case, ``p^0`` has the sign of the criterion: ``p^0 = -1`` for
-`:min` and ``p^0 = +1`` for `:max`; ``p^0 = 0`` in the abnormal case. Every inequality
-is written ``c \ge 0``, and its multiplier, non-negative, enters the Hamiltonian with a
-plus sign. A row ``c_l \le c \le c_u`` of a constraint block is read as the two
-inequalities ``c - c_l \ge 0`` and ``c_u - c \ge 0``, with the multipliers
-``\mu^- \ge 0`` and ``\mu^+ \ge 0``; a multiplier of an infinite bound is zero. A row
-with ``c_l = c_u`` is an equality, with one multiplier ``\lambda`` of any sign, which
-enters as ``+\lambda (c - c_l)``.
+`:min` and ``p^0 = +1`` for `:max`; ``p^0 = 0`` in the abnormal case.
 
-With the path constraints ``c`` (inequality rows) and ``c_E`` (equality rows), the
-pseudo-Hamiltonian is
+**One multiplier per row.** A row of a constraint block is a scalar constraint
+``c_l \le c \le c_u``, and its multiplier is one number, which its bounds say how to read:
+
+| Row | Multiplier | Term in ``H`` or in ``G`` |
+| :--- | :--- | :--- |
+| ``c_l \le c`` (one finite bound) | ``\mu \ge 0`` | ``\mu\,(c - c_l)`` |
+| ``c \le c_u`` (one finite bound) | ``\mu \ge 0`` | ``\mu\,(c_u - c)`` |
+| ``c_l \le c \le c_u`` (two finite bounds) | ``y``, signed: ``y > 0`` when the upper bound is active, ``y < 0`` when the lower one is | ``y^+ (c_u - c) + y^- (c - c_l)`` |
+| ``c = c_l = c_u`` (equality) | ``y``, signed | ``y\,(c_u - c)`` |
+| no finite bound | ``0`` | none |
+
+with ``y^+ = \max(y, 0)`` and ``y^- = \max(-y, 0)``. One rule covers all the rows: the active
+side is written as a quantity ``\ge 0``, which enters with a plus sign and a non-negative
+multiplier, here ``\mu`` or ``|y|``; the sign of ``y`` only tells the side. The term of a row
+with two finite bounds is thus ``-y\,c`` up to a constant, as that of an equality, which is the case
+``c_l = c_u``. For instance, with ``0 \le u \le 1``, the term is ``2\,(1 - u)`` for
+``y = 2``, and ``2\,u`` for ``y = -2``.
+
+The multiplier of a constraint with one finite bound does not depend on the way it is written,
+as ``c \ge 0`` or as ``-c \le 0``. At an active lower bound, the multiplier is non-negative when this bound is the
+only finite one, and non-positive when the row has two finite bounds.
+
+With the rows of the path constraints that have one finite bound written ``c \ge 0``, and
+``c_l \le \tilde c \le c_u`` the others, the pseudo-Hamiltonian is
 
 ```math
-H = p^0 f^0 + \,^tp f + \,^t\mu^- (c - c_l) + \,^t\mu^+ (c_u - c)
-  + \,^t\lambda (c_E - c_{E,l}),
+H = p^0 f^0 + \,^tp f + \,^t\mu\, c + \,^ty^+ (c_u - \tilde c)
+  + \,^ty^- (\tilde c - c_l),
 ```
 
 where every function is taken at ``(t, x, u, v)`` and the boxes on the state and on the
 control add terms of the same form. Along a solution, ``p^0 f^0 + \,^tp f`` is maximised
 over the admissible controls, hence ``\partial H/\partial u = 0``, and
 ``p'(t) = -\partial H/\partial x``. (``H`` itself, with the terms of the multipliers, is
-stationary in ``u``, and need not be largest there.) With the boundary constraints ``b`` and
-``b_E`` and their multipliers ``\nu^-``, ``\nu^+`` and ``\lambda_b``, the endpoint
-function is
+stationary in ``u``, and need not be largest there.) With the boundary constraints written in
+the same way, ``b \ge 0`` and ``b_l \le \tilde b \le b_u``, and their multipliers ``\nu`` and
+``z``, the endpoint function is
 
 ```math
-G = p^0 g + \,^t\nu^- (b - b_l) + \,^t\nu^+ (b_u - b)
-  + \,^t\lambda_b (b_E - b_{E,l}),
+G = p^0 g + \,^t\nu\, b + \,^tz^+ (b_u - \tilde b) + \,^tz^- (\tilde b - b_l),
 ```
 
 where every function is taken at ``(x_0, x_f, v)`` and the boxes on the variable add
@@ -650,8 +666,8 @@ the costate is a complex array of the same size, and ``\mathbf{C}^n`` is identif
 conventions above hold unchanged, with
 
 ```math
-H = p^0 f^0 + \mathrm{Re}\,\mathrm{tr}(p^* f) + \,^t\mu^- (c - c_l)
-  + \,^t\mu^+ (c_u - c) + \,^t\lambda (c_E - c_{E,l}),
+H = p^0 f^0 + \mathrm{Re}\,\mathrm{tr}(p^* f) + \,^t\mu\, c
+  + \,^ty^+ (c_u - \tilde c) + \,^ty^- (\tilde c - c_l),
 ```
 
 and with the gradient of a real function ``F`` of the complex array ``x`` defined by
@@ -673,30 +689,49 @@ p(\tau^+) - p(\tau^-) = -\frac{\partial G}{\partial x(\tau)}\cdot
 The multipliers are stored as those of an endpoint constraint. A trajectory of v0.2 does
 not represent the jump, and `TestKit.check_solution` reports it as not checked.
 
-**Layout.** The multipliers of a constraint block are a `NamedTuple`
-`(lower, upper, equality)`, each with one row per row of the block: `lower` holds
-``\mu^-`` and `upper` holds ``\mu^+`` on the inequality rows, `equality` holds
-``\lambda`` on the equality rows, and every other entry is zero. Each is a trajectory
-for a kind of path shape (`:path`, `:state`, `:control`) and a vector for a kind of
-endpoint shape (`:boundary`, `:variable`); a block of one row has scalar values. A merged
-box row (several labels bounding one component) has one set of multipliers, shared by
-its labels. For a path constraint, the multiplier is a function of ``t`` in the sense of
-the continuous problem: a producer working on a grid divides its discrete multipliers by
-the step. For a constraint on the state only, whose multiplier is a measure, a producer
-gives its density on its grid; jumps are not represented in v0.2.
+**Layout.** The multipliers of a constraint block have one value per row of the block, read
+with `lower_bounds` and `upper_bounds` as in the table above. They are a trajectory for a kind of path
+shape (`:path`, `:state`, `:control`) and a vector for a kind of endpoint shape (`:boundary`,
+`:variable`); a block of one row has scalar values. For a path constraint, the multiplier is a
+function of ``t`` in the sense of the continuous problem: a producer working on a grid divides
+its discrete multipliers by the step. For a constraint on the state only, whose multiplier is
+a measure, a producer gives its density on its grid; jumps are not represented. A solver that keeps a non-negative multiplier for each bound gives
+``y = \mu^+ - \mu^-`` on a row with two finite bounds.
 
-**Input.** The multipliers of a kind are given as a `NamedTuple` with any of the fields
-`lower`, `upper` and `equality`, each with one row per row of the block; a field left out
-is zero. For a kind of path shape, each is given as a trajectory is (a pair
-`(grid, values)` is interpolated piecewise constant); for a kind of endpoint shape, as a
-number (one row) or a vector.
+**Merged boxes.** Box constraints on the same component are [merged](#Constraints) into one
+row, and the bounds that count are those of the merged row, given by
+`constraint_bounds(ocp, label)`. The labels share its multiplier. With
 
-The constructor checks, for each kind given, that the kind is in the model, the fields,
-the shapes and dimensions, and that the entries that must be zero are zero (on vectors,
+```julia
+u(t) ≥ 0, low
+u(t) ≤ 1, high
+```
+
+the row is ``0 \le u \le 1``: `multiplier(sol, :low)` and `multiplier(sol, :high)` are the same
+signed multiplier, negative when ``u = 0`` is active.
+The other constraints are not merged, since the package does not compare functions: with
+
+```julia
+x(t) + u(t) ≥ 0, low
+x(t) + u(t) ≤ 1, high
+```
+
+there are two rows, each with one finite bound and a non-negative multiplier. The same holds for
+``x(0) \ge 0`` and ``x(0) \le 1``. To have one row and one signed multiplier, write one constraint,
+``0 \le x(t) + u(t) \le 1``.
+
+**Input.** The multipliers of a kind are given with one value per row of the block: as a
+trajectory is for a kind of path shape (a pair `(grid, values)` is interpolated piecewise
+constant), as a number (one row) or a vector for a kind of endpoint shape. For any kind, the
+number `0` says that the multipliers of all the rows are zero; a kind left out says that they
+are not known.
+
+The constructor checks, for each kind given, that the kind is in the model, the shapes and
+dimensions, and that the multiplier of a row without a finite bound is zero (on vectors,
 on the values of sampled trajectories, and at ``t_0``, ``(t_0 + t_f)/2`` and ``t_f``
 for other trajectories, which is not a proof).
 `multiplier(sol, label)` gives the rows of the constraint as a `SelectedTrajectory` of
-the trajectories of its block, or as a part of its vectors.
+the trajectory of its block, or as a part of its vector.
 
 ### Getters of a solution
 
@@ -708,7 +743,7 @@ the trajectories of its block, or as a part of its vectors.
 | `initial_time(sol)`, `final_time(sol)` | ``t_0`` and ``t_f`` of the solution |
 | `time_grid(sol)` | the grid of the state when it is sampled, `nothing` otherwise |
 | `has_multipliers(sol, kind)` | whether the multipliers of `kind` were given |
-| `multipliers(sol, kind)` | the multipliers of the block of `kind`, `(lower, upper, equality)` |
+| `multipliers(sol, kind)` | the multipliers of the block of `kind`, one per row |
 | `multiplier(sol, label)` | the same for the rows of one constraint, in the order of its declaration |
 | `costate_normalisation(sol)` | ``p^0`` |
 | `objective(sol)`, `iterations(sol)` | as reported |
@@ -893,8 +928,8 @@ The design decisions that shape this page are the following.
 7. **D7.** A solution is in OCM; an initial guess is not, as it depends on the solver
    that reads it.
 8. **D8.** The multipliers follow the maximisation form of the maximum principle, with
-   ``p^0`` of the sign of the criterion in the normal case, two non-negative multipliers
-   for an inequality row and one of any sign for an equality row
-   ([Multipliers](#Multipliers)).
+   ``p^0`` of the sign of the criterion in the normal case, and each row has one multiplier:
+   non-negative for a row with one finite bound, signed for a row with two, equalities
+   included, positive at the upper bound ([Multipliers](#Multipliers)).
 9. **D9.** A time outside the domain of a trajectory throws, up to a few units of
    rounding at the ends, rather than extending the end values.
